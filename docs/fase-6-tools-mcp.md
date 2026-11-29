@@ -393,8 +393,8 @@ Coste 0: todo con dobles; lo real va a [pendientes](pendientes-cloud.md#fase-6-p
 |---|---|---|
 | 6.P1 | `f563f0a` | Registro MCP: API Center (Azure) y AWS Agent Registry, generados desde los contratos |
 | 6.P2 | `b3e1a7f` | Política por tool y argumento desde una fuente única (Cedar, APIM, Apigee y gateway propio) |
-| 6.P3 | (este) | OAuth saliente (3LO): AgentCore Identity, credential manager de APIM, Agent Identity y elicitación por URL |
-| Cierre | — | Preguntas, pendientes y estado |
+| 6.P3 | `5e39376` | OAuth saliente (3LO): AgentCore Identity, credential manager de APIM, Agent Identity y elicitación por URL |
+| Cierre | (este) | Preguntas, pendientes, estado y lecciones |
 
 ```mermaid
 flowchart LR

@@ -53,6 +53,9 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Identidad del agente desplegado | Identidad gestionada | Rol de IAM del AgentCore Runtime | Agent Identity (principal SPIFFE por agente) + política de acceso de IAM v3 por tool |
 | Guardrails | Content Safety, Prompt Shields | Bedrock Guardrails | Model Armor, Sensitive Data Protection, *safety settings* de Gemini |
 | Gateway de APIs/MCP | API Management (AI Gateway) | API Gateway, AgentCore Gateway | Apigee (proxy MCP con `ParsePayload`), Agent Gateway + Agent Registry (salida gobernada; Cloud Run en Limited Preview) |
+| Registro de servidores MCP (6.P) | API Center (`kind = mcp`, endpoint `v0.1/servers`; catálogo privado de Foundry en preview) | AWS Agent Registry (GA; registros `mcpServer` con aprobación) | Agent Registry (toolspec; obligatorio para Agent Gateway) |
+| Política por tool y por argumento (6.P) | APIM: expresión C# sobre el JSON-RPC | AgentCore Policy (Cedar, deny por defecto, `LOG_ONLY`/`ENFORCE`) | IAM v3 por tool en Agent Gateway; Apigee (`ExtractVariables` + condición); Semantic Governance Policies (juez LLM, preview) |
+| Token de usuario hacia un tercero (3LO, 6.P) | Credential manager de APIM (conexiones por usuario) | AgentCore Identity (`AUTHORIZATION_CODE`, token vault) | Agent Identity (auth provider `three_legged_oauth` + binding de Agent Registry) |
 | Token de usuario hacia una API propia (OBO) | Entra On-Behalf-Of | AgentCore Identity (token exchange RFC 8693) | Sin OBO nativo: el gateway firma con `signJwt` de IAM (sin claves); Agent Identity (3LO) para terceros |
 | Colas y eventos | Service Bus, Event Grid | SQS, SNS, EventBridge | Pub/Sub (temas + suscripciones, *dead-letter topic*), Eventarc |
 | Emuladores locales oficiales (checkpoint G→13) | Uno por servicio: Azurite (Storage, MIT; perfil `azure`), Service Bus 2.0.1 (EULA + SQL Server), Event Hubs, Cosmos DB; nada para AI Search, Foundry ni la IaC | **AWS Emulator** (casi todas las API en un proceso, CC0; perfil `aws`): SQS, S3, S3 Vectors, KB y `terraform apply` real (job `aws-emulator`). ElasticMQ (comunidad) para ejecutar los servicios con SQS | Emuladores de `gcloud`: Pub/Sub (perfil `pubsub`), Firestore, Datastore, Bigtable, Spanner; **sin Cloud Storage** |
@@ -715,6 +718,34 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    denegado hasta que una política de IAM da permiso al agente por servidor o por tool, y las
    credenciales las pone Agent Identity (API key, 2LO o 3LO con consentimiento), no un OBO. Es más
    gobierno de red e identidad que agregación.
+12. **¿Dónde registras los servidores MCP para que los agentes los descubran, en cada nube?** En un
+   registro con aprobación: API Center en Azure (inventario de APIs con `kind = mcp` y el endpoint
+   `v0.1/servers` del registro oficial de MCP, que entienden VS Code o GitHub Copilot), AWS Agent
+   Registry (GA desde agosto de 2026: registros `mcpServer` con el `server.json` y las tools, que
+   solo aparecen en las búsquedas tras aprobarlos) y Agent Registry en GCP (sin registro, Agent
+   Gateway no deja salir). En los tres, lo que se registra sale de los contratos versionados: si
+   cambia una tool, se regenera; nadie edita una segunda lista a mano.
+13. **¿Qué controla una política por tool y por argumento en el gateway y qué no?** Controla lo
+   que viaja en la llamada: qué tool, con qué argumentos (`limit` ≤ 5 en el catálogo, un
+   reembolso sin motivo no pasa) y con qué scopes, con deny por defecto. No ve los datos del
+   negocio: "reembolso de menos de 200 €" no cabe porque `request_refund` no lleva importe (está
+   en la base de datos) y sigue siendo una regla del dominio. La escribí una vez
+   (`contracts/policies.json`) y se genera para los cuatro gateways: Cedar en AgentCore Policy,
+   C# en APIM, condiciones en Apigee y un middleware en el propio.
+14. **¿AgentCore Policy en `LOG_ONLY` o en `ENFORCE`? (AWS)** Primero `LOG_ONLY`: registra qué se
+   habría denegado con tráfico real sin romper a nadie; con los logs revisados, `ENFORCE`. Dos
+   detalles que solo se ven leyendo la API: el rol del gateway necesita `AuthorizeAction`,
+   `PartiallyAuthorizeActions` y `GetPolicyEngine` (sin ellos lo deniega todo) y el ejemplo de la
+   documentación para el scope (`like "*refunds:write*"`) acepta también `refunds:writeall`, así
+   que el Cedar generado compara la palabra completa.
+15. **¿Qué es el OAuth saliente (3LO) y en qué se diferencia del OBO?** OBO cambia el token del
+   usuario por otro para un servicio **que confía en nuestro IdP**. Un tercero (el programa de
+   puntos de un partner) tiene su propio IdP y sus usuarios: el cliente autoriza a Genaipocs una
+   vez en la web del partner (authorization code + PKCE), el gateway guarda ese token por cliente
+   y lo usa en su nombre. En MCP, la tool devuelve una **elicitación por URL** y el cliente repite
+   la llamada al volver. Ojo con la versión del protocolo: el error `-32042` que lo pedía se retira
+   en MCP 2026-07-28 y lo sustituye un `InputRequiredResult`; lo vi en el SDK instalado, no en la
+   documentación que recordaba.
 
 ### Negocio y stakeholders
 
@@ -747,6 +778,20 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    minutos, vale para un único servidor y dice quién actúa por quién. Y un aviso que doy antes de
    activarlo: Identity Platform no se puede desactivar en un proyecto, así que se enciende con una
    decisión explícita, no en una prueba.
+7. **Un equipo quiere publicar su servidor MCP para que lo usen los agentes de toda la empresa.
+   ¿Qué pides antes?** Que pase por el registro (API Center, AWS Agent Registry o Agent Registry)
+   con su contrato, su dueño y su aprobación, y que entre en la política del gateway (por defecto,
+   denegado). Es lo que evita el *agent sprawl*: servidores sin dueño a los que acaban conectados
+   agentes con datos de clientes. El KPI: porcentaje de tools registradas y aprobadas, y tiempo
+   de alta de un servidor.
+8. **Un partner quiere que el asistente muestre los puntos de sus socios. ¿Qué riesgos ves?**
+   Tres. Consentimiento: el cliente vincula su cuenta una vez y puede revocarla; si el partner
+   devuelve 401, se le vuelve a pedir. Custodia: el token lo guarda un almacén gestionado
+   (AgentCore Identity, el credential manager de APIM o Agent Identity), nunca el modelo ni el
+   código de la tool. Y suplantación: si otra persona abre el enlace de vinculación, enlazaría su
+   cuenta a quien lo pidió; por eso la página debe exigir el login de Genaipocs antes de mandar
+   al partner. El coste en la nube es casi cero (pago por uso); lo caro es el soporte de
+   cuentas mal vinculadas.
 
 <a id="fase-7"></a>
 

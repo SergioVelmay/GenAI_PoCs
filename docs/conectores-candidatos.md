@@ -42,7 +42,7 @@ Una nube lo tiene implementado y las otras no.
 | Pasada | Ya implementado | Falta | Puerto | Esfuerzo |
 |---|---|---|---|---|
 | 5.P | Carril A de evals en Azure (Foundry Evaluation) y GCP (Gen AI Evaluation Service) | **Bedrock Evaluations** (AWS). Antes asignado a la fase 13: se adelanta aquí (**hecho** en la 5.P, 28-11-2026: [fase 5 · 10](fase-5-evals.md#10-paridad-pasada-5p)) | Juez y evals de `rag_evals` | M |
-| 6.P | Registro de servidores MCP en GCP (Agent Registry, 6.G) | **API Center** (Azure) y **AWS Agent Registry** (GA el 31-08-2026; comprobado al iniciar la 6.P). En curso: [fase 6 · 10](fase-6-tools-mcp.md#10-paridad-pasada-6p) | Terraform + registros desde los contratos | S |
+| 6.P | Registro de servidores MCP en GCP (Agent Registry, 6.G) | **API Center** (Azure) y **AWS Agent Registry** (GA el 31-08-2026; comprobado al iniciar la 6.P). **Hecho** en la 6.P (29-11-2026: [fase 6 · 10](fase-6-tools-mcp.md#10-paridad-pasada-6p)) | Terraform + registros desde los contratos | S |
 | 7.P | Memoria gestionada en AWS (AgentCore Memory) y GCP (Memory Bank) | **Memoria de Foundry** (Azure, preview) | Memoria del agente (`adapters/agentcore_memory.py`, `adapters/memory_bank.py`) | S–M |
 | 8.P | PII gestionado en GCP (Sensitive Data Protection) | **Azure AI Language (PII)** y **Amazon Comprehend (PII)** en `GUARDRAILS__PII` | Detector de PII (`harness/pii.py`) | S c/u |
 | 9.P | Espera humana con plazo en GCP (Workflows con `await_callback`, 9.G5) | **Step Functions** (`.waitForTaskToken` + `TimeoutSeconds`) y **Durable Functions** (`WaitForExternalEvent` + temporizador). Estaba en "Ideas aparcadas" | `ReviewHandler`, `CaseReviewService` (ya comunes) | M c/u |
@@ -63,8 +63,8 @@ equivalente en las otras dos nubes (o la constatación de que no existe).
 | 4.P | **Cosmos DB for NoSQL con vectores** (su emulador admite índices vectoriales) | Vectores de Azure en local | `VectorStorePort` | M |
 | 4.P | **pgvector gestionado con DiskANN** (Azure Flexible Server) / **AlloyDB ScaNN** / Aurora | El mismo `PgVectorStore` en las versiones gestionadas | `VectorStorePort` | S–M |
 | 4.P | **GraphRAG** con Neptune Analytics (Bedrock KB) y Spanner Graph | RAG sobre grafo para preguntas de relación | `RetrievalPort` | L |
-| 6.P | **AgentCore Policy (Cedar)** y su equivalente en Azure y GCP | Política por tool y por argumento en el gateway. El ejemplo "reembolso < 200" no cabe: `request_refund` no lleva importe (está en la BD) y sigue siendo regla de dominio; la política usa argumentos, scopes y claims (decisión del 28-11-2026) | `mcp_gateway.tf` + tests | M |
-| 6.P | **AgentCore Identity con OAuth saliente** y su equivalente | Tools que llaman a APIs de terceros en nombre del usuario | MCP gateway | M |
+| 6.P | **AgentCore Policy (Cedar)** y su equivalente en Azure y GCP (**hecho** en la 6.P2) | Política por tool y por argumento en el gateway. El ejemplo "reembolso < 200" no cabe: `request_refund` no lleva importe (está en la BD) y sigue siendo regla de dominio; la política usa argumentos, scopes y claims (decisión del 28-11-2026) | `mcp_gateway.tf` + tests | M |
+| 6.P | **AgentCore Identity con OAuth saliente** y su equivalente (**hecho** en la 6.P3: credential manager de APIM y Agent Identity 3LO) | Tools que llaman a APIs de terceros en nombre del usuario | MCP gateway | M |
 | 7.P | **Bedrock Agents (clásico)** | El agente gestionado anterior a AgentCore; contraste con Foundry Agent Service | `AgentRuntime` | M |
 | 12.P | **AgentCore Evaluations** y su equivalente | Evaluación online por muestreo de trazas | Evals de agentes | M |
 | 12.P | **AI Red Teaming Agent** de Foundry y su equivalente | Red teaming gestionado frente a promptfoo y PyRIT (hoy en pendientes de la fase 12) | `rag_evals.redteam` | M |

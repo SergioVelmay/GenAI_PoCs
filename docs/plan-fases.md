@@ -142,11 +142,13 @@ dobles en local y coste 0.
   asíncrono de RAG evaluation con respuestas propias, bucket y rol en Terraform). El evaluador es
   Sonnet 4.6 (Sonnet 4.5, el juez nativo, no está admitido). Evaluar la Knowledge Base invocada
   por el servicio queda fuera: idea para la 12.P o la fase 13.
-- **6.P (en curso, desde el 28-11-2026):** entran las tres piezas (decisión de Sergio): registro MCP
-  (API Center y AWS Agent Registry, el equivalente de AWS que faltaba por comprobar), AgentCore
-  Policy y OAuth saliente (3LO) con sus equivalentes. La política se escribe una vez (JSON propio)
-  y se genera para cada nube. El ejemplo "reembolso < 200" se queda en el dominio: el contrato de
-  `request_refund` no lleva importe.
+- **6.P (✅ Hecha\*, 29-11-2026, PR #22):** las tres piezas (decisión de Sergio): registro MCP
+  (API Center y AWS Agent Registry, GA con espacio de nombres propio), política por tool y
+  argumento (un JSON propio que se genera para AgentCore Policy, APIM, Apigee y el gateway propio)
+  y OAuth saliente (3LO) con elicitación por URL en el gateway propio y AgentCore Identity,
+  credential manager de APIM y Agent Identity. El ejemplo "reembolso < 200" se queda en el
+  dominio (el contrato de `request_refund` no lleva importe). Pendiente: el agente que muestre la
+  URL de consentimiento al usuario (fase 13/14, con login en la página de vinculación).
 - **Detalle**, comprobación contra el repo y lo que se queda en los despliegues:
   [conectores-candidatos.md](conectores-candidatos.md).
 - **Cubre:** equivalencia de nubes (Azure → AWS → GCP) con código, no solo con chuletas.
