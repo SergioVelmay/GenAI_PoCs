@@ -188,6 +188,7 @@ $env:MCP__AUTH="jwt"; docker compose --profile mcp up -d --build              # 
 | Cliente MCP | tool `mcp` de Foundry | AgentCore Gateway / Strands `MCPClient` | `McpToolset` de ADK | `MultiServerMCPClient`, `McpToolset` (nuestro) |
 | MCP Gateway | API Management | AgentCore Gateway | Apigee (proxy MCP) / Agent Gateway + Agent Registry | gateway propio (FastMCP `ProxyProvider`) |
 | Registro de servidores MCP | API Center (6.P1) | AWS Agent Registry (6.P1) | Agent Registry (6.G3) | `contracts/*.json` |
+| OAuth saliente (3LO) | Credential manager de APIM (6.P3) | AgentCore Identity (`AUTHORIZATION_CODE`, 6.P3) | Agent Identity 3LO (6.P3) | `genaipocs_mcp.third_party` (elicitación por URL) |
 | IdP / OBO | Entra ID On-Behalf-Of | Cognito + AgentCore Identity (token exchange) | Identity Platform + `signJwt` (sin OBO nativo); Agent Identity 3LO para terceros | `DevTokenIssuer` (solo local) |
 
 ## 7. Resultados en Azure (18-10-2026)
@@ -391,8 +392,8 @@ Coste 0: todo con dobles; lo real va a [pendientes](pendientes-cloud.md#fase-6-p
 | Subfase | Commit | Qué |
 |---|---|---|
 | 6.P1 | `f563f0a` | Registro MCP: API Center (Azure) y AWS Agent Registry, generados desde los contratos |
-| 6.P2 | (este) | Política por tool y argumento desde una fuente única (Cedar, APIM, Apigee y gateway propio) |
-| 6.P3 | — | OAuth saliente (3LO): AgentCore Identity, credential manager de APIM, Agent Identity y elicitación por URL |
+| 6.P2 | `b3e1a7f` | Política por tool y argumento desde una fuente única (Cedar, APIM, Apigee y gateway propio) |
+| 6.P3 | (este) | OAuth saliente (3LO): AgentCore Identity, credential manager de APIM, Agent Identity y elicitación por URL |
 | Cierre | — | Preguntas, pendientes y estado |
 
 ```mermaid
@@ -513,6 +514,92 @@ Decisiones y hallazgos:
 - **Semantic Governance Policies (GCP)** quedan como contraste: deciden con un juez LLM y en
   lenguaje natural (preview). Sirven para la intención ("¿intenta un fraude?"), no para reglas
   deterministas como estas (regla 6).
+
+### 10.4 6.P3 · OAuth saliente (3LO): tools que llaman a un tercero en nombre del cliente
+
+**Qué cambia frente a la 6.4.** El token exchange (OBO) sirve para **nuestros** servidores: confían
+en nuestro IdP y el gateway emite un token por servidor. Un **tercero** (aquí, el programa de puntos
+de un organizador partner) tiene su propio IdP y sus propios usuarios: el cliente tiene que
+**autorizar a Genaipocs una vez** en la web del partner (authorization code + PKCE) y el gateway
+guarda ese token. Es la delegación por consentimiento ("3LO", *three-legged OAuth*): cliente,
+Genaipocs y partner.
+
+```mermaid
+sequenceDiagram
+    participant A as Agente (cliente MCP)
+    participant GW as Gateway
+    participant U as Cliente (navegador)
+    participant P as Partner
+    A->>GW: tools/call get_partner_points
+    GW-->>A: InputRequiredResult (elicitación por URL)
+    A->>U: "vincula tu cuenta" + URL del gateway
+    U->>GW: abre la URL
+    GW-->>U: 302 al partner (state + reto PKCE)
+    U->>P: autoriza
+    P-->>U: 302 al callback del gateway con el código
+    U->>GW: callback
+    GW->>P: código + code_verifier
+    P-->>GW: token del cliente (al almacén de tokens)
+    A->>GW: repite tools/call
+    GW->>P: API con el token del cliente
+    GW-->>A: puntos
+```
+
+```powershell
+uv run pytest services/mcp_servers/tests/test_partner_oauth.py
+terraform -chdir=infra/terraform/aws test ; terraform -chdir=infra/terraform/azure test ; terraform -chdir=infra/terraform/gcp test
+# En local por HTTP (sin LLM): partner simulado + gateway con MCP__PARTNER__ENABLED=true
+uv run python -m genaipocs_mcp partner-sim     # 8110
+$env:MCP__AUTH="jwt"; $env:MCP__PARTNER__ENABLED="true"; uv run python -m genaipocs_mcp gateway
+```
+
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| Partner simulado | IdP propio (authorization code, PKCE S256 obligatorio, código de un solo uso, `redirect_uri` registrado) y `GET /v1/me/points`. Solo local | [partner_sim.py](../services/mcp_servers/src/genaipocs_mcp/partner_sim.py) |
+| `get_partner_points` | Tool del propio gateway (como un target OpenAPI de AgentCore). Sin token del cliente devuelve un `InputRequiredResult` con una **elicitación por URL**; si el cliente rechaza, error (sin bucle); si el partner responde 401, borra el token y vuelve a pedirlo | [third_party.py](../services/mcp_servers/src/genaipocs_mcp/third_party.py) |
+| `TokenVault` | Puerto del almacén de tokens por (cliente, proveedor); en local, en memoria | [third_party.py](../services/mcp_servers/src/genaipocs_mcp/third_party.py) |
+| Rutas del flujo | `/oauth/partner/authorize/<id>` (redirige al partner; caduca) y `/oauth/partner/callback` (código → token) | [third_party.py](../services/mcp_servers/src/genaipocs_mcp/third_party.py) |
+| Configuración | `MCP__PARTNER__*` (`ENABLED`, URLs, cliente, `PUBLIC_URL`); `SecretStr` para el secreto | `McpPartnerSettings` en [config.py](../packages/genaipocs_core/src/genaipocs_core/config.py) |
+| Contratos | `partner.json` (la tool) y `partner_openapi.json` (la API del partner, la usan AgentCore y APIM); un test los ata entre sí y al simulador. En la política, sin scope | [contracts/](../services/mcp_servers/contracts/) |
+| AWS | Credential provider `CustomOauth2` del partner y target OpenAPI del gateway con `grant_type = AUTHORIZATION_CODE` y `default_return_url`; su `permit` de Cedar | [partner_oauth.tf](../infra/terraform/aws/partner_oauth.tf) |
+| Azure | Authorization provider `oauth2pkce` del credential manager (secreto en `sensitive_body`) y la API REST del partner con `get-authorization-context` por `oid` del cliente | [partner_oauth.tf](../infra/terraform/azure/partner_oauth.tf) |
+| GCP | Auth provider `three_legged_oauth` con PKCE, la API del partner como endpoint `HTTP_JSON` en Agent Registry y el binding agente → endpoint | [partner_oauth.tf](../infra/terraform/gcp/partner_oauth.tf) |
+
+Resultado en local por HTTP (gateway y partner como procesos, servidores MCP en Docker, sin LLM):
+
+| Paso | Resultado |
+|---|---|
+| `tools/list` | 7 tools: las 6 de los servidores + `get_partner_points` |
+| 1ª llamada | `InputRequiredResult` → URL `http://127.0.0.1:8100/oauth/partner/authorize/<id>` → 302 al partner → consentimiento (200) → callback (200, `partner_linked` en el log) → reintento automático: `{"member_id": "mem_0001", "points": 1250, "tier": "gold"}` |
+| 2ª llamada | Los mismos puntos sin pedir nada (token en el almacén) |
+
+Decisiones y hallazgos:
+
+- **El `-32042` ya no es el camino.** El SDK `mcp` 2.1.1 marca el error "URL elicitation
+  required" como eliminado en el protocolo **2026-07-28**; su sustituto es un resultado
+  `InputRequiredResult` (SEP-2322): la tool devuelve "me falta esto", el cliente lo completa y
+  repite la llamada. Además, FastMCP 4.1 convierte en error de tool cualquier excepción MCP que
+  salga de una tool, así que el código `-32042` no llegaría al cliente. Se usa el patrón *guard*
+  de FastMCP, que funciona sin estado en el servidor.
+- **La URL es del gateway, no del partner**: corta, sin el `state` y con caducidad
+  (`AUTHORIZATION_TTL_S`). El `state` y el `code_verifier` se quedan en el servidor, atados al
+  cliente que pidió la tool.
+- **Riesgo conocido (phishing de la URL)**: si otro cliente abre el enlace, vincularía *su*
+  cuenta del partner a quien lo pidió. La especificación exige que el servidor compruebe que quien
+  completa la URL es el mismo usuario; en local no hay sesión de navegador que lo permita. En la
+  nube, la página de inicio debe pedir el login de Genaipocs (fase 13/14).
+- **Sin scope propio en la política**: la tool del partner la protege el consentimiento; el
+  `permit` de Cedar no tiene `when`.
+- **El almacén en memoria se pierde al reiniciar** (el cliente vuelve a autorizar). En la nube lo
+  guardan AgentCore Identity, el credential manager o Agent Identity, cifrado y por usuario.
+- **Azure no es simétrico**: el credential manager inyecta el token en una API REST de APIM, pero
+  exponer esa API como tools MCP no está en la API pública de ARM (se hace en el portal) y la
+  conexión por usuario se crea con un enlace de login de APIM, no con una elicitación MCP.
+- **AWS y GCP necesitan datos del despliegue**: la URL de vuelta tiene que estar en la workload
+  identity del gateway (AgentCore) y el binding de Agent Registry usa las URN del agente y del
+  endpoint, que solo existen tras desplegar. Van a [pendientes](pendientes-cloud.md#fase-6-paridad).
+- **Arreglo de paso**: `python -m genaipocs_mcp.contracts --update` escribía los contratos con CRLF
+  en Windows; ahora, LF.
 
 ## 11. Preguntas y respuestas
 

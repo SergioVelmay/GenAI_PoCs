@@ -151,7 +151,10 @@ locals {
   # Solo las tools de los servidores que son targets del gateway (sin target, la acción no existe).
   mcp_policies = var.mcp_gateway_enabled ? {
     for name, statement in jsondecode(file("${path.module}/generated/mcp_policies.json")) :
-    name => statement if contains(keys(var.mcp_server_urls), split("_", name)[0])
+    name => statement if contains(
+      concat(keys(var.mcp_server_urls), var.partner_enabled ? ["partner"] : []),
+      split("_", name)[0],
+    )
   } : {}
 }
 
@@ -176,7 +179,7 @@ resource "aws_bedrockagentcore_policy" "mcp" {
   }
 
   # El esquema de Cedar se genera con las tools de los targets: primero tienen que existir.
-  depends_on = [aws_bedrockagentcore_gateway_target.mcp]
+  depends_on = [aws_bedrockagentcore_gateway_target.mcp, aws_bedrockagentcore_gateway_target.partner]
 }
 
 resource "aws_bedrockagentcore_gateway_target" "mcp" {

@@ -60,3 +60,34 @@ run "each_server_gets_its_own_tool_policy" {
     error_message = "Orden: validar el token, aplicar la política y después el rate limit."
   }
 }
+
+# 6.P3: OAuth saliente con el credential manager (plan simulado; azapi valida el esquema).
+run "partner_with_credential_manager" {
+  command = plan
+
+  variables {
+    partner_enabled       = true
+    partner_client_id     = "genaipocs"
+    partner_client_secret = "solo-para-el-plan-simulado"
+  }
+
+  assert {
+    condition     = azapi_resource.partner_provider[0].body.properties.identityProvider == "oauth2pkce" && azapi_resource.partner_provider[0].body.properties.oauth2.grantTypes.authorizationCode.scopes == "points:read"
+    error_message = "Authorization code con PKCE y el scope de la API del partner."
+  }
+
+  assert {
+    condition     = !strcontains(jsonencode(azapi_resource.partner_provider[0].body), "solo-para-el-plan-simulado")
+    error_message = "El secreto va en sensitive_body, nunca en body (ni en el estado)."
+  }
+
+  assert {
+    condition     = azapi_resource.partner_api[0].body.properties.format == "openapi+json" && jsondecode(azapi_resource.partner_api[0].body.properties.value).paths["/v1/me/points"].get.operationId == "get_partner_points"
+    error_message = "La API se importa de la misma OpenAPI que AgentCore."
+  }
+
+  assert {
+    condition     = strcontains(azapi_resource.partner_api_policy[0].body.properties.value, "get-authorization-context provider-id=\"partner\"")
+    error_message = "La política busca la conexión del cliente en el credential manager."
+  }
+}

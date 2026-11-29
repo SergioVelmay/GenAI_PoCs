@@ -12,7 +12,8 @@ Una sola fuente, `contracts/policies.json`, y cuatro formas de aplicarla:
 Semántica común (deny por defecto, como Cedar):
 
 1. Una tool que no está en la política se deniega.
-2. Cada tool exige el scope de su servidor (`SERVER_SCOPES`) en el token de entrada. En APIM y
+2. Cada tool exige el scope de su servidor (`SERVER_SCOPES`) en el token de entrada (la del
+   partner, 6.P3, ninguno: la protege el consentimiento del cliente). En APIM y
    Apigee lo cubre ya el token del propio servidor (`validate-jwt` / `VerifyJWT`).
 3. Reglas de argumento: `max` (entero; si el argumento viene, como máximo N: si no viene, el
    servidor aplica su valor por defecto, que está por debajo) y `non_empty` (texto obligatorio y no
@@ -47,6 +48,7 @@ from fastmcp.tools.base import ToolResult
 
 from genaipocs_mcp.auth import SERVER_SCOPES
 from genaipocs_mcp.contracts import CONTRACTS_DIR
+from genaipocs_mcp.third_party import PROVIDER as PARTNER
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,8 @@ AZURE_GENERATED = REPO_ROOT / "infra/terraform/azure/generated/mcp_tool_policies
 # Terraform lo sustituye por el ARN del gateway (Cedar exige el recurso concreto por acción).
 GATEWAY_ARN = "{gateway_arn}"
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+# Servidores MCP y, en el gateway, la tool del partner (OAuth saliente, sin scope propio).
+_SCOPES: dict[str, list[str]] = {**SERVER_SCOPES, PARTNER: []}
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +141,7 @@ def load_policies(path: Path = POLICY_FILE, contracts_dir: Path = CONTRACTS_DIR)
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     tools: dict[str, ToolPolicy] = {}
     for server, server_tools in data["servers"].items():
-        if server not in SERVER_SCOPES:
+        if server not in _SCOPES:
             raise ValueError(f"Servidor desconocido en la política: {server}")
         schemas = _contract_schemas(server, contracts_dir)
         for tool, spec in server_tools.items():
@@ -157,7 +161,7 @@ def load_policies(path: Path = POLICY_FILE, contracts_dir: Path = CONTRACTS_DIR)
                     rules.append(ArgumentRule(argument, non_empty=True))
                 else:
                     raise ValueError(f"Regla no admitida para {tool}.{argument}: {rule}")
-            tools[tool] = ToolPolicy(server, tool, tuple(SERVER_SCOPES[server]), tuple(rules))
+            tools[tool] = ToolPolicy(server, tool, tuple(_SCOPES[server]), tuple(rules))
     return PolicySet(tools)
 
 
@@ -192,9 +196,10 @@ def cedar_policies(policies: PolicySet) -> dict[str, str]:
     """Un `permit` por tool (nombre de política → Cedar). Lo que no se permite, se deniega."""
     result = {}
     for policy in sorted(policies.tools.values(), key=lambda p: (p.server, p.tool)):
-        conditions = ['principal.hasTag("scope")']
+        conditions = ['principal.hasTag("scope")'] if policy.scopes else []
         conditions += [_cedar_scope(scope) for scope in policy.scopes]
         conditions += [_cedar_rule(rule) for rule in policy.rules]
+        when = "\nwhen {\n  " + " &&\n  ".join(conditions) + "\n}" if conditions else ""
         # Acción de un target MCP: <target>___<tool>; el target se llama como el servidor.
         action = f"{policy.server}___{policy.tool}"
         result[f"{policy.server}_{policy.tool}"] = (
@@ -203,8 +208,7 @@ def cedar_policies(policies: PolicySet) -> dict[str, str]:
             "  principal is AgentCore::OAuthUser,\n"
             f"  action == AgentCore::Action::{_cedar_string(action)},\n"
             f"  resource == AgentCore::Gateway::{_cedar_string(GATEWAY_ARN)}\n"
-            ")\n"
-            "when {\n  " + " &&\n  ".join(conditions) + "\n};\n"
+            ")" + when + ";\n"
         )
     return result
 

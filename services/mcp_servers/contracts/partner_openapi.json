@@ -1,0 +1,54 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "API de puntos del partner",
+    "version": "1.0.0",
+    "description": "API de un tercero (programa de puntos de un organizador partner) que Genaipocs llama en nombre del cliente con OAuth 2.0 authorization code + PKCE (pasada 6.P3). La implementa en local genaipocs_mcp.partner_sim; la usan el target OpenAPI de AgentCore Gateway y la API de APIM."
+  },
+  "servers": [
+    { "url": "http://127.0.0.1:8110" }
+  ],
+  "paths": {
+    "/v1/me/points": {
+      "get": {
+        "operationId": "get_partner_points",
+        "summary": "Puntos del socio dueño del token",
+        "description": "Puntos del cliente en el programa de fidelización de un organizador partner. La primera vez pide al cliente que vincule su cuenta del partner.",
+        "security": [{ "partnerOAuth": ["points:read"] }],
+        "responses": {
+          "200": {
+            "description": "Puntos del socio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["member_id", "points", "tier"],
+                  "properties": {
+                    "member_id": { "type": "string" },
+                    "points": { "type": "integer" },
+                    "tier": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Token ausente, caducado o revocado" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "partnerOAuth": {
+        "type": "oauth2",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "http://127.0.0.1:8110/oauth/authorize",
+            "tokenUrl": "http://127.0.0.1:8110/oauth/token",
+            "scopes": { "points:read": "Consultar los puntos del socio" }
+          }
+        }
+      }
+    }
+  }
+}

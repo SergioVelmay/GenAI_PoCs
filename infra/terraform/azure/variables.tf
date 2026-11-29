@@ -217,6 +217,56 @@ variable "mcp_audience_template" {
   default     = "api://genaipocs-mcp/{server}"
 }
 
+# ---------- Pasada 6.P3: OAuth saliente (credential manager de APIM) ----------
+
+variable "partner_enabled" {
+  description = "API del partner en APIM con su authorization provider (3LO). Exige apim_enabled."
+  type        = bool
+  default     = false
+}
+
+variable "partner_api_url" {
+  description = "URL base HTTPS de la API del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example"
+  validation {
+    condition     = startswith(var.partner_api_url, "https://")
+    error_message = "La API del partner va por HTTPS."
+  }
+}
+
+variable "partner_authorize_url" {
+  description = "Endpoint de autorización del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example/oauth/authorize"
+}
+
+variable "partner_token_url" {
+  description = "Endpoint de token del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example/oauth/token"
+}
+
+variable "partner_client_id" {
+  description = "Cliente de Genaipocs en el partner."
+  type        = string
+  default     = ""
+}
+
+variable "partner_client_secret" {
+  description = "Secreto del cliente en el partner (write-only: no queda en el estado)."
+  type        = string
+  default     = null
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "partner_credentials_version" {
+  description = "Incrementar para rotar el secreto del partner."
+  type        = number
+  default     = 1
+}
+
 # ---------- Pasada 6.P1: API Center como registro MCP ----------
 
 variable "api_center_enabled" {

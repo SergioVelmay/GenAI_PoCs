@@ -121,3 +121,30 @@ run "invalid_mode_is_rejected" {
 
   expect_failures = [var.mcp_policy_mode]
 }
+
+# 6.P3: la API del partner entra como target OpenAPI con 3LO y su permit sin scope.
+run "partner_target_with_three_legged_oauth" {
+  command = apply
+
+  variables {
+    partner_enabled       = true
+    partner_api_url       = "https://partner.genaipocs.example"
+    partner_client_id     = "genaipocs"
+    partner_client_secret = "solo-para-el-plan-simulado"
+  }
+
+  assert {
+    condition     = aws_bedrockagentcore_gateway_target.partner[0].credential_provider_configuration[0].oauth[0].grant_type == "AUTHORIZATION_CODE"
+    error_message = "3LO: authorization code (el token es del cliente), no client credentials."
+  }
+
+  assert {
+    condition     = jsondecode(aws_bedrockagentcore_gateway_target.partner[0].target_configuration[0].mcp[0].open_api_schema[0].inline_payload[0].payload).servers[0].url == "https://partner.genaipocs.example"
+    error_message = "La OpenAPI del partner apunta a la URL real, no al simulador local."
+  }
+
+  assert {
+    condition     = contains(keys(aws_bedrockagentcore_policy.mcp), "partner_get_partner_points") && !strcontains(aws_bedrockagentcore_policy.mcp["partner_get_partner_points"].definition[0].cedar[0].statement, "when")
+    error_message = "El partner tiene su permit (sin scope: lo protege el consentimiento)."
+  }
+}

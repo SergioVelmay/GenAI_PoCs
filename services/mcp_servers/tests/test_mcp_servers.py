@@ -93,6 +93,8 @@ async def test_each_server_exposes_only_its_bounded_context() -> None:
         "catalog": {"search_events", "get_event", "list_sessions"},
         "ticketing": {"list_my_orders", "get_order"},
         "refunds": {"request_refund"},
+        # 6.P3: la tool del partner vive en el gateway (OAuth saliente), con su propio contrato.
+        "partner": {"get_partner_points"},
     }
 
 

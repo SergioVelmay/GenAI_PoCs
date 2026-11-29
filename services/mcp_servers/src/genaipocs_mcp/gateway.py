@@ -8,6 +8,8 @@ Lo mismo que AgentCore Gateway o APIM, en pequeño:
 - Rate limit por usuario y auditoría de cada llamada a tool.
 - Política por tool y por argumento (6.P2, `genaipocs_mcp.policies`): deny por defecto, antes de
   reenviar la llamada, con la misma fuente que AgentCore Policy, APIM y Apigee.
+- OAuth saliente (6.P3, `genaipocs_mcp.third_party`): con `MCP__PARTNER__ENABLED`, una tool que
+  llama a la API de un partner con el consentimiento del cliente (elicitación por URL).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
+import httpx
 import mcp_types as mt
 from fastmcp import Client, FastMCP
 from fastmcp.server.auth import AuthProvider
@@ -33,6 +36,7 @@ from genaipocs_core.config import McpSettings
 from genaipocs_mcp.auth import SERVER_SCOPES, DevTokenIssuer
 from genaipocs_mcp.policies import PolicyMiddleware, PolicySet, load_policies
 from genaipocs_mcp.prompts import PROMPTS
+from genaipocs_mcp.third_party import InMemoryTokenVault, TokenVault, register_partner_tool
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +113,8 @@ def create_gateway(
     auth: AuthProvider | None,
     requests_per_second: float = 5.0,
     policies: PolicySet | None = None,
+    partner_vault: TokenVault | None = None,
+    partner_http: httpx.AsyncClient | None = None,
 ) -> FastMCP[Any]:
     # El cliente sale del token de ENTRADA (en GCP, un claim propio de Identity Platform).
     claim = settings.gateway_customer_claim
@@ -150,6 +156,15 @@ def create_gateway(
 
     for server in servers:
         gateway.add_provider(ProxyProvider(factory(server)))
+
+    if settings.partner.enabled:
+        register_partner_tool(
+            gateway,
+            settings=settings.partner,
+            vault=partner_vault or InMemoryTokenVault(),
+            http=partner_http or httpx.AsyncClient(timeout=10.0),
+            subject=lambda: _subject(claim),
+        )
 
     @gateway.custom_route("/health", methods=["GET"], include_in_schema=False)
     async def health(_: Request) -> Response:

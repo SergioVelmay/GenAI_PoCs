@@ -3,6 +3,7 @@
     uv run python -m genaipocs_mcp catalog                 # http://127.0.0.1:8101/mcp
     uv run python -m genaipocs_mcp refunds --port 8103
     uv run python -m genaipocs_mcp gateway                 # 8100: los tres tras un endpoint
+    uv run python -m genaipocs_mcp partner-sim             # 8110: partner simulado (6.P3)
 
 Modos (MCP__AUTH):
 - "jwt": resource server OAuth 2.1. En local, con el emisor de desarrollo:
@@ -34,7 +35,13 @@ from genaipocs_mcp.auth import DevTokenIssuer, gateway_auth, jwt_auth, token_ide
 from genaipocs_mcp.gateway import DevTokenExchanger, TokenExchanger, create_gateway
 from genaipocs_mcp.servers import create_server
 
-DEFAULT_PORTS = {"gateway": 8100, "catalog": 8101, "ticketing": 8102, "refunds": 8103}
+DEFAULT_PORTS = {
+    "gateway": 8100,
+    "catalog": 8101,
+    "ticketing": 8102,
+    "refunds": 8103,
+    "partner-sim": 8110,
+}
 
 
 def _exchanger(settings: Settings) -> TokenExchanger:
@@ -77,6 +84,21 @@ def main() -> None:
     port = args.port or DEFAULT_PORTS[args.server]
     host = args.host or settings.mcp.host
     public_url = settings.mcp.public_url_template.format(port=port)
+    if args.server == "partner-sim":
+        import uvicorn
+
+        from genaipocs_mcp.partner_sim import create_partner_app
+
+        if settings.environment != "local":
+            raise SystemExit("El partner simulado solo existe en local.")
+        partner = settings.mcp.partner
+        app = create_partner_app(
+            client_id=partner.client_id,
+            client_secret=partner.client_secret.get_secret_value(),
+            redirect_uris=[partner.redirect_url],
+        )
+        uvicorn.run(app, host=host, port=port, log_level="info")
+        return
     if args.server == "gateway":
         _gateway(settings, public_url).run(
             transport="http", host=host, port=port, show_banner=False

@@ -29,6 +29,7 @@ from genaipocs_mcp.policies import (
     generated_files,
     load_policies,
 )
+from genaipocs_mcp.third_party import PROVIDER as PARTNER
 
 ALL_SCOPES = ["catalog:read", "orders:read", "refunds:write"]
 
@@ -49,6 +50,7 @@ CASES: list[tuple[str, list[str] | None, dict[str, Any], bool, str]] = [
     ("request_refund", None, {"order_id": "ord_1", "reason": "x"}, True, ""),
     ("request_refund", None, {"order_id": "ord_1", "reason": ""}, False, "vacío"),
     ("delete_account", ALL_SCOPES, {}, False, "no permitida"),
+    ("get_partner_points", [], {}, True, ""),  # Sin scope: lo protege el consentimiento.
 ]
 
 
@@ -74,7 +76,8 @@ def test_common_semantics(
 
 def test_policy_lists_every_contract_tool_and_nothing_else(policies: PolicySet) -> None:
     # Una tool olvidada en la política quedaría denegada en los cuatro gateways.
-    expected = {tool for server in SERVER_SCOPES for tool in contract_tools(server)}
+    servers = [*SERVER_SCOPES, PARTNER]
+    expected = {tool for server in servers for tool in contract_tools(server)}
 
     assert set(policies.tools) == expected
 
@@ -124,9 +127,12 @@ def test_cedar_one_permit_per_tool_scoped_to_the_gateway(policies: PolicySet) ->
     for name, statement in cedar.items():
         server, tool = name.split("_", 1)
         assert statement.count("(") == statement.count(")")
-        assert statement.rstrip().endswith("};")
+        assert statement.rstrip().endswith(";")
         assert f'AgentCore::Action::"{server}___{tool}"' in statement
         assert f'AgentCore::Gateway::"{GATEWAY_ARN}"' in statement
+        if server == PARTNER:  # Sin scope: lo protege el consentimiento del cliente (6.P3).
+            assert "principal.getTag" not in statement and "when" not in statement
+            continue
         assert f'principal.getTag("scope") like "* {SERVER_SCOPES[server][0]} *"' in statement
 
 

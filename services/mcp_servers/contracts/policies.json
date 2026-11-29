@@ -1,5 +1,5 @@
 {
-  "$comment": "Política por tool y por argumento de los gateways MCP (pasada 6.P2). Fuente única: genaipocs_mcp.policies genera desde aquí el Cedar de AgentCore Policy, el XML de APIM, la condición de Apigee y el middleware del gateway propio. Lo que no está, se deniega. Cada tool exige además el scope de su servidor (SERVER_SCOPES). Cambiarla: editar y `python -m genaipocs_mcp.policies --update`.",
+  "$comment": "Política por tool y por argumento de los gateways MCP (pasada 6.P2). Fuente única: genaipocs_mcp.policies genera desde aquí el Cedar de AgentCore Policy, el XML de APIM, la condición de Apigee y el middleware del gateway propio. Lo que no está, se deniega. Cada tool exige además el scope de su servidor (SERVER_SCOPES); la del partner (6.P3), ninguno: la protege el consentimiento del cliente. Cambiarla: editar y `python -m genaipocs_mcp.policies --update`.",
   "version": 1,
   "servers": {
     "catalog": {
@@ -25,6 +25,9 @@
           "reason": { "non_empty": true }
         }
       }
+    },
+    "partner": {
+      "get_partner_points": {}
     }
   }
 }
