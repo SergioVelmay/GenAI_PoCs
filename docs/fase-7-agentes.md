@@ -565,7 +565,76 @@ Hallazgos y decisiones (21-11-2026, con Sergio):
    sandbox), más cerca de un asistente interno de operaciones que del agente de clientes. Para el
    agente de reservas, ADK en Agent Runtime da el mismo control que AgentCore.
 
-## 11. Preguntas y respuestas
+## 11. Paridad (pasada 7.P)
+
+**Objetivo:** que las tres nubes tengan **memoria gestionada a largo plazo**. AWS (AgentCore
+Memory) y GCP (Memory Bank) la tenían; faltaba la **memoria de Foundry** en Azure. Además, se
+contrasta el **agente definido por configuración** con tools ejecutadas en el cliente: Foundry
+Agent Service ya existía y la pasada añade su equivalente en AWS. Coste 0: todo con dobles; lo
+real va a [pendientes](pendientes-cloud.md#fase-7-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 7.P1 | (este) | Memoria de Foundry como `PreferenceStore` y fábrica `AGENT_MEMORY__BACKEND` para las tres memorias gestionadas |
+
+```mermaid
+flowchart LR
+  T["Tool remember_preference"] -->|"lista cerrada (dominio)"| P["PreferenceStore"]
+  F["AGENT_MEMORY__BACKEND"] -->|"elige"| P
+  P -->|"create_memory / update_memory"| FM["Memoria de Foundry"]
+  P -->|"BatchCreateMemoryRecords"| AC["AgentCore Memory"]
+  P -->|"memories.create"| MB["Memory Bank"]
+```
+
+### 11.1 Verificación previa (29-11-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| [Memoria de Foundry](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/memory-usage) | Preview, sin SLA. La última preview añade **CRUD por memoria** (`create_memory`, `list_memories`, `update_memory`, `delete_memory`), TTL por almacén (solo al crearlo) y órdenes directas de recordar u olvidar en la tool `memory_search_preview` | Escritura directa, sin extracción por LLM: el mismo patrón que Memory Bank |
+| `azure-ai-projects` | La 2.11 (13-11-2026) exige `openai>=3.0`; el repo usa openai 2.54. La **2.4.0** ya trae las operaciones por memoria y admite `openai>=2.8` | `azure-ai-projects>=2.4,<2.5` en el extra `azure` (decisión del 29-11-2026). Subir a openai 3 es un cambio aparte |
+| Terraform del almacén | Sin recurso: el almacén se crea con la API de datos del proyecto (`/memory_stores`), no con ARM | Script de aprovisionamiento con dry-run (7.P2), como `provision_foundry_agent.py` |
+| [Bedrock Agents (clásico)](https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html) | **Modo mantenimiento desde el 30-07-2026**: `CreateAgent` e `InvokeInlineAgent` dan `403` en cuentas sin uso en los últimos 12 meses, sin excepciones; catálogo de modelos congelado | **Cambio del plan**: se sustituye por el [AgentCore harness](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness.html) (7.P3) |
+| AgentCore harness | GA. `InvokeHarness` y `CreateHarness` en el `boto3` instalado; `inlineFunction` = *return of control*; sin cargo propio (runtime y tokens). Provider `aws` 6.67: `aws_bedrockagentcore_harness` | Sabor `harness` con emulador local y Terraform desactivado |
+
+### 11.2 7.P1 · Memoria de Foundry y fábrica de memoria del agente
+
+```powershell
+uv run pytest packages/genaipocs_core/tests/test_foundry_memory.py packages/genaipocs_core/tests/test_memory_factory.py
+# Con nube (pendientes-cloud.md): almacén creado (7.P2) y después
+# AGENT_MEMORY__BACKEND=foundry uv run python -m booking_agent --customer cus_... 
+```
+
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| `FoundryMemoryPreferenceStore` | Una memoria `user_profile` por clave con el texto `clave=valor`, con *scope* = cliente. Cambiar una preferencia **actualiza** la memoria (`update_memory`), borra duplicados y no escribe si el valor no cambia; ignora el texto libre y otros tipos (`chat_summary`, `procedural`) | [foundry_memory.py](../packages/genaipocs_core/src/genaipocs_core/adapters/foundry_memory.py) |
+| Formato compartido | `preference_fact` y `parse_preference_fact` pasan del adaptador de Memory Bank al dominio: los dos servicios guardan texto y la lista cerrada la decide el dominio | [preferences.py](../packages/genaipocs_core/src/genaipocs_core/domain/preferences.py) |
+| `open_agent_memory` | `AGENT_MEMORY__BACKEND` = `memory` · `agentcore` · `agentplatform` · `foundry`; falla al arrancar si falta el recurso. El CLI del agente y los contenedores de AgentCore y Agent Runtime (Terraform) la usan | [memory_factory.py](../packages/genaipocs_core/src/genaipocs_core/adapters/memory_factory.py) |
+| Tests | Doble del SDK (paginador asíncrono, filtro por `kind`) y una función que mypy comprueba contra el SDK instalado | [test_foundry_memory.py](../packages/genaipocs_core/tests/test_foundry_memory.py), [test_memory_factory.py](../packages/genaipocs_core/tests/test_memory_factory.py) |
+
+| Memoria a largo plazo | Azure | AWS | GCP |
+|---|---|---|---|
+| Unidad | Memoria (`memory_id`, `kind`, `content`) | Registro (`memoryRecordId`, `content.text`) | Memoria (`name`, `fact`) |
+| Aislamiento | `scope` (texto) | `namespace` (`/preferences/{cliente}/`) | `scope` (diccionario) |
+| Escritura directa | `create_memory` / `update_memory` | `BatchCreateMemoryRecords` | `memories.create` |
+| Extracción por LLM (no se usa) | `update_memories` (`user_profile`, `chat_summary`, `procedural`) | Estrategias (`USER_PREFERENCE`...) | *Topics* |
+| Hilos | Sin almacén propio: la `conversation` del sabor `foundry` | Eventos | Sessions |
+
+Decisiones y hallazgos:
+
+- **Actualizar en lugar de borrar y crear.** Foundry permite editar una memoria por su id;
+  Memory Bank no, por eso allí se borra y se crea. Con una memoria por clave, el historial de
+  cambios no se acumula y el TTL se renueva al actualizar.
+- **Azure no tiene memoria gestionada de hilos fuera del agente.** Con `foundry`, los hilos de
+  los sabores de código siguen en el proceso; en producción irían a PostgreSQL o Cosmos DB
+  (fase 14). Solo el sabor `foundry` delega el historial en su `conversation`.
+- **El `Protocol` se comprueba contra el SDK.** mypy encontró que `delete_memory` del SDK no es
+  una corrutina sino un `Awaitable` (lleva un decorador de trazas): el puerto lo declara así. Sin
+  esa comprobación, el doble habría pasado y el fallo habría salido en la nube.
+- **La memoria gestionada no estaba conectada.** AgentCore y Memory Bank tenían adaptadores
+  desde la fase 7 y la 7.G3, pero el agente arrancaba siempre en memoria. La fábrica cierra ese
+  hueco para las tres nubes.
+
+## 12. Preguntas y respuestas
 
 Las preguntas técnicas y de negocio/stakeholders de esta fase, con sus respuestas modelo, están en
 [preguntas y respuestas · fase 7](preguntas-y-respuestas.md#fase-7).

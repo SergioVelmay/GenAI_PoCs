@@ -149,6 +149,11 @@ dobles en local y coste 0.
   credential manager de APIM y Agent Identity. El ejemplo "reembolso < 200" se queda en el
   dominio (el contrato de `request_refund` no lleva importe). Pendiente: el agente que muestre la
   URL de consentimiento al usuario (fase 13/14, con login en la página de vinculación).
+- **7.P (en curso, 29-11-2026):** memoria de Foundry con escritura directa
+  (`azure-ai-projects>=2.4,<2.5`: la 2.5 en adelante exige openai 3) y fábrica de memoria del
+  agente para las tres nubes. **Cambio del plan:** Bedrock Agents (clásico) está en modo
+  mantenimiento desde el 30-07-2026 (sin cuentas nuevas) y se sustituye por el **AgentCore
+  harness** (sabor `harness`, decisión de Sergio).
 - **Detalle**, comprobación contra el repo y lo que se queda en los despliegues:
   [conectores-candidatos.md](conectores-candidatos.md).
 - **Cubre:** equivalencia de nubes (Azure → AWS → GCP) con código, no solo con chuletas.

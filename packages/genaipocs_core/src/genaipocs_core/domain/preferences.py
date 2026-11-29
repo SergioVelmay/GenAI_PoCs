@@ -45,6 +45,21 @@ def normalize_preference(key: PreferenceKey, value: str) -> str:
             return value.title()
 
 
+def preference_fact(key: str, value: str) -> str:
+    """Texto con el que se guarda una preferencia en las memorias gestionadas de texto libre
+    (Memory Bank, memoria de Foundry): `clave=valor`."""
+    return f"{key}={value}"
+
+
+def parse_preference_fact(fact: str | None) -> tuple[str, str] | None:
+    """`clave=valor` de la lista cerrada; cualquier otro texto no es una preferencia nuestra
+    (p. ej. lo que escribiera la extracción automática del servicio) y se ignora."""
+    key, separator, value = (fact or "").partition("=")
+    if not separator or key not in PreferenceKey.__members__.values():
+        return None
+    return key, value
+
+
 def render_preferences(preferences: Mapping[str, str]) -> str:
     # Orden fijo: el mismo contenido produce siempre el mismo texto (bueno para la caché).
     return "\n".join(

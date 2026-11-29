@@ -397,3 +397,24 @@ def test_gcp_agent_platform_is_local_by_default(monkeypatch: pytest.MonkeyPatch)
     engine = "projects/p/locations/europe-west4/reasoningEngines/1"
     monkeypatch.setenv("GCP_AGENT_PLATFORM__MEMORY_ENGINE", engine)
     assert Settings(_env_file=None).gcp_agent_platform.memory_engine == engine
+
+
+def test_agent_memory_is_local_by_default_and_rejects_unknown_backends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """7.P1: la memoria gestionada solo se activa por configuración."""
+    for name in ("AGENT_MEMORY__BACKEND", "AGENTCORE__MEMORY_ID", "FOUNDRY_MEMORY__STORE"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(_env_file=None)
+    assert settings.agent_memory.backend == "memory"
+    assert settings.agentcore.memory_id == ""
+    assert settings.foundry_memory.store == "genaipocs-preferences"
+
+    monkeypatch.setenv("AGENT_MEMORY__BACKEND", "foundry")
+    monkeypatch.setenv("AGENTCORE__MEMORY_ID", "mem-123")
+    settings = Settings(_env_file=None)
+    assert (settings.agent_memory.backend, settings.agentcore.memory_id) == ("foundry", "mem-123")
+
+    monkeypatch.setenv("AGENT_MEMORY__BACKEND", "cosmos")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

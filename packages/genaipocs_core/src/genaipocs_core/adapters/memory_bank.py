@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from genaipocs_core.adapters.thread_document import thread_document, thread_from_document
-from genaipocs_core.domain.preferences import PreferenceKey
+from genaipocs_core.domain.preferences import parse_preference_fact, preference_fact
 from genaipocs_core.ports.memory import CheckpointConflictError, ThreadState
 
 if TYPE_CHECKING:
@@ -156,18 +156,6 @@ def preference_scope(customer_id: str) -> dict[str, str]:
     return {"customer_id": customer_id}
 
 
-def preference_fact(key: str, value: str) -> str:
-    return f"{key}={value}"
-
-
-def parse_fact(fact: str | None) -> tuple[str, str] | None:
-    """`clave=valor` de la lista cerrada; cualquier otro hecho no es una preferencia nuestra."""
-    key, separator, value = (fact or "").partition("=")
-    if not separator or key not in PreferenceKey.__members__.values():
-        return None
-    return key, value
-
-
 class MemoryBankPreferenceStore:
     def __init__(self, memories: MemoriesClient, engine: str) -> None:
         self._memories = memories
@@ -184,7 +172,7 @@ class MemoryBankPreferenceStore:
     async def get(self, customer_id: str) -> dict[str, str]:
         found: list[tuple[datetime, str, str]] = []
         for memory in await self._memories_of(customer_id):
-            if (parsed := parse_fact(memory.fact)) is not None:
+            if (parsed := parse_preference_fact(memory.fact)) is not None:
                 updated = memory.update_time or datetime.min.replace(tzinfo=UTC)
                 found.append((updated, *parsed))
         # Si quedara más de una de la misma clave, gana la más reciente.
@@ -192,7 +180,7 @@ class MemoryBankPreferenceStore:
 
     async def put(self, customer_id: str, key: str, value: str) -> None:
         for memory in await self._memories_of(customer_id):
-            if (parsed := parse_fact(memory.fact)) is not None and parsed[0] == key:
+            if (parsed := parse_preference_fact(memory.fact)) is not None and parsed[0] == key:
                 await self._memories.delete(name=memory.name, config={"wait_for_completion": True})
         await self._memories.create(
             name=self._engine,

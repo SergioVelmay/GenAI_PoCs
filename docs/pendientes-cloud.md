@@ -305,6 +305,16 @@ de 7 sabores con `mini`).
 - [ ] **Custom functions de la Managed Agents API en Agent Platform** (7.G5, céntimos; Pre-GA, solo datos sintéticos): una interacción con `antigravity-preview-05-2026` (o la última) en `global` con una tool `function` (`get_event`) y las tools nativas desactivadas. Comprobar: si devuelve `requires_action` con un paso `function_call` y acepta el `function_result` con `previous_interaction_id`, cuántos tokens cuenta por turno y si respeta la lista de tools. Si funciona, el sabor `managedagents` pasa de idea aparcada a candidato ([plan](plan-fases.md#ideas-aparcadas-sin-fase-asignada)).
 - [ ] **Agent Identity y política de acceso por tool** (7.G4; con `agent_platform_enabled`, la imagen de la fase 15 y `agent_gateway_enabled`): `terraform plan` → `apply` → probar → `destroy`. Comprobar: que el output `agent_identity` da el mismo principal calculado y `effective_identity` (dominio `proj-<número>` sin organización), que la restricción `iam.managed.disableAccessPolicyBindings` no está aplicada, que `initialize` y `tools/list` pasan con la tool vacía (`''`) y que una tool fuera de la lista da `403` en el gateway (primero con el gateway en `DRY_RUN` y los registros de auditoría de IAP), los hosts de Google que necesita el agente (`aiplatform`, regional, telemetría), si el Runtime en `europe-west1` puede usar el motor de memoria de `europe-west4`, y si `class_methods` se queda sin diferencias en un segundo `plan`.
 
+<a id="fase-7-paridad"></a>
+
+### Paridad (pasada 7.P)
+
+Memoria de Foundry y agente por configuración en AWS ([doc](fase-7-agentes.md#11-paridad-pasada-7p)).
+La memoria cuesta céntimos (embeddings al escribir, si los usa); el almacén es preview y sin SLA:
+solo datos sintéticos.
+
+- [ ] **Memoria de Foundry** (7.P1; requiere el almacén de la 7.P2 y `FOUNDRY_IQ__PROJECT_ENDPOINT`): con `AGENT_MEMORY__BACKEND=foundry`, guardar y cambiar preferencias desde `booking_agent` y leerlas en otra conversación. Comprobar: la forma real de `list_memories` (paginación con `limit`, orden y si filtra por `kind`), qué caracteres admite el `scope` (se usa el id del cliente tal cual), si `create_memory` llama al modelo de embeddings (coste), que `update_memory` renueva `updated_at` y el TTL, y qué error da sin el rol de inferencia (la documentación habla de `401`). Capturar respuestas reales para los dobles de `test_foundry_memory.py`.
+
 ## Fase 8 · Harness ([doc](fase-8-harness.md))
 
 - [x] Azure (18-10-2026): `analytics_sql_demo.py` con 5 preguntas: 1 respondida, 1 escritura rechazada, 3 canceladas por el timeout de 3 s sobre 3 M de pedidos (escaladas). Bedrock pendiente.

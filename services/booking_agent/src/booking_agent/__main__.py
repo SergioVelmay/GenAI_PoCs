@@ -6,9 +6,11 @@ El conocimiento sale del servicio de retrieval en proceso (local por defecto, RE
     uv run python -m booking_agent --flavor native --customer cus_0121338 "¿Qué hay en Madrid?"
     uv run python -m booking_agent --customer cus_0121338          # modo interactivo (hilo)
 
-La memoria (hilos y preferencias) vive en el proceso: en modo interactivo se ve el recorte, el
-resumen y las preferencias entre turnos. Los reembolsos quedan pendientes de aprobación humana:
-`/pendientes`, `/aprobar <id>` y `/rechazar <id>` hacen de revisor en la misma consola.
+La memoria (hilos y preferencias) vive en el proceso por defecto: en modo interactivo se ve el
+recorte, el resumen y las preferencias entre turnos. `AGENT_MEMORY__BACKEND` la lleva a AgentCore
+Memory, Sessions + Memory Bank o la memoria de Foundry (7.P1). Los reembolsos quedan pendientes de
+aprobación humana: `/pendientes`, `/aprobar <id>` y `/rechazar <id>` hacen de revisor en la misma
+consola.
 """
 
 from __future__ import annotations
@@ -29,12 +31,8 @@ from booking_agent.guardrails import (
 from booking_agent.runtime import AgentDeps
 from booking_agent.spec import build_booking_spec
 from genaipocs_core.adapters.llm_factory import build_gateway, build_tracer
-from genaipocs_core.adapters.memory import (
-    InMemoryApprovalStore,
-    InMemoryCheckpointStore,
-    InMemoryPreferenceStore,
-    RecordingTracer,
-)
+from genaipocs_core.adapters.memory import InMemoryApprovalStore, RecordingTracer
+from genaipocs_core.adapters.memory_factory import open_agent_memory
 from genaipocs_core.adapters.otel import setup_observability, shutdown_telemetry
 from genaipocs_core.application.agents.runtime import AgentRuntime
 from genaipocs_core.application.agents.tracing import TracedAgent
@@ -71,7 +69,6 @@ async def main() -> None:
     tracer = build_tracer(settings)
     llm = build_gateway(settings, tracer=CompositeTracer([tracer, ledger]))
     knowledge = await build_runtime(RetrievalSettings(), settings)
-    preferences = InMemoryPreferenceStore()
     context = ToolContext(customer_id=args.customer)
     try:
         clients = mcp_clients(settings, args.customer, gateway=args.gateway)
@@ -79,15 +76,18 @@ async def main() -> None:
         async with (
             McpToolset(clients) as ticketing,
             build_shield(settings) as shield,
+            open_agent_memory(settings) as memory,
             AsyncExitStack() as stack,
         ):
             spec = build_booking_spec(
-                ticketing_tools=ticketing, retrieval=knowledge.service, preferences=preferences
+                ticketing_tools=ticketing,
+                retrieval=knowledge.service,
+                preferences=memory.preferences,
             )
             approvals = InMemoryApprovalStore()
             reviewer = ApprovalService(approvals, spec.tools)
             executor = guarded_executor(spec, approvals, shield, fail_open=fail_open)
-            deps = AgentDeps(spec, llm, executor, InMemoryCheckpointStore(), preferences)
+            deps = AgentDeps(spec, llm, executor, memory.checkpoints, memory.preferences)
             inner = (
                 await stack.enter_async_context(_foundry_cloud(deps, settings))
                 if args.foundry_service

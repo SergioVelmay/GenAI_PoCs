@@ -65,7 +65,7 @@ equivalente en las otras dos nubes (o la constatación de que no existe).
 | 4.P | **GraphRAG** con Neptune Analytics (Bedrock KB) y Spanner Graph | RAG sobre grafo para preguntas de relación | `RetrievalPort` | L |
 | 6.P | **AgentCore Policy (Cedar)** y su equivalente en Azure y GCP (**hecho** en la 6.P2) | Política por tool y por argumento en el gateway. El ejemplo "reembolso < 200" no cabe: `request_refund` no lleva importe (está en la BD) y sigue siendo regla de dominio; la política usa argumentos, scopes y claims (decisión del 28-11-2026) | `mcp_gateway.tf` + tests | M |
 | 6.P | **AgentCore Identity con OAuth saliente** y su equivalente (**hecho** en la 6.P3: credential manager de APIM y Agent Identity 3LO) | Tools que llaman a APIs de terceros en nombre del usuario | MCP gateway | M |
-| 7.P | **Bedrock Agents (clásico)** | El agente gestionado anterior a AgentCore; contraste con Foundry Agent Service | `AgentRuntime` | M |
+| 7.P | ~~Bedrock Agents (clásico)~~ → **AgentCore harness** (cambio del 29-11-2026: Bedrock Agents está en modo mantenimiento desde el 30-07-2026 y no admite cuentas nuevas; el harness es su sustituto GA). Equivalentes: Foundry Agent Service (sabor `foundry`) y la Managed Agents API de GCP (Pre-GA, aparcada) | Agente definido por configuración con tools en el cliente (*return of control*); contraste con Foundry Agent Service | `AgentRuntime` | M |
 | 12.P | **AgentCore Evaluations** y su equivalente | Evaluación online por muestreo de trazas | Evals de agentes | M |
 | 12.P | **AI Red Teaming Agent** de Foundry y su equivalente | Red teaming gestionado frente a promptfoo y PyRIT (hoy en pendientes de la fase 12) | `rag_evals.redteam` | M |
 
