@@ -128,6 +128,16 @@ variable "mcp_oauth_credentials_version" {
   default     = 1
 }
 
+variable "mcp_policy_mode" {
+  description = "Pasada 6.P2: modo de AgentCore Policy en el gateway. Empezar en LOG_ONLY y pasar a ENFORCE tras revisar los logs."
+  type        = string
+  default     = "LOG_ONLY"
+  validation {
+    condition     = contains(["LOG_ONLY", "ENFORCE"], var.mcp_policy_mode)
+    error_message = "LOG_ONLY o ENFORCE."
+  }
+}
+
 variable "agent_registry_enabled" {
   description = "Pasada 6.P1: crea el registro de servidores MCP en AWS Agent Registry (~0 $: gratis hasta 5000 registros)."
   type        = bool

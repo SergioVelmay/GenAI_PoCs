@@ -20,7 +20,11 @@ from genaipocs_core.adapters.memory import InMemoryUnitOfWork
 from genaipocs_core.adapters.ticketing_local import UnitOfWorkTicketing
 from genaipocs_mcp.servers import SERVERS, create_server
 
-CONTRACTS_DIR = Path(__file__).resolve().parents[2] / "contracts"
+_REPO_CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
+# En la imagen (wheel, sin el repo) los contratos viajan dentro del paquete (`force-include` en
+# pyproject.toml): el gateway carga `policies.json` al arrancar (6.P2).
+_PACKAGED_CONTRACTS = Path(__file__).resolve().parent / "contracts_data"
+CONTRACTS_DIR = _REPO_CONTRACTS if _REPO_CONTRACTS.is_dir() else _PACKAGED_CONTRACTS
 _WIRE_FIELDS = ("name", "title", "description", "inputSchema", "annotations")
 
 

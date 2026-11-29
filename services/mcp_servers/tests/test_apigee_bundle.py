@@ -22,6 +22,7 @@ from genaipocs_mcp.apigee import (
     write_bundle,
 )
 from genaipocs_mcp.auth import SERVER_SCOPES
+from genaipocs_mcp.policies import APIGEE_DENY, APIGEE_EXTRACT
 
 SIGNER = "genaipocs-dev-mcp-gw@genaipocs-dev.iam.gserviceaccount.com"
 
@@ -43,7 +44,9 @@ def test_one_well_formed_proxy_per_server(bundles: dict[str, dict[str, str]]) ->
         for xml in files.values():
             ElementTree.fromstring(xml)  # Apigee rechaza un bundle con XML mal formado.
         policies = {n.rsplit("/", 1)[-1] for n in files if "/policies/" in n}
-        assert policies == {f"{p}.xml" for p in (PARSE, VERIFY, DENY, SPIKE)}
+        # Todos los servidores tienen alguna regla de argumento (6.P2): extraer y denegar.
+        expected = (PARSE, VERIFY, DENY, APIGEE_EXTRACT, APIGEE_DENY, SPIKE)
+        assert policies == {f"{p}.xml" for p in expected}
 
 
 def test_each_proxy_verifies_the_token_of_its_own_server(
@@ -63,8 +66,8 @@ def test_only_the_tools_of_the_contract_get_through(bundles: dict[str, dict[str,
     proxy = ElementTree.fromstring(bundles["genaipocs-ticketing"]["apiproxy/proxies/default.xml"])
     steps = {s.findtext("Name"): s.findtext("Condition") for s in proxy.iter("Step")}
 
-    # Orden: parsear, autenticar, filtrar tools y limitar por cliente.
-    assert list(steps) == [PARSE, VERIFY, DENY, SPIKE]
+    # Orden: parsear, autenticar, filtrar tools, política de argumentos y limitar por cliente.
+    assert list(steps) == [PARSE, VERIFY, DENY, APIGEE_EXTRACT, APIGEE_DENY, SPIKE]
     condition = steps[DENY] or ""
     allowed = re.search(r"\^\((.+)\)\$", condition)
     assert allowed is not None

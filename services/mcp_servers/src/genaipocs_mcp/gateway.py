@@ -6,6 +6,8 @@ Lo mismo que AgentCore Gateway o APIM, en pequeño:
 - Token exchange (RFC 8693 / On-Behalf-Of): cada servidor recibe un token NUEVO, con su
   propio audience y solo su scope. Nunca se reenvía el token de entrada (sin passthrough).
 - Rate limit por usuario y auditoría de cada llamada a tool.
+- Política por tool y por argumento (6.P2, `genaipocs_mcp.policies`): deny por defecto, antes de
+  reenviar la llamada, con la misma fuente que AgentCore Policy, APIM y Apigee.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from starlette.responses import JSONResponse, Response
 from genaipocs_core.application.tools import ToolError
 from genaipocs_core.config import McpSettings
 from genaipocs_mcp.auth import SERVER_SCOPES, DevTokenIssuer
+from genaipocs_mcp.policies import PolicyMiddleware, PolicySet, load_policies
 from genaipocs_mcp.prompts import PROMPTS
 
 logger = logging.getLogger(__name__)
@@ -105,6 +108,7 @@ def create_gateway(
     exchanger: TokenExchanger,
     auth: AuthProvider | None,
     requests_per_second: float = 5.0,
+    policies: PolicySet | None = None,
 ) -> FastMCP[Any]:
     # El cliente sale del token de ENTRADA (en GCP, un claim propio de Identity Platform).
     claim = settings.gateway_customer_claim
@@ -120,6 +124,11 @@ def create_gateway(
                 get_client_id=lambda _: _subject(claim) or "anonymous",
             ),
             AuditMiddleware(claim),
+            PolicyMiddleware(
+                policies if policies is not None else load_policies(),
+                # Sin scopes en el token de entrada (Identity Platform), no hay nada que comprobar.
+                check_scopes=settings.gateway_auth.require_scopes,
+            ),
         ],
     )
 

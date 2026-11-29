@@ -18,3 +18,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/genaipocs_mcp"]
+
+# Contratos y política dentro del wheel: la imagen no lleva el repo (6.P2).
+[tool.hatch.build.targets.wheel.force-include]
+"contracts" = "genaipocs_mcp/contracts_data"

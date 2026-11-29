@@ -390,8 +390,8 @@ Coste 0: todo con dobles; lo real va a [pendientes](pendientes-cloud.md#fase-6-p
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 6.P1 | (este) | Registro MCP: API Center (Azure) y AWS Agent Registry, generados desde los contratos |
-| 6.P2 | — | Política por tool y argumento desde una fuente única (Cedar, APIM, Apigee y gateway propio) |
+| 6.P1 | `f563f0a` | Registro MCP: API Center (Azure) y AWS Agent Registry, generados desde los contratos |
+| 6.P2 | (este) | Política por tool y argumento desde una fuente única (Cedar, APIM, Apigee y gateway propio) |
 | 6.P3 | — | OAuth saliente (3LO): AgentCore Identity, credential manager de APIM, Agent Identity y elicitación por URL |
 | Cierre | — | Preguntas, pendientes y estado |
 
@@ -446,6 +446,73 @@ Decisiones y hallazgos:
   no hay salida); AWS Agent Registry es un catálogo con búsqueda (también por MCP) y aprobación;
   API Center es inventario de APIs con portal, y su endpoint `v0.1/servers` es el formato del
   registro oficial de MCP que entienden VS Code y GitHub Copilot.
+
+### 10.3 6.P2 · Política por tool y por argumento desde una fuente única
+
+```mermaid
+flowchart LR
+  P["contracts/policies.json"] -->|"PolicyMiddleware"| B["Gateway propio"]
+  P -->|"Cedar (AgentCore Policy)"| A["AgentCore Gateway"]
+  P -->|"expresión C#"| Z["APIM"]
+  P -->|"ExtractVariables + RaiseFault"| G["Apigee"]
+```
+
+```powershell
+uv run pytest services/mcp_servers/tests/test_mcp_policies.py services/mcp_servers/tests/test_mcp_servers.py
+uv run python -m genaipocs_mcp.policies            # ¿lo generado para Terraform está al día?
+uv run python -m genaipocs_mcp.policies --update   # tras cambiar policies.json
+terraform -chdir=infra/terraform/aws test ; terraform -chdir=infra/terraform/azure test
+terraform -chdir=infra/terraform/aws test -test-directory=tests-emulator   # AWS Emulator arrancado
+```
+
+Semántica común (la tabla `CASES` de los tests): **deny por defecto** (lo que no está en la
+política no pasa), cada tool exige **el scope de su servidor** y dos reglas de argumento: `max`
+(si el argumento viene, como máximo N; si no, vale el defecto del servidor) y `non_empty`. Las
+reglas de hoy, más estrictas que el contrato:
+
+| Tool | Contrato | Política | Por qué |
+|---|---|---|---|
+| `search_events` | `limit` 1–10 | `limit` ≤ 5 | Menos contexto por llamada y freno al *scraping* del catálogo |
+| `list_my_orders` | `limit` 1–20 | `limit` ≤ 10 | Lo mismo con los pedidos del cliente |
+| `request_refund` | `reason` texto | `reason` no vacío | Un reembolso sin motivo no se pide (la decisión sigue en el dominio) |
+
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| Fuente única | Tools permitidas y reglas; se valida contra los contratos (tool y argumento existen, `max` solo en enteros, `non_empty` solo en texto) | [policies.json](../services/mcp_servers/contracts/policies.json), [policies.py](../services/mcp_servers/src/genaipocs_mcp/policies.py) |
+| Gateway propio | `PolicyMiddleware`: deniega con un error de tool que llega al modelo ("Denegado por la política del gateway: ...") y una línea `mcp_policy_denied` en el log | [gateway.py](../services/mcp_servers/src/genaipocs_mcp/gateway.py) |
+| AgentCore Policy | Un `permit` de Cedar por tool (`principal.getTag("scope")`, `context.input.*`); engine asociado al gateway en `LOG_ONLY` (`mcp_policy_mode` → `ENFORCE`), `FAIL_ON_ANY_FINDINGS` y los permisos `AuthorizeAction`, `PartiallyAuthorizeActions` y `GetPolicyEngine` en el rol del gateway | [mcp_gateway.tf](../infra/terraform/aws/mcp_gateway.tf), `generated/mcp_policies.json` |
+| APIM | Fragmento por servidor tras `validate-jwt`: lee el JSON-RPC y responde 403 con un error JSON-RPC (`-32001`) antes del backend | [mcp_gateway.tf](../infra/terraform/azure/mcp_gateway.tf), `generated/mcp_tool_policies.json` |
+| Apigee | `ExtractVariables` (JSONPath de los argumentos con regla) y `RaiseFault-PolicyDenied` con la condición | [apigee.py](../services/mcp_servers/src/genaipocs_mcp/apigee.py) |
+
+Resultado en local (gateway y servidores en Docker, `MCP__AUTH=jwt`, sin API ni LLM):
+
+| Llamada | Respuesta del gateway |
+|---|---|
+| `search_events` con `limit` 8 | ❌ "Denegado por la política del gateway: search_events: limit como máximo 5" |
+| `request_refund` con `reason` vacío | ❌ "... request_refund: reason no puede estar vacío" |
+| `list_my_orders` con `limit` 11 | ❌ "... list_my_orders: limit como máximo 10" |
+
+Decisiones y hallazgos:
+
+- **JSON propio y no Cedar como fuente** (decisión de Sergio): Cedar solo existe en AWS y no hay
+  intérprete en el repo (`cedarpy` sería una dependencia nueva). El JSON se traduce a los cuatro;
+  la contrapartida es que el Cedar y el C# se comprueban por estructura y su validación real va a
+  [pendientes](pendientes-cloud.md#fase-6-paridad).
+- **Scopes como palabra, no como subcadena**: `like "*refunds:write*"` (el ejemplo de la
+  documentación) aceptaría `refunds:writeall`; el Cedar generado compara la palabra completa.
+- **Identity Platform no lleva scopes** (6.G2): el test del gateway de GCP falló al activar la
+  política. Con `MCP__GATEWAY_AUTH__REQUIRE_SCOPES=false` el middleware no comprueba scopes (los
+  decide el propio gateway) y aplica el resto de reglas.
+- **La política no ahorra el token exchange**: `ProxyProvider` de FastMCP resuelve la tool listando
+  los tres servidores (con sus tokens) antes del middleware. Corta antes del `tools/call`, que es lo
+  que importa; el test lo comprueba por el mensaje, no por el número de intercambios.
+- **Los contratos van dentro del wheel** (`force-include` → `genaipocs_mcp/contracts_data`): la
+  imagen no lleva el repo y el gateway en Docker habría fallado al cargar la política.
+- **AWS Emulator**: crea el policy engine y el gateway con `policy_engine_configuration` (probado en
+  `tests-emulator`); las policies se prueban con mocks porque necesitan targets.
+- **Semantic Governance Policies (GCP)** quedan como contraste: deciden con un juez LLM y en
+  lenguaje natural (preview). Sirven para la intención ("¿intenta un fraude?"), no para reglas
+  deterministas como estas (regla 6).
 
 ## 11. Preguntas y respuestas
 

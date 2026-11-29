@@ -49,6 +49,33 @@ data "aws_iam_policy_document" "mcp_gateway" {
   }
 }
 
+# 6.P2: sin estos tres permisos, el gateway con policy engine deniega todo (InternalServerException
+# al listar tools), aunque haya `permit`. Ambos recursos: el engine y el propio gateway.
+data "aws_iam_policy_document" "mcp_gateway_policy" {
+  statement {
+    sid       = "PolicyEngine"
+    actions   = ["bedrock-agentcore:GetPolicyEngine"]
+    resources = ["arn:aws:bedrock-agentcore:${var.region}:${data.aws_caller_identity.current.account_id}:policy-engine/*"]
+  }
+  statement {
+    sid = "AuthorizeToolCalls"
+    actions = [
+      "bedrock-agentcore:AuthorizeAction",
+      "bedrock-agentcore:PartiallyAuthorizeActions",
+    ]
+    resources = [
+      "arn:aws:bedrock-agentcore:${var.region}:${data.aws_caller_identity.current.account_id}:policy-engine/*",
+      "arn:aws:bedrock-agentcore:${var.region}:${data.aws_caller_identity.current.account_id}:gateway/*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "mcp_gateway_policy" {
+  count  = local.mcp_gateway
+  role   = aws_iam_role.mcp_gateway[0].id
+  policy = data.aws_iam_policy_document.mcp_gateway_policy.json
+}
+
 resource "aws_iam_role_policy" "mcp_gateway" {
   count  = local.mcp_gateway
   role   = aws_iam_role.mcp_gateway[0].id
@@ -104,6 +131,52 @@ resource "aws_bedrockagentcore_gateway" "mcp" {
       supported_versions = ["2025-06-18", "2025-11-25"]
     }
   }
+
+  # 6.P2: cada tools/call pasa por AgentCore Policy. LOG_ONLY registra la decisión sin aplicarla
+  # (para ver qué se denegaría con tráfico real); ENFORCE deniega.
+  policy_engine_configuration {
+    arn  = aws_bedrockagentcore_policy_engine.mcp[0].policy_engine_arn
+    mode = var.mcp_policy_mode
+  }
+
+  depends_on = [aws_iam_role_policy.mcp_gateway_policy]
+}
+
+# ---------- Pasada 6.P2: AgentCore Policy (Cedar) ----------
+# Un `permit` por tool, generado desde services/mcp_servers/contracts/policies.json por
+# `python -m genaipocs_mcp.policies --update` (la misma fuente que APIM, Apigee y el gateway propio).
+# Deny por defecto: lo que no tiene `permit` no pasa. Coste: por autorización, ~0 en reposo.
+
+locals {
+  # Solo las tools de los servidores que son targets del gateway (sin target, la acción no existe).
+  mcp_policies = var.mcp_gateway_enabled ? {
+    for name, statement in jsondecode(file("${path.module}/generated/mcp_policies.json")) :
+    name => statement if contains(keys(var.mcp_server_urls), split("_", name)[0])
+  } : {}
+}
+
+resource "aws_bedrockagentcore_policy_engine" "mcp" {
+  count       = local.mcp_gateway
+  name        = replace("${local.name}_mcp", "-", "_")
+  description = "Política por tool y por argumento del MCP Gateway de Genaipocs."
+}
+
+resource "aws_bedrockagentcore_policy" "mcp" {
+  for_each         = local.mcp_policies
+  name             = each.key
+  policy_engine_id = aws_bedrockagentcore_policy_engine.mcp[0].policy_engine_id
+  description      = "Generada desde contracts/policies.json"
+  # Rechaza la política si el validador de Cedar encuentra errores contra el esquema de las tools.
+  validation_mode = "FAIL_ON_ANY_FINDINGS"
+
+  definition {
+    cedar {
+      statement = replace(each.value, "{gateway_arn}", aws_bedrockagentcore_gateway.mcp[0].gateway_arn)
+    }
+  }
+
+  # El esquema de Cedar se genera con las tools de los targets: primero tienen que existir.
+  depends_on = [aws_bedrockagentcore_gateway_target.mcp]
 }
 
 resource "aws_bedrockagentcore_gateway_target" "mcp" {
