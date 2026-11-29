@@ -267,6 +267,17 @@ reembolso completo con `mini`).
 - [ ] **Apigee de evaluación** (6.G3; requiere los servidores MCP en HTTPS, fase 15): `uv run python -m genaipocs_mcp.apigee --signer <mcp_gateway_service_account>`, `mcp_server_urls` y `apigee_enabled = true` (gratis 60 días; ~1 h en crearse; exponerla pide un balanceador con NEG de PSC, con coste). Comprobar: que Apigee acepta los bundles (`ParsePayload` con `Protocol` MCP, `VerifyJWT` con el JWKS de la cuenta y la variable `jwt.VerifyJWT-Server.claim.subject` del `SpikeArrest`), el `403` de una tool fuera del contrato, que el streaming de Streamable HTTP pasa, y latencia y coste frente al gateway propio. Al terminar, `apigee_enabled = false` (borrar la organización de evaluación).
 - [ ] **Agent Gateway + Agent Registry** (6.G3, después de la 7.G4: necesita el agente en Agent Runtime): `agent_gateway_enabled = true` en `europe-west1`. Comprobar: que el toolspec generado desde los contratos pasa la validación de Agent Registry (`isReadOnly`...), que sin `protocols` el gateway queda en MCP, si hace falta `roles/agentgateway.serviceAgent` para el agente de servicio `gcp-sa-agentgateway`, la política de acceso de IAM v3 por tool (implementada en la 7.G4, `agent_platform.tf`) y que todo lo no registrado se deniega.
 
+<a id="fase-6-paridad"></a>
+
+### Paridad (pasada 6.P)
+
+Registro, política y OAuth saliente ([doc](fase-6-tools-mcp.md#10-paridad-pasada-6p)). Los
+registros cuestan ~0 $ (API Center Free; AWS Agent Registry gratis hasta 5000 registros) y no
+necesitan los servidores vivos: se pueden validar en cualquier sesión de Azure o AWS.
+
+- [ ] **API Center** (6.P1): `api_center_enabled = true` con `mcp_server_base_urls`, `plan` (solo el servicio, el workspace, el entorno, la API, versión, definición y despliegue de cada servidor y el rol) y `apply`. Comprobar: que ARM acepta `kind = "mcp"` (si lo rechaza, registrar uno a mano en el portal, exportar su JSON con `az rest` y ajustar `api_center.tf`), que los servidores aparecen en el portal como MCP, el endpoint `api_center_mcp_registry_url` con un token de Entra ID (`az account get-access-token --resource https://azure-apicenter.net`), si API Center genera solo las definiciones del transporte al registrarlo por ARM, y que el catálogo privado de Foundry (preview) lo encuentra por el nombre del API Center.
+- [ ] **AWS Agent Registry** (6.P1): `agent_registry_enabled = true`, `apply` y `uv run python -m genaipocs_mcp.registry --registry-id <agent_registry_id> --url <servidor>=https://.../mcp` (dry-run y después `--apply`). Comprobar: que el `server.json` y las tools pasan la validación del registro (si no, el mensaje exacto), que el ID del registro sale del final del `recordArn` de `CreateRegistryRecord`, el paso de `CREATING` a `DRAFT`, la aprobación (`aws agent-registry-control update-registry-record-status --status APPROVED`) y la búsqueda (`search-discoverable-registry-records`) y su endpoint MCP. Capturar un `GetRegistryRecord` real para los dobles de `test_agent_registry.py`.
+
 ## Fase 7 · Agentes ([doc](fase-7-agentes.md))
 
 - [x] Suite de agentes con LLM real en Azure (18-10-2026, ~0,08 $): 4-6 de 12 por sabor, pero la mayoría de fallos son del comprobador por literales; fallos reales: idioma, bucle en una pregunta informativa y una escritura de memoria no pedida. Criterios de modo `llm` basados en el resultado; juez de respuestas para la fase 12.

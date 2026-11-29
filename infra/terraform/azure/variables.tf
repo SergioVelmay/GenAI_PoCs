@@ -217,6 +217,14 @@ variable "mcp_audience_template" {
   default     = "api://genaipocs-mcp/{server}"
 }
 
+# ---------- Pasada 6.P1: API Center como registro MCP ----------
+
+variable "api_center_enabled" {
+  description = "Crea API Center (plan Free, 0 $) con un servidor MCP por URL de mcp_server_base_urls."
+  type        = bool
+  default     = false
+}
+
 variable "content_safety_enabled" {
   description = "Fase 8.4: crea Azure AI Content Safety para el harness."
   type        = bool

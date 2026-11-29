@@ -131,3 +131,34 @@ resource "aws_bedrockagentcore_gateway_target" "mcp" {
     }
   }
 }
+
+# ---------- Pasada 6.P1: AWS Agent Registry (catálogo de servidores MCP) ----------
+# Equivalente de Agent Registry en GCP (6.G3) y de API Center en Azure (api_center.tf). GA desde el
+# 31-08-2026 con su propio espacio de nombres (`agent-registry`; el de la preview,
+# `bedrock-agentcore`, dejó de admitirse el 30-10-2026): por eso aws_agentregistry_registry y no
+# aws_bedrockagentcore_registry. Terraform crea el registro; los registros de cada servidor los
+# genera `python -m genaipocs_mcp.registry` desde los contratos (el provider no los modela).
+# Coste: gratis hasta 5000 registros y 1 M de búsquedas al mes.
+# Sin auto_detection_configuration: solo admite el ámbito ORGANIZATION (AWS Organizations) y
+# descubre lo que corre en AgentCore Runtime o Gateway, no nuestros servidores en ECS.
+
+resource "aws_agentregistry_registry" "mcp" {
+  count       = var.agent_registry_enabled ? 1 : 0
+  name        = "${local.name}-mcp"
+  description = "Servidores MCP de Genaipocs (catalog, ticketing, refunds) y sus tools."
+
+  # Quién puede buscar en el registro (API de descubrimiento y endpoint MCP del registro): IAM
+  # (`agent-registry:SearchDiscoverableRegistryRecords`). CUSTOM_JWT abriría la búsqueda a
+  # clientes fuera de AWS con el mismo IdP que el gateway; no hace falta para nuestros agentes.
+  discovery_configuration {
+    authorizer_type = "AWS_IAM"
+  }
+
+  # Sin el bloque, cada registro espera a un curador (UpdateRegistryRecordStatus → APPROVED).
+  dynamic "approval_configuration" {
+    for_each = var.agent_registry_auto_approve ? [1] : []
+    content {
+      auto_approval_rules = ["APPROVE_ALL"]
+    }
+  }
+}

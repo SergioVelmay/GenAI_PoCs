@@ -187,6 +187,7 @@ $env:MCP__AUTH="jwt"; docker compose --profile mcp up -d --build              # 
 | Servidor MCP alojado | Container Apps / Functions | AgentCore Runtime (MCP) / ECS | Cloud Run (`--functional-type=mcp-server` lo registra en Agent Registry) | FastMCP |
 | Cliente MCP | tool `mcp` de Foundry | AgentCore Gateway / Strands `MCPClient` | `McpToolset` de ADK | `MultiServerMCPClient`, `McpToolset` (nuestro) |
 | MCP Gateway | API Management | AgentCore Gateway | Apigee (proxy MCP) / Agent Gateway + Agent Registry | gateway propio (FastMCP `ProxyProvider`) |
+| Registro de servidores MCP | API Center (6.P1) | AWS Agent Registry (6.P1) | Agent Registry (6.G3) | `contracts/*.json` |
 | IdP / OBO | Entra ID On-Behalf-Of | Cognito + AgentCore Identity (token exchange) | Identity Platform + `signJwt` (sin OBO nativo); Agent Identity 3LO para terceros | `DevTokenIssuer` (solo local) |
 
 ## 7. Resultados en Azure (18-10-2026)
@@ -378,7 +379,75 @@ Hallazgos (21-11-2026):
 - **Imagen de los servidores**: `google-auth` no está en la imagen de `mcp-servers` (como
   `azure-identity` para Entra): el gateway en Cloud Run (fase 15) necesitará el extra `gcp`.
 
-## 10. Preguntas y respuestas
+<a id="10-paridad-pasada-6p"></a>
+
+## 10. Paridad (pasada 6.P)
+
+**Objetivo:** que las tres nubes gobiernen las tools igual: un **registro** de servidores MCP
+(GCP lo tenía desde la 6.G3; faltaban Azure y AWS), una **política por tool y por argumento** en
+el gateway y **OAuth saliente** (3LO) para tools que llaman a un tercero en nombre del usuario.
+Coste 0: todo con dobles; lo real va a [pendientes](pendientes-cloud.md#fase-6-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 6.P1 | (este) | Registro MCP: API Center (Azure) y AWS Agent Registry, generados desde los contratos |
+| 6.P2 | — | Política por tool y argumento desde una fuente única (Cedar, APIM, Apigee y gateway propio) |
+| 6.P3 | — | OAuth saliente (3LO): AgentCore Identity, credential manager de APIM, Agent Identity y elicitación por URL |
+| Cierre | — | Preguntas, pendientes y estado |
+
+```mermaid
+flowchart LR
+  C["contracts/*.json"] -->|"genaipocs_mcp.registry"| AR["AWS Agent Registry"]
+  C -->|"Terraform (azapi)"| AC["API Center"]
+  C -->|"Terraform (toolspec)"| GR["Agent Registry (GCP)"]
+  AR -->|"búsqueda (IAM)"| AG["Agentes y desarrolladores"]
+  AC -->|"v0.1/servers y catálogo de Foundry"| AG
+  GR -->|"Agent Gateway"| AG
+```
+
+### 10.1 Verificación previa (28-11-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| [AWS Agent Registry](https://aws.amazon.com/about-aws/whats-new/2026/08/aws-agent-registry-generally-available/) | GA desde el 31-08-2026, también en `eu-west-1`; espacio de nombres propio `agent-registry` (el de la preview, `bedrock-agentcore`, dejó de admitirse el 30-10-2026). Gratis hasta 5000 registros | `aws_agentregistry_registry` (provider 6.67), no `aws_bedrockagentcore_registry`. El provider no modela los registros: los crea `boto3` (`agent-registry-control`, 1.43.108) |
+| [Registros MCP](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-supported-record-types.html) | Descriptor `mcpServer`: `server.json` del registro oficial de MCP (`2025-12-11`) y tools en `additionalData.tools` (`2025-11-25`). Borrador → pendiente → aprobado; solo los aprobados se encuentran | Mismo patrón que el toolspec de GCP: los contratos son la única fuente |
+| [API Center y MCP](https://learn.microsoft.com/en-us/azure/api-center/register-discover-mcp-server) | GA como registro (portal, endpoint `v0.1/servers`, sincronización desde APIM); el [catálogo privado de Foundry](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/private-tool-catalog) que lo consume, en preview. `swedencentral` admitida | Terraform con azapi; Foundry, solo documental |
+| ARM de API Center | Última API `2024-06-01-preview`; su enum `ApiKind` no lista `mcp` (`modelAsString`); sin SKU en ARM (nace en Free); azurerm no lo modela | `kind = "mcp"`: la validación de esquema de azapi lo acepta (probado con `terraform test`); que ARM lo acepte se ve en la nube |
+| AWS Emulator | `ListRegistries` devuelve `NotImplemented` ("scaffolded") | Sin prueba contra el emulador: `Stubber` de botocore (valida cada petición contra el modelo de la API) y `terraform test` con mocks |
+| Contrato de `request_refund` | Solo `order_id` y `reason`: no hay importe | **Cambio del plan**: el ejemplo "reembolso < 200" no cabe en el gateway (el importe está en la BD) y sigue siendo regla de dominio (regla 6). La política de la 6.P2 usa argumentos, scopes y claims |
+
+### 10.2 6.P1 · Registro de servidores MCP en Azure y AWS
+
+```powershell
+uv run pytest services/mcp_servers/tests/test_agent_registry.py
+terraform -chdir=infra/terraform/aws test ; terraform -chdir=infra/terraform/azure test
+# Con nube (pendientes-cloud.md): agent_registry_enabled / api_center_enabled = true y después
+uv run python -m genaipocs_mcp.registry --registry-id <agent_registry_id> --url catalog=https://.../mcp [--apply]
+```
+
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| `genaipocs_mcp.registry` | Un registro `MCP` por servidor: `server.json` con el *remote* Streamable HTTP y las tools del contrato. Sincroniza de forma idempotente (crear, actualizar o sin cambios, comparando el JSON y no el texto), espera a que salga de `CREATING`/`UPDATING` y lo envía a aprobación. Dry-run por defecto | [registry.py](../services/mcp_servers/src/genaipocs_mcp/registry.py) |
+| AWS Agent Registry | `aws_agentregistry_registry` con búsqueda por IAM y aprobación manual (`agent_registry_auto_approve` → `APPROVE_ALL`, solo en desarrollo); output `agent_registry_id` | [mcp_gateway.tf](../infra/terraform/aws/mcp_gateway.tf) |
+| API Center | Servicio Free, workspace `default`, entorno, y por servidor: API `kind = "mcp"` (tools del contrato en la descripción), versión `0.1.0`, definición Streamable HTTP y despliegue con `<base>/mcp`; *Data Reader* para quien despliega; output `api_center_mcp_registry_url` | [api_center.tf](../infra/terraform/azure/api_center.tf) |
+| Tests | Stubber (crear, sin cambios, actualizar y volver a aprobación, fallo de creación) y planes simulados en las dos nubes | [test_agent_registry.py](../services/mcp_servers/tests/test_agent_registry.py), `tests/agent_registry.tftest.hcl`, `tests/api_center.tftest.hcl` |
+
+Decisiones y hallazgos:
+
+- **Aprobar es de una persona.** El script deja el registro pendiente de aprobación; solo los
+  aprobados aparecen en las búsquedas de los agentes. Es el control contra el *agent sprawl*: un
+  equipo no publica una tool para toda la empresa sin revisión.
+- **Sin autodetección.** `auto_detection_configuration` solo admite el ámbito `ORGANIZATION` (AWS
+  Organizations) y descubre lo que corre en AgentCore Runtime o Gateway, no servidores en ECS.
+- **Los IDs tienen forma.** El Stubber rechazó los IDs inventados del primer test: registro de
+  12–16 alfanuméricos y registro de servidor de 12, sin guiones. Un doble que no valida contra el
+  modelo de la API habría pasado y fallado en la nube.
+- **Tres registros, tres papeles.** Agent Registry de GCP alimenta a Agent Gateway (sin registro
+  no hay salida); AWS Agent Registry es un catálogo con búsqueda (también por MCP) y aprobación;
+  API Center es inventario de APIs con portal, y su endpoint `v0.1/servers` es el formato del
+  registro oficial de MCP que entienden VS Code y GitHub Copilot.
+
+## 11. Preguntas y respuestas
 
 Las preguntas técnicas y de negocio/stakeholders de esta fase, con sus respuestas modelo, están en
 [preguntas y respuestas · fase 6](preguntas-y-respuestas.md#fase-6).

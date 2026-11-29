@@ -128,6 +128,18 @@ variable "mcp_oauth_credentials_version" {
   default     = 1
 }
 
+variable "agent_registry_enabled" {
+  description = "Pasada 6.P1: crea el registro de servidores MCP en AWS Agent Registry (~0 $: gratis hasta 5000 registros)."
+  type        = bool
+  default     = false
+}
+
+variable "agent_registry_auto_approve" {
+  description = "APPROVE_ALL: los registros se aprueban solos. Solo para desarrollo; en producción aprueba un curador."
+  type        = bool
+  default     = false
+}
+
 variable "queue_workers_enabled" {
   description = "Fase 10.6: workers de casos en ECS Fargate con autoescalado por la cola SQS support-emails."
   type        = bool

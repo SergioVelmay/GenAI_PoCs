@@ -28,6 +28,11 @@ output "mcp_gateway_url" {
   value       = one(aws_bedrockagentcore_gateway.mcp[*].gateway_url)
 }
 
+output "agent_registry_id" {
+  description = "Registro MCP (6.P1): --registry-id de python -m genaipocs_mcp.registry."
+  value       = one(aws_agentregistry_registry.mcp[*].registry_id)
+}
+
 output "bedrock_evals_bucket" {
   description = "Valor para BEDROCK_EVAL__BUCKET (vacío si Bedrock Evaluations está desactivado)."
   value       = one(aws_s3_bucket.evals[*].bucket)
