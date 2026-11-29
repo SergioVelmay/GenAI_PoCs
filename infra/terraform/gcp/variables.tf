@@ -607,3 +607,71 @@ variable "runbook_base_url" {
   type        = string
   default     = "https://github.com/SergioVelmay/GenAI_PoCs/blob/main"
 }
+
+# ---------- Pasada 6.P3: OAuth saliente (Agent Identity 3LO) ----------
+
+variable "partner_enabled" {
+  description = "Auth provider 3LO del partner, su endpoint en Agent Registry y el binding. Exige agent_gateway_enabled."
+  type        = bool
+  default     = false
+}
+
+variable "partner_api_url" {
+  description = "URL base HTTPS de la API del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example"
+  validation {
+    condition     = startswith(var.partner_api_url, "https://")
+    error_message = "La API del partner va por HTTPS."
+  }
+}
+
+variable "partner_authorize_url" {
+  description = "Endpoint de autorización del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example/oauth/authorize"
+}
+
+variable "partner_token_url" {
+  description = "Endpoint de token del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example/oauth/token"
+}
+
+variable "partner_return_url" {
+  description = "Adónde vuelve el cliente tras autorizar (continue URI)."
+  type        = string
+  default     = "https://app.genaipocs.example/partner/linked"
+}
+
+variable "partner_client_id" {
+  description = "Cliente de Genaipocs en el partner."
+  type        = string
+  default     = ""
+}
+
+variable "partner_client_secret" {
+  description = "Secreto del cliente en el partner (write-only: no queda en el estado)."
+  type        = string
+  default     = null
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "partner_credentials_version" {
+  description = "Incrementar para rotar el secreto del partner."
+  type        = number
+  default     = 1
+}
+
+variable "partner_agent_urn" {
+  description = "URN del agente en Agent Registry (urn:agent:...), tras desplegarlo. Vacío = sin binding."
+  type        = string
+  default     = ""
+}
+
+variable "partner_endpoint_urn" {
+  description = "URN del endpoint del partner en Agent Registry (urn:endpoint:...). Vacío = sin binding."
+  type        = string
+  default     = ""
+}

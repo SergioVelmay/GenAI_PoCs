@@ -47,6 +47,25 @@ def test_a2a_settings_have_one_audience_per_specialist(monkeypatch: pytest.Monke
     assert settings.allowed_callers == ["svc-orchestrator"]
 
 
+def test_mcp_partner_is_off_by_default_and_points_to_the_local_simulator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    default = Settings(_env_file=None).mcp.partner
+    assert not default.enabled
+    assert default.client_secret.get_secret_value() == ""
+    assert default.redirect_url == "http://127.0.0.1:8100/oauth/partner/callback"
+
+    monkeypatch.setenv("MCP__PARTNER__ENABLED", "true")
+    monkeypatch.setenv("MCP__PARTNER__PUBLIC_URL", "https://gw.genaipocs.example/")
+    monkeypatch.setenv("MCP__PARTNER__CLIENT_SECRET", "s3cr3t")
+
+    partner = Settings(_env_file=None).mcp.partner
+
+    assert partner.enabled
+    assert partner.redirect_url == "https://gw.genaipocs.example/oauth/partner/callback"
+    assert "s3cr3t" not in repr(partner)  # SecretStr: no sale en logs.
+
+
 def test_mcp_gateway_is_local_by_default_and_gcp_overrides_its_inbound_idp(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

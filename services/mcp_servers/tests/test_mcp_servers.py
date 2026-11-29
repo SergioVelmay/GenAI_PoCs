@@ -93,6 +93,8 @@ async def test_each_server_exposes_only_its_bounded_context() -> None:
         "catalog": {"search_events", "get_event", "list_sessions"},
         "ticketing": {"list_my_orders", "get_order"},
         "refunds": {"request_refund"},
+        # 6.P3: la tool del partner vive en el gateway (OAuth saliente), con su propio contrato.
+        "partner": {"get_partner_points"},
     }
 
 
@@ -354,6 +356,33 @@ async def test_gateway_aggregates_servers_and_exchanges_tokens(
     }
     # El exchanger recibe el token de entrada (lo que necesita un OBO real), no solo el sujeto.
     assert exchanger.assertions and set(exchanger.assertions) == {user_token}
+
+
+async def test_gateway_policy_denies_before_the_token_exchange(
+    ticketing: UnitOfWorkTicketing, issuer: DevTokenIssuer, tmp_path: Path
+) -> None:
+    # 6.P2: el contrato admite limit hasta 10, la política del gateway solo 5; y un reembolso sin
+    # motivo no llega al servidor: responde el gateway (su mensaje no lo produce ningún servidor).
+    exchanger = DevTokenExchanger(issuer)
+
+    async with (
+        _gateway(ticketing, tmp_path, exchanger) as running,
+        running.client(auth=_gateway_token(issuer)) as client,
+    ):
+        too_many = await client.call_tool(
+            "search_events", {"city": "Madrid", "limit": 8}, raise_on_error=False
+        )
+        allowed = await client.call_tool("search_events", {"city": "Madrid", "limit": 5})
+        no_reason = await client.call_tool(
+            "request_refund", {"order_id": "ord_1", "reason": ""}, raise_on_error=False
+        )
+
+    assert too_many.is_error
+    assert "Denegado por la política del gateway: search_events: limit como máximo 5" in str(
+        too_many.content
+    )
+    assert not allowed.is_error
+    assert no_reason.is_error and "reason no puede estar vacío" in str(no_reason.content)
 
 
 async def test_gateway_rejects_tokens_without_all_its_scopes(

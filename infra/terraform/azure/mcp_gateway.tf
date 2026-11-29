@@ -9,6 +9,10 @@ locals {
     ticketing = "orders:read"
     refunds   = "refunds:write"
   }
+  # 6.P2: política por tool y por argumento, generada desde services/mcp_servers/contracts/
+  # policies.json (`python -m genaipocs_mcp.policies --update`). Lee el JSON-RPC y deniega con 403
+  # y un error JSON-RPC antes del backend; deny por defecto para tools fuera de la política.
+  mcp_tool_policy = jsondecode(file("${path.module}/generated/mcp_tool_policies.json"))
   # APIM valida el token del servidor (su audience y scope) y lo reenvía sin cambios: es la
   # puerta del propio recurso, no un tercero. El servidor lo valida otra vez (defensa en profundidad).
   mcp_policy = {
@@ -27,6 +31,7 @@ locals {
               </claim>
             </required-claims>
           </validate-jwt>
+          ${local.mcp_tool_policy[name]}
           <rate-limit-by-key calls="60" renewal-period="60"
             counter-key="@(context.Request.Headers.GetValueOrDefault(&quot;Authorization&quot;,&quot;&quot;).AsJwt()?.Subject)" />
         </inbound>

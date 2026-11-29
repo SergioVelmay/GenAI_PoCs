@@ -1,0 +1,21 @@
+{
+  "server": "genaipocs-gateway-partner",
+  "tools": [
+    {
+      "name": "get_partner_points",
+      "title": "Get Partner Points",
+      "description": "Puntos del cliente en el programa de fidelización de un organizador partner. La primera vez pide al cliente que vincule su cuenta del partner.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ]
+}

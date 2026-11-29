@@ -162,4 +162,10 @@ run "mcp_gateway_without_targets" {
     condition     = length(aws_bedrockagentcore_memory.booking) == 0
     error_message = "Al pasar de run, el módulo anterior se destruye (prueba el borrado)."
   }
+
+  # 6.P2: el policy engine se crea antes que el gateway y este lo lleva asociado en LOG_ONLY.
+  assert {
+    condition     = aws_bedrockagentcore_gateway.mcp[0].policy_engine_configuration[0].arn == aws_bedrockagentcore_policy_engine.mcp[0].policy_engine_arn
+    error_message = "El gateway debe llevar el policy engine de Cedar."
+  }
 }

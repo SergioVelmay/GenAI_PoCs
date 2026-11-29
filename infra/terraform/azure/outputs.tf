@@ -30,6 +30,11 @@ output "mcp_apim_urls" {
   }
 }
 
+output "api_center_mcp_registry_url" {
+  description = "Endpoint de registro MCP de API Center (6.P1), para VS Code o GitHub Copilot; null sin api_center_enabled."
+  value       = var.api_center_enabled ? "https://${azapi_resource.api_center[0].name}.data.${var.location}.azure-apicenter.ms/workspaces/default/v0.1/servers" : null
+}
+
 output "content_safety_endpoint" {
   description = "Valor para CONTENT_SAFETY__ENDPOINT (null si content_safety_enabled = false)."
   value       = var.content_safety_enabled ? azurerm_cognitive_account.content_safety[0].endpoint : null

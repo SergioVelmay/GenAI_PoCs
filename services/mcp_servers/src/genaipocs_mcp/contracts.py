@@ -20,7 +20,11 @@ from genaipocs_core.adapters.memory import InMemoryUnitOfWork
 from genaipocs_core.adapters.ticketing_local import UnitOfWorkTicketing
 from genaipocs_mcp.servers import SERVERS, create_server
 
-CONTRACTS_DIR = Path(__file__).resolve().parents[2] / "contracts"
+_REPO_CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
+# En la imagen (wheel, sin el repo) los contratos viajan dentro del paquete (`force-include` en
+# pyproject.toml): el gateway carga `policies.json` al arrancar (6.P2).
+_PACKAGED_CONTRACTS = Path(__file__).resolve().parent / "contracts_data"
+CONTRACTS_DIR = _REPO_CONTRACTS if _REPO_CONTRACTS.is_dir() else _PACKAGED_CONTRACTS
 _WIRE_FIELDS = ("name", "title", "description", "inputSchema", "annotations")
 
 
@@ -37,9 +41,28 @@ async def describe(server: FastMCP[Any]) -> dict[str, Any]:
     }
 
 
+def partner_contract_server() -> FastMCP[Any]:
+    """La tool del partner (6.P3) vive en el gateway, no en un servidor: su contrato también."""
+    import httpx
+
+    from genaipocs_core.config import McpPartnerSettings
+    from genaipocs_mcp.third_party import PROVIDER, InMemoryTokenVault, register_partner_tool
+
+    server: FastMCP[Any] = FastMCP(f"genaipocs-gateway-{PROVIDER}")
+    register_partner_tool(
+        server,
+        settings=McpPartnerSettings(),
+        vault=InMemoryTokenVault(),
+        http=httpx.AsyncClient(),
+        subject=lambda: None,
+    )
+    return server
+
+
 def contract_servers() -> dict[str, FastMCP[Any]]:
     ticketing = UnitOfWorkTicketing(InMemoryUnitOfWork)
-    return {name: create_server(name, ticketing) for name in SERVERS}
+    servers = {name: create_server(name, ticketing) for name in SERVERS}
+    return {**servers, "partner": partner_contract_server()}
 
 
 def _render(contract: dict[str, Any]) -> str:
@@ -53,7 +76,8 @@ async def _main(update: bool) -> int:
         rendered = _render(await describe(server))
         if update:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(rendered, encoding="utf-8")
+            # LF también en Windows: si no, el contrato cambia de finales de línea en cada --update.
+            path.write_text(rendered, encoding="utf-8", newline="\n")
             print(f"actualizado {path.name}")
         elif not path.exists() or path.read_text(encoding="utf-8") != rendered:
             stale.append(path.name)

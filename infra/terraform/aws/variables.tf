@@ -128,6 +128,90 @@ variable "mcp_oauth_credentials_version" {
   default     = 1
 }
 
+variable "mcp_policy_mode" {
+  description = "Pasada 6.P2: modo de AgentCore Policy en el gateway. Empezar en LOG_ONLY y pasar a ENFORCE tras revisar los logs."
+  type        = string
+  default     = "LOG_ONLY"
+  validation {
+    condition     = contains(["LOG_ONLY", "ENFORCE"], var.mcp_policy_mode)
+    error_message = "LOG_ONLY o ENFORCE."
+  }
+}
+
+variable "partner_enabled" {
+  description = "Pasada 6.P3: API del partner como target OpenAPI con OAuth 3LO (AgentCore Identity). Exige mcp_gateway_enabled."
+  type        = bool
+  default     = false
+}
+
+variable "partner_api_url" {
+  description = "URL base HTTPS de la API del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example"
+  validation {
+    condition     = startswith(var.partner_api_url, "https://")
+    error_message = "La API del partner va por HTTPS."
+  }
+}
+
+variable "partner_issuer" {
+  description = "Issuer OAuth del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example"
+}
+
+variable "partner_authorize_url" {
+  description = "Endpoint de autorización del partner (lo abre el navegador del cliente)."
+  type        = string
+  default     = "https://partner.genaipocs.example/oauth/authorize"
+}
+
+variable "partner_token_url" {
+  description = "Endpoint de token del partner."
+  type        = string
+  default     = "https://partner.genaipocs.example/oauth/token"
+}
+
+variable "partner_return_url" {
+  description = "Adónde vuelve el cliente tras autorizar (la app de Genaipocs). Debe estar en la workload identity del gateway."
+  type        = string
+  default     = "https://app.genaipocs.example/partner/linked"
+}
+
+variable "partner_client_id" {
+  description = "Cliente de Genaipocs en el partner (write-only)."
+  type        = string
+  default     = null
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "partner_client_secret" {
+  description = "Secreto del cliente en el partner (write-only: no queda en el estado)."
+  type        = string
+  default     = null
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "partner_credentials_version" {
+  description = "Incrementar para rotar el cliente OAuth del partner."
+  type        = number
+  default     = 1
+}
+
+variable "agent_registry_enabled" {
+  description = "Pasada 6.P1: crea el registro de servidores MCP en AWS Agent Registry (~0 $: gratis hasta 5000 registros)."
+  type        = bool
+  default     = false
+}
+
+variable "agent_registry_auto_approve" {
+  description = "APPROVE_ALL: los registros se aprueban solos. Solo para desarrollo; en producción aprueba un curador."
+  type        = bool
+  default     = false
+}
+
 variable "queue_workers_enabled" {
   description = "Fase 10.6: workers de casos en ECS Fargate con autoescalado por la cola SQS support-emails."
   type        = bool

@@ -502,6 +502,32 @@ class McpGatewayAuthSettings(BaseModel):
     require_scopes: bool = True
 
 
+class McpPartnerSettings(BaseModel):
+    """OAuth saliente (3LO, pasada 6.P3): el gateway llama a la API de un partner en nombre del
+    cliente y con su consentimiento. En local, el simulador `python -m genaipocs_mcp partner-sim`
+    (puerto 8110). En la nube lo hacen AgentCore Identity, el credential manager de APIM o Agent
+    Identity (ver `docs/fase-6-tools-mcp.md`)."""
+
+    enabled: bool = False
+    # La abre el navegador del cliente (pantalla de consentimiento del partner).
+    authorize_url: str = "http://127.0.0.1:8110/oauth/authorize"
+    # Las llama el gateway, servidor a servidor (en Docker, el nombre del servicio).
+    token_url: str = "http://127.0.0.1:8110/oauth/token"
+    api_url: str = "http://127.0.0.1:8110"
+    client_id: str = "genaipocs-gateway"
+    # Vacío = cliente público con PKCE (OAuth 2.1). En la nube, cliente confidencial.
+    client_secret: SecretStr = SecretStr("")
+    scopes: str = "points:read"
+    # URL pública del gateway: de ella salen la URL de la elicitación y el callback que se
+    # registra en el partner (`<public_url>/oauth/partner/callback`).
+    public_url: str = "http://127.0.0.1:8100"
+    authorization_ttl_s: int = Field(default=600, ge=60, le=3600)
+
+    @property
+    def redirect_url(self) -> str:
+        return f"{self.public_url.rstrip('/')}/oauth/partner/callback"
+
+
 class McpSettings(BaseModel):
     """Servidores MCP (fase 6) como resource servers OAuth 2.1 y URLs que usa el agente."""
 
@@ -536,6 +562,7 @@ class McpSettings(BaseModel):
     # Vida del token por servidor: corta, se pide uno nuevo en cada conexión del gateway.
     exchange_ttl_s: int = Field(default=300, ge=60, le=3600)
     gateway_auth: McpGatewayAuthSettings = McpGatewayAuthSettings()
+    partner: McpPartnerSettings = McpPartnerSettings()
 
     def audience(self, server: str) -> str:
         return self.audience_template.format(server=server)
