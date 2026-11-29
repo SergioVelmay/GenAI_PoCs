@@ -5,6 +5,11 @@
       "memory-summary-long-thread-es": [
         "compactaciones 0 < 1"
       ]
+    },
+    "agentcore_harness": {
+      "memory-summary-long-thread-es": [
+        "compactaciones 0 < 1"
+      ]
     }
   }
 }

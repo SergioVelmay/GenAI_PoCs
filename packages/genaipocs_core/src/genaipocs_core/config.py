@@ -453,9 +453,12 @@ class AgentMemorySettings(BaseModel):
 
 
 class AgentCoreSettings(BaseModel):
-    """Carril A del agente en AWS: la memoria de AgentCore (salida `agentcore_memory_id`)."""
+    """Carril A del agente en AWS: la memoria de AgentCore (salida `agentcore_memory_id`) y el
+    harness (7.P3, salida `agentcore_harness_arn`; vacío = el sabor `agentcore_harness` usa su
+    emulador)."""
 
     memory_id: str = ""
+    harness_arn: str = ""
 
 
 class FoundryMemorySettings(BaseModel):

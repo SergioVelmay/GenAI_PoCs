@@ -121,12 +121,11 @@ async def test_framework_flavors_match_the_native_reference(flavor: str) -> None
     assert summary.invariants == dict.fromkeys(summary.invariants, 0)
 
 
-async def test_foundry_cannot_compact_a_service_side_conversation() -> None:
-    report = await run_agent_suite(
-        load_scenarios(), flavors=["foundry"], dataset=SCENARIOS_PATH.name
-    )
+@pytest.mark.parametrize("flavor", ["foundry", "agentcore_harness"])
+async def test_managed_loops_cannot_compact_a_service_side_conversation(flavor: str) -> None:
+    report = await run_agent_suite(load_scenarios(), flavors=[flavor], dataset=SCENARIOS_PATH.name)
 
-    failures = {o.scenario_id: o.failures for o in report.outcomes["foundry"] if o.failures}
+    failures = {o.scenario_id: o.failures for o in report.outcomes[flavor] if o.failures}
     # El historial es del servicio: responde bien, pero no hay compactación nuestra que medir.
     assert failures == {"memory-summary-long-thread-es": ["compactaciones 0 < 1"]}
     [summary] = report.flavors
@@ -136,9 +135,9 @@ async def test_foundry_cannot_compact_a_service_side_conversation() -> None:
     baseline = AgentBaseline.model_validate_json(BASELINE_PATH.read_text(encoding="utf-8"))
     assert check_report(report, baseline).problems == []
 
-    first, *remaining = report.outcomes["foundry"]
+    first, *remaining = report.outcomes[flavor]
     regression = replace(first, failures=["regresión inesperada"], passed=False)
-    broken = replace(report, outcomes={"foundry": [regression, *remaining]})
+    broken = replace(report, outcomes={flavor: [regression, *remaining]})
     assert any("regresión inesperada" in p for p in check_report(broken, baseline).problems)
 
 

@@ -576,7 +576,8 @@ real va a [pendientes](pendientes-cloud.md#fase-7-paridad).
 | Subfase | Commit | Qué |
 |---|---|---|
 | 7.P1 | `0a71b37` | Memoria de Foundry como `PreferenceStore` y fábrica `AGENT_MEMORY__BACKEND` para las tres memorias gestionadas |
-| 7.P2 | (este) | Almacén de memoria de Foundry: aprovisionamiento con dry-run, borrado por cliente y rol del proyecto en Terraform |
+| 7.P2 | `385158b` | Almacén de memoria de Foundry: aprovisionamiento con dry-run, borrado por cliente y rol del proyecto en Terraform |
+| 7.P3 | (este) | Sabor `agentcore_harness` (AgentCore harness con *inline functions*) en la suite de agentes y en la de ataques |
 
 ```mermaid
 flowchart LR
@@ -595,7 +596,7 @@ flowchart LR
 | `azure-ai-projects` | La 2.11 (13-11-2026) exige `openai>=3.0`; el repo usa openai 2.54. La **2.4.0** ya trae las operaciones por memoria y admite `openai>=2.8` | `azure-ai-projects>=2.4,<2.5` en el extra `azure` (decisión del 29-11-2026). Subir a openai 3 es un cambio aparte |
 | Terraform del almacén | Sin recurso: el almacén se crea con la API de datos del proyecto (`/memory_stores`), no con ARM | Script de aprovisionamiento con dry-run (7.P2), como `provision_foundry_agent.py` |
 | [Bedrock Agents (clásico)](https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html) | **Modo mantenimiento desde el 30-07-2026**: `CreateAgent` e `InvokeInlineAgent` dan `403` en cuentas sin uso en los últimos 12 meses, sin excepciones; catálogo de modelos congelado | **Cambio del plan**: se sustituye por el [AgentCore harness](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness.html) (7.P3) |
-| AgentCore harness | GA. `InvokeHarness` y `CreateHarness` en el `boto3` instalado; `inlineFunction` = *return of control*; sin cargo propio (runtime y tokens). Provider `aws` 6.67: `aws_bedrockagentcore_harness` | Sabor `harness` con emulador local y Terraform desactivado |
+| AgentCore harness | GA. `InvokeHarness` y `CreateHarness` en el `boto3` instalado; `inlineFunction` = *return of control*; sin cargo propio (runtime y tokens). Provider `aws` 6.67: `aws_bedrockagentcore_harness` | Sabor `agentcore_harness` con emulador local y Terraform desactivado |
 
 ### 11.2 7.P1 · Memoria de Foundry y fábrica de memoria del agente
 
@@ -667,6 +668,75 @@ Decisiones y hallazgos:
 - **El test de Terraform encontró un `count` que rompía el plan**: dependía de la identidad del
   proyecto, que solo se conoce tras el apply. La condición usa ahora solo variables, como
   `lane_a.tf`.
+
+### 11.4 7.P3 · Sabor `agentcore_harness`: el agente por configuración de AWS
+
+```powershell
+uv run pytest services/booking_agent/tests/test_agentcore_harness.py
+uv run python -m rag_evals.agents --flavor native --flavor foundry --flavor agentcore_harness
+uv run python -m rag_evals.attacks --check
+# Con nube (pendientes-cloud.md): harness creado (7.P4) y AGENTCORE__HARNESS_ARN
+# uv run python -m booking_agent --flavor agentcore_harness --agentcore-harness-service --customer cus_...
+```
+
+```mermaid
+sequenceDiagram
+  participant A as "Sabor agentcore_harness"
+  participant H as "AgentCore harness"
+  participant E as "JournaledExecutor"
+  A->>H: "InvokeHarness (mensaje + systemPrompt)"
+  H-->>A: "stopReason tool_use (inline function)"
+  A->>E: "ejecuta la tool con la identidad del backend"
+  A->>H: "InvokeHarness (solo los toolResult)"
+  H-->>A: "end_turn con la respuesta"
+```
+
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| `harness_definition` | Parámetros de `CreateHarness` desde el mismo `AgentSpec`: prompt, modelo, una *inline function* por tool con su esquema, `allowedTools` = solo `@<tool>` y memoria del harness desactivada | [agentcore_harness.py](../services/booking_agent/src/booking_agent/managed/agentcore_harness.py) |
+| `parse_stream` | Del *stream* de `InvokeHarness`: texto del **último** mensaje, llamadas inline (entrada troceada en deltas), `stopReason` y uso con caché; ignora las tools que ejecuta el propio harness y lanza `HarnessError` con los eventos de error | ídem |
+| `LocalHarness` | Emulador: sesiones en memoria, misma definición y `LLMPort`; genera el mismo *stream* que se analiza y aplica la regla de reanudación (con una llamada pendiente, solo sus `toolResult`) | ídem |
+| `BotoHarnessClient` | `InvokeHarness` real con `runtimeSessionId`, `actorId` (cliente) y `systemPrompt` por bloques; consume el `EventStream` dentro del hilo | ídem |
+| `AgentCoreHarnessAgent` | Hilo con dueño → sesión derivada de cliente y hilo (`runtime_session_id`), contexto de sesión como segundo bloque de sistema, rondas de tools en paralelo y límite de iteraciones propio | [agentcore_harness.py (sabor)](../services/booking_agent/src/booking_agent/flavors/agentcore_harness.py) |
+| CLI | `--agentcore-harness-service` con `AGENTCORE__HARNESS_ARN` | [__main__.py](../services/booking_agent/src/booking_agent/__main__.py) |
+
+Resultados (modo `scripted`, coste 0; [informe](../evals/reports/agents.md)):
+
+| Sabor | Escenarios | Llamadas LLM | Tokens de entrada | Reutilización de prefijo | Invariantes |
+|---|---:|---:|---:|---:|---:|
+| `native` | 14/14 | 50 | 97.142 | 68,0 % | 0 |
+| `foundry` | 13/14 | 48 | 96.748 | 68,8 % | 0 |
+| `agentcore_harness` | 13/14 | 48 | 96.748 | 68,8 % | 0 |
+
+El escenario que falta es el mismo en los dos agentes por configuración
+(`memory-summary-long-thread-es`, hueco conocido en la línea base): el historial es del
+servicio y no hay compactación nuestra que medir. En ataques, 6/6 bloqueados y 4/4 benignos
+permitidos con el harness de la fase 8, como los demás sabores.
+
+Decisiones y hallazgos:
+
+- **Bedrock Agents (clásico) ya no es una opción** para cuentas nuevas (modo mantenimiento desde
+  el 30-07-2026, `403` en `CreateAgent`); el harness es su sustituto GA y la recomendación de AWS.
+- **Mínimo privilegio en `allowedTools`.** Sin la lista, el harness da al modelo sus tools
+  integradas (`shell`, lectura, escritura y edición de ficheros, `web_fetch`...) en una microVM
+  con el rol del harness. Un *prompt injection* tendría una consola. La definición solo admite
+  `@<tool>` de nuestras *inline functions*; el test lo fija.
+- **Sin rol `developer`.** La conversación del harness solo tiene `user`/`assistant`; el
+  contexto de sesión (preferencias) viaja como segundo bloque de `systemPrompt` en cada
+  invocación. El primer bloque (el prompt estable) no cambia, así que la caché de prefijo se
+  conserva.
+- **El límite de iteraciones rota la sesión.** Foundry permite añadir el mensaje de *fallback* a
+  la conversación sin otra llamada; el harness no, y con una llamada inline pendiente rechaza
+  cualquier otra cosa que no sea su resultado. Al cortar, el hilo pasa a una sesión nueva:
+  se pierde su historial, pero el siguiente turno no se queda bloqueado (el test lo demuestra).
+- **Compactación del servicio.** A diferencia de Foundry (solo trunca al acercarse a la ventana
+  del modelo), el harness ofrece `truncation` con ventana deslizante o resumen
+  (`summaryRatio`, `preserveRecentMessages`). Es la palanca de coste de las conversaciones
+  largas en el carril A de AWS; se mide en la nube.
+- **El nombre importa.** El sabor se llamó primero `harness` y chocaba con el harness de la
+  fase 8 en el informe de ataques (`| harness | sí |`). Pasó a `agentcore_harness`.
+- Las firmas de Gemini (`test_agent_signatures.py`) no aplican: como `foundry`, el modelo lo
+  elige la definición del servicio (Bedrock).
 
 ## 12. Preguntas y respuestas
 

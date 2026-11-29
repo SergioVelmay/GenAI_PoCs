@@ -21,8 +21,10 @@ FLAVORS: dict[str, str] = {
     "agentcore": "booking_agent.flavors.agentcore",
     # Agent Runtime (GCP): contrato en proceso alojando `adk`; avisa de que no toca la nube.
     "agentplatform": "booking_agent.flavors.agentplatform",
+    # AgentCore harness (AWS, 7.P3): agente por configuración; sin nube, su emulador.
+    "agentcore_harness": "booking_agent.flavors.agentcore_harness",
 }
-MANAGED_FLAVORS = frozenset({"foundry", "agentcore", "agentplatform"})
+MANAGED_FLAVORS = frozenset({"foundry", "agentcore", "agentplatform", "agentcore_harness"})
 
 
 def create_agent(flavor: str, deps: AgentDeps) -> AgentRuntime:

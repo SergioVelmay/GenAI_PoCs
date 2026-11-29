@@ -410,7 +410,7 @@ def test_agent_memory_is_local_by_default_and_rejects_unknown_backends(
         monkeypatch.delenv(name)
     settings = Settings(_env_file=None)
     assert settings.agent_memory.backend == "memory"
-    assert settings.agentcore.memory_id == ""
+    assert (settings.agentcore.memory_id, settings.agentcore.harness_arn) == ("", "")
     assert settings.foundry_memory.store == "genaipocs-preferences"
     # Los modelos del almacén son despliegues de foundry.tf (los mismos nombres por defecto).
     memory, azure = settings.foundry_memory, settings.azure_openai

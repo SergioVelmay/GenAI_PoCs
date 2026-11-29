@@ -59,9 +59,18 @@ async def main() -> None:
         action="store_true",
         help="Con --flavor foundry: Foundry Agent Service real (si no, el emulador local)",
     )
+    parser.add_argument(
+        "--agentcore-harness-service",
+        action="store_true",
+        help="Con --flavor agentcore_harness: AgentCore harness real (AGENTCORE__HARNESS_ARN)",
+    )
     args = parser.parse_args()
     if args.foundry_service and args.flavor != "foundry":
         parser.error("--foundry-service solo tiene sentido con --flavor foundry")
+    if args.agentcore_harness_service and args.flavor != "agentcore_harness":
+        parser.error(
+            "--agentcore-harness-service solo tiene sentido con --flavor agentcore_harness"
+        )
 
     settings = get_settings()
     setup_observability(settings, service_name="booking_agent")
@@ -88,11 +97,12 @@ async def main() -> None:
             reviewer = ApprovalService(approvals, spec.tools)
             executor = guarded_executor(spec, approvals, shield, fail_open=fail_open)
             deps = AgentDeps(spec, llm, executor, memory.checkpoints, memory.preferences)
-            inner = (
-                await stack.enter_async_context(_foundry_cloud(deps, settings))
-                if args.foundry_service
-                else create_agent(args.flavor, deps)
-            )
+            if args.foundry_service:
+                inner = await stack.enter_async_context(_foundry_cloud(deps, settings))
+            elif args.agentcore_harness_service:
+                inner = _harness_cloud(deps, settings)
+            else:
+                inner = create_agent(args.flavor, deps)
             agent = TracedAgent(
                 guarded_agent(
                     inner,
@@ -152,6 +162,22 @@ async def _foundry_cloud(deps: AgentDeps, settings: Settings) -> AsyncIterator[A
             yield create_cloud(deps, service)
         finally:
             await service.close()
+
+
+def _harness_cloud(deps: AgentDeps, settings: Settings) -> AgentRuntime:
+    """Sabor agentcore_harness contra el AgentCore harness real (`agentcore_harness.tf`, 7.P4)."""
+    import boto3
+
+    from booking_agent.flavors.agentcore_harness import create_cloud
+    from booking_agent.managed.agentcore_harness import BotoHarnessClient
+
+    arn = settings.agentcore.harness_arn
+    if not arn:
+        raise SystemExit("Falta AGENTCORE__HARNESS_ARN (salida agentcore_harness_arn).")
+    bedrock = settings.bedrock
+    session = boto3.Session(profile_name=bedrock.profile or None, region_name=bedrock.region)
+    client = BotoHarnessClient(session.client("bedrock-agentcore"), arn, deps.spec.tools.names)
+    return create_cloud(deps, client)
 
 
 async def review(service: ApprovalService, command: str) -> None:
