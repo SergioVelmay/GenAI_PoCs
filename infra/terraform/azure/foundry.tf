@@ -170,3 +170,18 @@ resource "azurerm_role_assignment" "me_foundry_project" {
   role_definition_name = "Foundry User" # Antes "Azure AI User" (renombrado por Microsoft).
   principal_id         = data.azurerm_client_config.current.object_id
 }
+
+# ---------- Pasada 7.P: memoria de Foundry ----------
+# El almacén de memoria no es un recurso de ARM: lo crea scripts/provision_foundry_memory.py con
+# la API de datos del proyecto. Lo que sí es de ARM es el permiso: el servicio de memoria usa la
+# identidad del proyecto para llamar a los modelos del almacén (chat y embeddings); sin este rol,
+# las escrituras fallan con 401 y el almacén se queda vacío.
+
+resource "azurerm_role_assignment" "foundry_project_memory_models" {
+  # Solo variables en la condición: los ids del proyecto se conocen tras el apply y un `count`
+  # que dependa de ellos rompe el plan (lo detectó tests/foundry_memory.tftest.hcl).
+  count                = var.foundry_memory_enabled && (var.foundry_enabled || (var.foundry_project_principal_id != null && var.openai_resource_id != null)) ? 1 : 0
+  scope                = local.openai_resource_id
+  role_definition_name = "Cognitive Services OpenAI User"
+  principal_id         = local.foundry_project_principal_id
+}

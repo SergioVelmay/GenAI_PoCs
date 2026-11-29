@@ -463,6 +463,13 @@ class FoundryMemorySettings(BaseModel):
     (`FOUNDRY_IQ__PROJECT_ENDPOINT`). Lo crea `scripts/provision_foundry_memory.py`."""
 
     store: str = "genaipocs-preferences"
+    # El almacén exige un modelo de chat y uno de embeddings (despliegues de `foundry.tf`). El de
+    # chat solo trabajaría con la extracción automática (`update_memories`), que no se usa.
+    chat_model: str = "gpt-4.1-nano"
+    embedding_model: str = "text-embedding-3-small"
+    # Retención de cada memoria: se renueva al cambiar la preferencia. Solo se fija al crear el
+    # almacén (cambiarla exige recrearlo). 0 = sin caducidad.
+    ttl_days: int = Field(default=365, ge=0)
 
 
 class AzureManagedIngestionSettings(BaseModel):

@@ -23,6 +23,9 @@ foundry_enabled        = true
 foundry_deployment_sku = "DataZoneStandard" # procesamiento dentro de la UE (RGPD)
 # Pasada 2.P: router gestionado `model-router` (tarifa por token de entrada + el modelo elegido).
 model_router_enabled = false
+# Pasada 7.P: memoria de Foundry (preview). Solo el rol del proyecto y el output: el almacén lo crea
+# scripts/provision_foundry_memory.py --apply. Sin coste fijo (tokens de los modelos del almacén).
+foundry_memory_enabled = false
 
 # Fase 8.4: Content Safety F0 (gratuito, cuota mensual limitada; 1 por suscripción).
 content_safety_enabled = true

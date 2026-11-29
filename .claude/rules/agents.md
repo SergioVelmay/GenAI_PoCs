@@ -9,6 +9,7 @@ paths:
   - "packages/genaipocs_core/src/genaipocs_core/adapters/memory_factory.py"
   - "packages/genaipocs_core/src/genaipocs_core/adapters/thread_document.py"
   - "scripts/provision_foundry_agent.py"
+  - "scripts/provision_foundry_memory.py"
 ---
 
 <!-- Generado por scripts/sync_agent_rules.py: no editar a mano. -->

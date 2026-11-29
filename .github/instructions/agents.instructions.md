@@ -1,5 +1,5 @@
 ---
-applyTo: "services/booking_agent/**,packages/genaipocs_core/src/genaipocs_core/application/agents/**,packages/genaipocs_core/src/genaipocs_core/domain/preferences.py,packages/genaipocs_core/src/genaipocs_core/adapters/agentcore_memory.py,packages/genaipocs_core/src/genaipocs_core/adapters/memory_bank.py,packages/genaipocs_core/src/genaipocs_core/adapters/foundry_memory.py,packages/genaipocs_core/src/genaipocs_core/adapters/memory_factory.py,packages/genaipocs_core/src/genaipocs_core/adapters/thread_document.py,scripts/provision_foundry_agent.py"
+applyTo: "services/booking_agent/**,packages/genaipocs_core/src/genaipocs_core/application/agents/**,packages/genaipocs_core/src/genaipocs_core/domain/preferences.py,packages/genaipocs_core/src/genaipocs_core/adapters/agentcore_memory.py,packages/genaipocs_core/src/genaipocs_core/adapters/memory_bank.py,packages/genaipocs_core/src/genaipocs_core/adapters/foundry_memory.py,packages/genaipocs_core/src/genaipocs_core/adapters/memory_factory.py,packages/genaipocs_core/src/genaipocs_core/adapters/thread_document.py,scripts/provision_foundry_agent.py,scripts/provision_foundry_memory.py"
 description: "Agente en 7 sabores, context engineering y carril A (fase 7)."
 ---
 
@@ -38,6 +38,7 @@ Doc: `docs/fase-7-agentes.md`.
 
 - `open_agent_memory(settings)` (`adapters/memory_factory.py`) elige hilos y preferencias con `AGENT_MEMORY__BACKEND` = `memory` (por defecto) · `agentcore` (`AGENTCORE__MEMORY_ID`) · `agentplatform` (`GCP_AGENT_PLATFORM__MEMORY_ENGINE`) · `foundry` (preferencias en la memoria de Foundry; hilos en el proceso). Falla al arrancar si falta el recurso; los contenedores de `agentcore.tf` y `agent_platform.tf` fijan su backend.
 - Memoria de Foundry (`adapters/foundry_memory.py`, preview): `beta.memory_stores` de `azure-ai-projects` (`>=2.4,<2.5`: desde la 2.5 exige openai 3). Escritura directa (`create_memory`/`update_memory`/`delete_memory`), nunca `update_memories` (extracción por LLM); una memoria `user_profile` por clave con `clave=valor` (`domain/preferences.py`, compartido con Memory Bank) y `scope` = cliente. El `Protocol` declara `Awaitable` (no `async def`): `test_foundry_memory.py` lo comprueba con mypy contra el SDK.
+- Almacén: `scripts/provision_foundry_memory.py [--apply] [--forget CLIENTE]` (dry-run por defecto; `sync_memory_store` crea solo con `404` y, si existe, lista la deriva sin recrearlo: las opciones solo se fijan al crear). Terraform `foundry_memory_enabled` da *Cognitive Services OpenAI User* a la identidad del proyecto (`count` solo con variables).
 
 ## CLI (con coste)
 

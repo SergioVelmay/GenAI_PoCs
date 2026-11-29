@@ -313,6 +313,7 @@ Memoria de Foundry y agente por configuración en AWS ([doc](fase-7-agentes.md#1
 La memoria cuesta céntimos (embeddings al escribir, si los usa); el almacén es preview y sin SLA:
 solo datos sintéticos.
 
+- [ ] **Almacén de memoria de Foundry** (7.P2; ~0 $): `foundry_memory_enabled = true` en `terraform.tfvars`, `terraform plan` → `apply` (solo un rol) y `uv run python scripts/provision_foundry_memory.py --apply`; después, `terraform output foundry_memory_store` a `FOUNDRY_MEMORY__STORE`. Comprobar: que la memoria (preview) está disponible en la región del proyecto, qué nombres de almacén admite, que `default_ttl_seconds` vuelve igual (el script compara y avisa de la deriva), si con `user_profile_enabled = false` se puede seguir usando `create_memory` (si sí, desactivarlo) y que `--forget` vacía el scope.
 - [ ] **Memoria de Foundry** (7.P1; requiere el almacén de la 7.P2 y `FOUNDRY_IQ__PROJECT_ENDPOINT`): con `AGENT_MEMORY__BACKEND=foundry`, guardar y cambiar preferencias desde `booking_agent` y leerlas en otra conversación. Comprobar: la forma real de `list_memories` (paginación con `limit`, orden y si filtra por `kind`), qué caracteres admite el `scope` (se usa el id del cliente tal cual), si `create_memory` llama al modelo de embeddings (coste), que `update_memory` renueva `updated_at` y el TTL, y qué error da sin el rol de inferencia (la documentación habla de `401`). Capturar respuestas reales para los dobles de `test_foundry_memory.py`.
 
 ## Fase 8 · Harness ([doc](fase-8-harness.md))

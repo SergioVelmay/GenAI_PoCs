@@ -15,13 +15,15 @@ la cabecera de preview sin `allow_preview`).
   mismo formato que Memory Bank, `domain/preferences.py`). Cambiar una preferencia actualiza la
   memoria existente (`update_memory`) y borra los duplicados; lo que no encaje (memorias que
   creara la extracción automática si se activara) se ignora al leer.
+- **Aprovisionamiento** (7.P2): `memory_store_definition`, `sync_memory_store` (crea si no existe
+  y, si existe, lista la deriva sin recrearlo) y `forget_customer` (`delete_scope`).
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 from genaipocs_core.domain.preferences import parse_preference_fact, preference_fact
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
 
 USER_PROFILE = "user_profile"
 PAGE_SIZE = 100
+NOT_FOUND = 404
 
 
 class MemoryStoresClient(Protocol):
@@ -90,9 +93,96 @@ class FoundryMemoryPreferenceStore:
             await self._stores.update_memory(self._store, latest.memory_id, content=content)
 
 
+# ---------- Aprovisionamiento del almacén (7.P2, `scripts/provision_foundry_memory.py`) ----------
+
+
+class MemoryStoreAdmin(Protocol):
+    """Lo que el aprovisionamiento usa de `AIProjectClient.beta.memory_stores`."""
+
+    def get(self, name: str) -> Awaitable[Any]: ...
+
+    def create(self, body: dict[str, Any]) -> Awaitable[Any]: ...
+
+    def delete_scope(self, name: str, *, scope: str) -> Awaitable[Any]: ...
+
+
+PROFILE_DETAILS = (
+    "Solo preferencias de la lista cerrada del dominio (language, home_city, favorite_category) "
+    "con el formato clave=valor. Nada de datos sensibles: edad, finanzas, ubicación precisa, "
+    "credenciales ni datos de pago."
+)
+
+
+def memory_store_definition(settings: Settings) -> dict[str, Any]:
+    """Cuerpo de `POST /memory_stores`: extracción de resúmenes y procedimientos desactivada.
+
+    `user_profile_enabled` se deja activo: es el tipo de las memorias que escribimos y la
+    extracción solo se ejecuta con `update_memories` o con la tool `memory_search_preview`, que
+    no se usan (si con `false` siguiera admitiendo `create_memory`, se comprueba en la nube).
+    """
+    memory = settings.foundry_memory
+    return {
+        "name": memory.store,
+        "description": "Preferencias de los clientes de Genaipocs (escritura directa, 7.P).",
+        "definition": {
+            "kind": "default",
+            "chat_model": memory.chat_model,
+            "embedding_model": memory.embedding_model,
+            "options": {
+                "user_profile_enabled": True,
+                "user_profile_details": PROFILE_DETAILS,
+                "chat_summary_enabled": False,
+                "procedural_memory_enabled": False,
+                "default_ttl_seconds": memory.ttl_days * 24 * 3600,
+            },
+        },
+    }
+
+
+def _as_dict(value: Any) -> Any:
+    as_dict = getattr(value, "as_dict", None)
+    return as_dict() if callable(as_dict) else value
+
+
+def _drift(wanted: Any, actual: Any, path: str) -> list[str]:
+    """Diferencias en lo que fijamos nosotros (lo que el servicio añada no cuenta)."""
+    if isinstance(wanted, dict):
+        actual = _as_dict(actual) if actual is not None else {}
+        return [
+            line
+            for key, value in wanted.items()
+            for line in _drift(value, _as_dict(actual).get(key), f"{path}.{key}" if path else key)
+        ]
+    if isinstance(actual, timedelta):
+        actual = int(actual.total_seconds())
+    return [] if wanted == actual else [f"{path}: {actual!r} -> {wanted!r}"]
+
+
+def _is_not_found(exc: Exception) -> bool:
+    return getattr(exc, "status_code", None) == NOT_FOUND
+
+
+async def sync_memory_store(admin: MemoryStoreAdmin, body: dict[str, Any]) -> list[str]:
+    """Crea el almacén si no existe. Si existe, devuelve en qué difiere: las opciones solo se
+    fijan al crearlo, así que corregirlas exige borrarlo y recrearlo (con sus memorias)."""
+    try:
+        existing = await admin.get(body["name"])
+    except Exception as exc:
+        if not _is_not_found(exc):
+            raise
+        await admin.create(body)
+        return []
+    return _drift(body["definition"], getattr(existing, "definition", None), "definition")
+
+
+async def forget_customer(admin: MemoryStoreAdmin, store: str, customer_id: str) -> None:
+    """Derecho de supresión: borra todas las memorias del cliente (su `scope`) de una vez."""
+    await admin.delete_scope(store, scope=customer_id)
+
+
 @asynccontextmanager
-async def open_foundry_memory(settings: Settings) -> AsyncIterator[FoundryMemoryPreferenceStore]:
-    """Composición con la nube real: proyecto de Foundry + Entra ID (`DefaultAzureCredential`)."""
+async def open_memory_stores(settings: Settings) -> AsyncIterator[Any]:
+    """`AIProjectClient.beta.memory_stores` del proyecto de Foundry con Entra ID."""
     from azure.ai.projects.aio import AIProjectClient
     from azure.identity.aio import DefaultAzureCredential
 
@@ -103,4 +193,11 @@ async def open_foundry_memory(settings: Settings) -> AsyncIterator[FoundryMemory
         DefaultAzureCredential() as credential,
         AIProjectClient(endpoint, credential) as client,
     ):
-        yield FoundryMemoryPreferenceStore(client.beta.memory_stores, settings.foundry_memory.store)
+        yield client.beta.memory_stores
+
+
+@asynccontextmanager
+async def open_foundry_memory(settings: Settings) -> AsyncIterator[FoundryMemoryPreferenceStore]:
+    """Composición con la nube real: proyecto de Foundry + Entra ID (`DefaultAzureCredential`)."""
+    async with open_memory_stores(settings) as stores:
+        yield FoundryMemoryPreferenceStore(stores, settings.foundry_memory.store)

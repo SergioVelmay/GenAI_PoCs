@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from pydantic import ValidationError
 
@@ -403,12 +405,20 @@ def test_agent_memory_is_local_by_default_and_rejects_unknown_backends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """7.P1: la memoria gestionada solo se activa por configuración."""
-    for name in ("AGENT_MEMORY__BACKEND", "AGENTCORE__MEMORY_ID", "FOUNDRY_MEMORY__STORE"):
-        monkeypatch.delenv(name, raising=False)
+    prefixes = ("AGENT_MEMORY__", "AGENTCORE__", "FOUNDRY_MEMORY__", "AZURE_OPENAI__")
+    for name in [n for n in os.environ if n.upper().startswith(prefixes)]:
+        monkeypatch.delenv(name)
     settings = Settings(_env_file=None)
     assert settings.agent_memory.backend == "memory"
     assert settings.agentcore.memory_id == ""
     assert settings.foundry_memory.store == "genaipocs-preferences"
+    # Los modelos del almacén son despliegues de foundry.tf (los mismos nombres por defecto).
+    memory, azure = settings.foundry_memory, settings.azure_openai
+    assert (memory.chat_model, memory.embedding_model) == (
+        azure.cheap_chat_deployment,
+        azure.embedding_deployment,
+    )
+    assert memory.ttl_days == 365
 
     monkeypatch.setenv("AGENT_MEMORY__BACKEND", "foundry")
     monkeypatch.setenv("AGENTCORE__MEMORY_ID", "mem-123")

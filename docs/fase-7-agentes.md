@@ -575,7 +575,8 @@ real va a [pendientes](pendientes-cloud.md#fase-7-paridad).
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 7.P1 | (este) | Memoria de Foundry como `PreferenceStore` y fábrica `AGENT_MEMORY__BACKEND` para las tres memorias gestionadas |
+| 7.P1 | `0a71b37` | Memoria de Foundry como `PreferenceStore` y fábrica `AGENT_MEMORY__BACKEND` para las tres memorias gestionadas |
+| 7.P2 | (este) | Almacén de memoria de Foundry: aprovisionamiento con dry-run, borrado por cliente y rol del proyecto en Terraform |
 
 ```mermaid
 flowchart LR
@@ -633,6 +634,39 @@ Decisiones y hallazgos:
 - **La memoria gestionada no estaba conectada.** AgentCore y Memory Bank tenían adaptadores
   desde la fase 7 y la 7.G3, pero el agente arrancaba siempre en memoria. La fábrica cierra ese
   hueco para las tres nubes.
+
+### 11.3 7.P2 · Aprovisionar el almacén de memoria de Foundry
+
+```powershell
+uv run python scripts/provision_foundry_memory.py                 # dry-run: cuerpo del almacén
+uv run python scripts/provision_foundry_memory.py --forget cus_1  # dry-run del borrado de un cliente
+terraform -chdir=infra/terraform/azure test                       # incluye tests/foundry_memory.tftest.hcl
+# Con nube (pendientes-cloud.md): foundry_memory_enabled = true, terraform apply y después --apply
+```
+
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| `memory_store_definition` | Cuerpo de `POST /memory_stores`: modelo de chat (`gpt-4.1-nano`, obligatorio aunque no extraiga) y de embeddings, resúmenes y memoria procedimental **desactivados**, `user_profile_details` con la lista cerrada y lo que no se guarda, y TTL de 365 días (`FOUNDRY_MEMORY__TTL_DAYS`) | [foundry_memory.py](../packages/genaipocs_core/src/genaipocs_core/adapters/foundry_memory.py) |
+| `sync_memory_store` | Idempotente: crea el almacén solo si da `404`; si existe, compara lo que fijamos (el TTL vuelve como `timedelta`) y lista las diferencias sin tocarlo, porque las opciones solo se fijan al crear | ídem |
+| `forget_customer` | Derecho de supresión: `delete_scope` borra todas las memorias del cliente de una vez | ídem |
+| Script | Dry-run por defecto; `--apply` crea o informa de la deriva (sale con 1); `--forget CLIENTE` | [provision_foundry_memory.py](../scripts/provision_foundry_memory.py) |
+| Terraform | `foundry_memory_enabled` (desactivado): *Cognitive Services OpenAI User* para la **identidad del proyecto** en la cuenta (el servicio de memoria llama a los modelos con ella; sin el rol, `401` y almacén vacío) y output `foundry_memory_store` | [foundry.tf](../infra/terraform/azure/foundry.tf), [foundry_memory.tftest.hcl](../infra/terraform/azure/tests/foundry_memory.tftest.hcl) |
+
+Decisiones y hallazgos:
+
+- **El almacén no es infraestructura de ARM.** Igual que la definición del agente
+  (`provision_foundry_agent.py`), vive en la API de datos del proyecto: Terraform da los
+  permisos y el script crea el almacén. En AWS y GCP sí hay recurso
+  (`aws_bedrockagentcore_memory`, motor *standalone* de Agent Runtime).
+- **Deriva sin borrar.** Si el almacén existe con otras opciones, el script no lo recrea: hacerlo
+  borra las memorias de todos los clientes. Lo decide una persona.
+- **`user_profile_enabled` sigue activo.** Es el tipo de memoria que escribimos; la extracción
+  solo correría con `update_memories` o con la tool `memory_search_preview`, que no se usan. Si
+  con `false` se pudiera seguir escribiendo directamente, se desactivaría (se comprueba en la
+  nube).
+- **El test de Terraform encontró un `count` que rompía el plan**: dependía de la identidad del
+  proyecto, que solo se conoce tras el apply. La condición usa ahora solo variables, como
+  `lane_a.tf`.
 
 ## 12. Preguntas y respuestas
 

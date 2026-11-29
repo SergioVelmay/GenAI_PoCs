@@ -68,6 +68,11 @@ output "foundry_deployments" {
   value       = { for k, m in var.foundry_models : k => m.name }
 }
 
+output "foundry_memory_store" {
+  description = "FOUNDRY_MEMORY__STORE (pasada 7.P); null sin foundry_memory_enabled. El almacén lo crea scripts/provision_foundry_memory.py."
+  value       = var.foundry_memory_enabled ? var.foundry_memory_store : null
+}
+
 output "model_router_deployment" {
   description = "AZURE_OPENAI__ROUTER_DEPLOYMENT (pasada 2.P); null si el router no está desplegado."
   value       = var.foundry_enabled && var.model_router_enabled ? var.model_router.name : null

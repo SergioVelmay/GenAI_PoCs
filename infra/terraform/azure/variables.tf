@@ -116,6 +116,18 @@ variable "foundry_models" {
   }
 }
 
+variable "foundry_memory_enabled" {
+  description = "Memoria de Foundry (preview, pasada 7.P): rol de inferencia para el proyecto y output del almacén. El almacén lo crea scripts/provision_foundry_memory.py. Sin coste fijo."
+  type        = bool
+  default     = false
+}
+
+variable "foundry_memory_store" {
+  description = "Nombre del almacén de memoria (FOUNDRY_MEMORY__STORE)."
+  type        = string
+  default     = "genaipocs-preferences"
+}
+
 variable "model_router_enabled" {
   description = "Despliega el router gestionado `model-router` (pasada 2.P). Requiere foundry_enabled."
   type        = bool

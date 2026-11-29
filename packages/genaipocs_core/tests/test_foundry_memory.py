@@ -8,6 +8,7 @@ reales capturadas en la primera validación en la nube (`pendientes-cloud.md`, f
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -18,8 +19,12 @@ import pytest
 from genaipocs_core.adapters.foundry_memory import (
     USER_PROFILE,
     FoundryMemoryPreferenceStore,
+    MemoryStoreAdmin,
     MemoryStoresClient,
+    forget_customer,
+    memory_store_definition,
     open_foundry_memory,
+    sync_memory_store,
 )
 from genaipocs_core.config import Settings
 from genaipocs_core.domain.preferences import parse_preference_fact, preference_fact
@@ -33,6 +38,10 @@ NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 
 def _sdk_client_fits_the_port(client: AIProjectClient) -> MemoryStoresClient:
     """mypy comprueba que el `Protocol` del adaptador encaja con el SDK instalado."""
+    return client.beta.memory_stores
+
+
+def _sdk_client_fits_the_admin_port(client: AIProjectClient) -> MemoryStoreAdmin:
     return client.beta.memory_stores
 
 
@@ -175,3 +184,117 @@ async def test_cloud_composition_needs_the_project() -> None:
             Settings(_env_file=None, foundry_iq={"project_endpoint": ""})
         ):
             pass
+
+
+# ---------- Aprovisionamiento del almacén (7.P2) ----------
+
+
+class NotFoundError(Exception):
+    """Como `ResourceNotFoundError` de azure-core: lleva `status_code`."""
+
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+
+
+class FakeAdmin:
+    def __init__(self, existing: Any = None, error: int | None = None) -> None:
+        self.existing = existing
+        self.error = error
+        self.created: list[dict[str, Any]] = []
+        self.forgotten: list[tuple[str, str]] = []
+
+    async def get(self, name: str) -> Any:
+        if self.error is not None:
+            raise NotFoundError(self.error)
+        if self.existing is None:
+            raise NotFoundError(404)
+        return self.existing
+
+    async def create(self, body: dict[str, Any]) -> Any:
+        self.created.append(body)
+        return SimpleNamespace(**body)
+
+    async def delete_scope(self, name: str, *, scope: str) -> Any:
+        self.forgotten.append((name, scope))
+        return SimpleNamespace(name=name, scope=scope, deleted=True)
+
+
+def _settings(**memory: Any) -> Settings:
+    return Settings(_env_file=None, foundry_memory={"store": STORE, **memory})
+
+
+def _as_service_returns(body: dict[str, Any]) -> Any:
+    """El SDK devuelve el TTL como `timedelta` y añade campos propios (id, fechas...)."""
+    definition = json.loads(json.dumps(body["definition"]))
+    options = definition["options"]
+    options["default_ttl_seconds"] = timedelta(seconds=options["default_ttl_seconds"])
+    return SimpleNamespace(id="ms_1", name=body["name"], definition=definition)
+
+
+def test_store_definition_disables_extraction_and_sets_ttl() -> None:
+    body = memory_store_definition(_settings(ttl_days=30))
+    options = body["definition"]["options"]
+
+    assert body["name"] == STORE
+    assert body["definition"]["kind"] == "default"
+    assert (body["definition"]["chat_model"], body["definition"]["embedding_model"]) == (
+        "gpt-4.1-nano",
+        "text-embedding-3-small",
+    )
+    assert options["chat_summary_enabled"] is False
+    assert options["procedural_memory_enabled"] is False
+    assert options["user_profile_enabled"] is True
+    assert options["default_ttl_seconds"] == 30 * 24 * 3600
+    assert "credenciales" in options["user_profile_details"]
+
+
+def test_ttl_cannot_be_negative() -> None:
+    with pytest.raises(ValueError, match="ttl_days"):
+        _settings(ttl_days=-1)
+
+
+async def test_sync_creates_a_missing_store() -> None:
+    admin = FakeAdmin()
+    body = memory_store_definition(_settings())
+
+    assert await sync_memory_store(admin, body) == []
+    assert admin.created == [body]
+
+
+async def test_sync_leaves_an_equal_store_alone() -> None:
+    body = memory_store_definition(_settings())
+    admin = FakeAdmin(existing=_as_service_returns(body))
+
+    assert await sync_memory_store(admin, body) == []
+    assert admin.created == []
+
+
+async def test_sync_reports_what_differs_without_touching_it() -> None:
+    old = memory_store_definition(_settings(ttl_days=0, chat_model="gpt-4.1-mini"))
+    admin = FakeAdmin(existing=_as_service_returns(old))
+
+    drift = await sync_memory_store(admin, memory_store_definition(_settings()))
+
+    assert drift == [
+        "definition.chat_model: 'gpt-4.1-mini' -> 'gpt-4.1-nano'",
+        "definition.options.default_ttl_seconds: 0 -> 31536000",
+    ]
+    assert admin.created == []
+
+
+async def test_sync_only_creates_on_not_found() -> None:
+    admin = FakeAdmin(error=403)
+
+    # Sin permisos no se intenta crear: el error llega tal cual.
+    with pytest.raises(NotFoundError):
+        await sync_memory_store(admin, memory_store_definition(_settings()))
+    assert admin.created == []
+
+
+async def test_forget_deletes_the_customer_scope() -> None:
+    admin = FakeAdmin()
+
+    await forget_customer(admin, STORE, "cus_1")
+
+    assert admin.forgotten == [(STORE, "cus_1")]
