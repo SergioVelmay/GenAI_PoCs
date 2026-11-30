@@ -20,6 +20,7 @@ postgres = [
     "sqlalchemy[asyncio]>=2.0.36",
 ]
 azure = [
+    "azure-ai-projects>=2.4,<2.5",
     "azure-identity>=1.19",
     "azure-search-documents>=11.6",
     "azure-servicebus>=7.14",

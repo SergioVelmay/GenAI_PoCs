@@ -30,7 +30,7 @@ adaptadores y el Terraform. Siglas y términos: [glosario](glosario.md). Pregunt
 ```mermaid
 flowchart LR
   PUB["Público<br/>(chat)"] --> EDGE["edge_api<br/>admisión · caché · SSE"]
-  INT["Operaciones<br/>y soporte"] --> AG["booking_agent<br/>(9 sabores)"]
+  INT["Operaciones<br/>y soporte"] --> AG["booking_agent<br/>(10 sabores)"]
   MAIL["Emails de clientes"] --> EDGE
   EDGE -->|"POST /cases"| ORQ["orchestrator<br/>triaje → especialistas"]
 
@@ -205,10 +205,10 @@ flowchart LR
 
 **Qué contar:**
 
-- **Nueve sabores** del mismo agente detrás de un contrato (`AgentRuntime`): el framework
+- **Diez sabores** del mismo agente detrás de un contrato (`AgentRuntime`): el framework
   orquesta, pero identidad, tools, modelo y evals son nuestros.
 - El **harness** es el punto de paso obligatorio: "el modelo propone; el harness dispone".
-  Sin harness, 0/6 ataques contenidos; con harness, 6/6 en los nueve sabores.
+  Sin harness, 0/6 ataques contenidos; con harness, 6/6 en los diez sabores.
 - La última capa no es un filtro sino arquitectura: identidad fuera del modelo y aprobación
   humana en lo irreversible. En GCP, el escudo es Model Armor y falla cerrado (la integración
   directa en Gemini falla abierto y no se usa). Detalle: [fase 7](fase-7-agentes.md) y [fase 8](fase-8-harness.md).

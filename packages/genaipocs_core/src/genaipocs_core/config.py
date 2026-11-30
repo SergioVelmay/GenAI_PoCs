@@ -437,6 +437,44 @@ class GcpAgentPlatformSettings(BaseModel):
     runtime_engine: str = ""
 
 
+type AgentMemoryBackend = Literal["memory", "agentcore", "agentplatform", "foundry"]
+
+
+class AgentMemorySettings(BaseModel):
+    """Dónde viven los hilos y las preferencias del agente (7.P1, `memory_factory.py`).
+
+    `memory` (por defecto, sin coste) · `agentcore` (AgentCore Memory, `AGENTCORE__MEMORY_ID`) ·
+    `agentplatform` (Sessions + Memory Bank, `GCP_AGENT_PLATFORM__MEMORY_ENGINE`) · `foundry`
+    (memoria de Foundry para las preferencias, `FOUNDRY_MEMORY__STORE`; los hilos siguen en
+    memoria: en Azure el historial gestionado es la `conversation` del sabor `foundry`).
+    """
+
+    backend: AgentMemoryBackend = "memory"
+
+
+class AgentCoreSettings(BaseModel):
+    """Carril A del agente en AWS: la memoria de AgentCore (salida `agentcore_memory_id`) y el
+    harness (7.P3, salida `agentcore_harness_arn`; vacío = el sabor `agentcore_harness` usa su
+    emulador)."""
+
+    memory_id: str = ""
+    harness_arn: str = ""
+
+
+class FoundryMemorySettings(BaseModel):
+    """Almacén de memoria de Foundry (preview, 7.P): mismo proyecto que el agente
+    (`FOUNDRY_IQ__PROJECT_ENDPOINT`). Lo crea `scripts/provision_foundry_memory.py`."""
+
+    store: str = "genaipocs-preferences"
+    # El almacén exige un modelo de chat y uno de embeddings (despliegues de `foundry.tf`). El de
+    # chat solo trabajaría con la extracción automática (`update_memories`), que no se usa.
+    chat_model: str = "gpt-4.1-nano"
+    embedding_model: str = "text-embedding-3-small"
+    # Retención de cada memoria: se renueva al cambiar la preferencia. Solo se fija al crear el
+    # almacén (cambiarla exige recrearlo). 0 = sin caducidad.
+    ttl_days: int = Field(default=365, ge=0)
+
+
 class AzureManagedIngestionSettings(BaseModel):
     """Carril A en Azure: indexer + skillset de AI Search que leen de Blob Storage."""
 
@@ -691,6 +729,9 @@ class Settings(BaseSettings):
     gcp_eval: GcpEvalSettings = GcpEvalSettings()
     bedrock_eval: BedrockEvalSettings = BedrockEvalSettings()
     gcp_agent_platform: GcpAgentPlatformSettings = GcpAgentPlatformSettings()
+    agent_memory: AgentMemorySettings = AgentMemorySettings()
+    agentcore: AgentCoreSettings = AgentCoreSettings()
+    foundry_memory: FoundryMemorySettings = FoundryMemorySettings()
     azure_managed: AzureManagedIngestionSettings = AzureManagedIngestionSettings()
     bedrock_kb: BedrockKnowledgeBaseSettings = BedrockKnowledgeBaseSettings()
     foundry_iq: FoundryIQSettings = FoundryIQSettings()

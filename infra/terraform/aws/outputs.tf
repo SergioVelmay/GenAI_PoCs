@@ -53,6 +53,16 @@ output "agentcore_runtime_arn" {
   value       = one(aws_bedrockagentcore_agent_runtime.booking[*].agent_runtime_arn)
 }
 
+output "agentcore_harness_arn" {
+  description = "Valor para AGENTCORE__HARNESS_ARN (pasada 7.P4); null si el harness está desactivado."
+  value       = one(aws_bedrockagentcore_harness.booking[*].arn)
+}
+
+output "agentcore_harness_invoke_policy_arn" {
+  description = "Política para el rol del backend que invoca el harness (fase 13)."
+  value       = one(aws_iam_policy.agentcore_harness_invoke[*].arn)
+}
+
 output "kb_docs_bucket" {
   description = "Valor para BEDROCK_KB__DOCS_BUCKET."
   value       = aws_s3_bucket.docs.bucket

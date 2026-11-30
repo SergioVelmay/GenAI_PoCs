@@ -18,7 +18,7 @@ for internal users (operations, support, partners) and for the public.
 
 ```mermaid
 flowchart LR
-  U[Customer / operator] --> AG["booking_agent<br/>(9 flavors)"]
+  U[Customer / operator] --> AG["booking_agent<br/>(10 flavors)"]
   PUB[Public] --> EDGE["edge_api<br/>admission · cache · SSE"]
   EM[Emails] --> EDGE
   EDGE -->|"POST /cases"| OR["orchestrator<br/>triage → specialists<br/>(LangGraph · MAF · ADK · queue · A2A)"]
@@ -57,7 +57,7 @@ services/
   retrieval/       RAG service (hybrid, filters, rerank, citations)
   mcp_servers/     MCP servers (FastMCP) and MCP gateway
   support_agent/   minimal agent on top of MCP
-  booking_agent/   the same agent in 9 flavors
+  booking_agent/   the same agent in 10 flavors
   orchestrator/    multi-agent: triage and specialists (LangGraph, MAF, ADK, queue, A2A)
   edge_api/        public front door: admission, rate limiting, semantic cache and SSE
 evals/             golden datasets, RAG, agent and multi-agent evals, and attack tests
@@ -103,7 +103,7 @@ or the cloud is explicit and has a cost: see [pending cloud work](docs/pendiente
 | 4 | Advanced retrieval: hybrid, filters, reranking, query rewriting, citations | ✅* | [phase 4](docs/fase-4-retrieval.md) |
 | 5 | RAG evals: golden dataset, metrics, RAGAS/DeepEval, CI gate | ✅* | [phase 5](docs/fase-5-evals.md) |
 | 6 | Manual tool calling, MCP servers, OAuth and MCP gateway | ✅* | [phase 6](docs/fase-6-tools-mcp.md) |
-| 7 | One agent in 9 flavors (LangGraph, LlamaIndex, MAF, Strands, ADK, Foundry, AgentCore, Agent Runtime...) | ✅* | [phase 7](docs/fase-7-agentes.md) |
+| 7 | One agent in 10 flavors (LangGraph, LlamaIndex, MAF, Strands, ADK, Foundry, AgentCore, Agent Runtime, AgentCore harness...) | ✅* | [phase 7](docs/fase-7-agentes.md) |
 | 8 | Agentic harness: validation, safe SQL, PII, prompt injection, human-in-the-loop | ✅* | [phase 8](docs/fase-8-harness.md) |
 | 8→9 | Checkpoint: CI, documentation, AI-assisted development and Azure validation of phases 2–8 | ✅ | [checkpoint](docs/fase-9-8-checkpoint.md) |
 | 9 | Multi-agent orchestration (LangGraph, MAF, ADK, queue), A2A and evals of the four engines | ✅* | [phase 9](docs/fase-9-multiagente.md) |
@@ -125,7 +125,7 @@ or the cloud is explicit and has a cost: see [pending cloud work](docs/pendiente
 | 12.G | GCP · Agent evals and LLMOps: Gemini judge, Evaluation Service as a cross-check, promptfoo with an LLM attacker, prompts in Agent Platform, Vertex AI Experiments | ✅* | [12.G](docs/fase-12-evals-llmops.md#7-gcp-pasada-12g) |
 | G→13 | Checkpoint: official local emulators (AWS Emulator with the AWS Terraform applied in CI, Azurite, Service Bus pinned to 2.0.1; Pub/Sub was already there) | ✅ | [checkpoint](docs/fase-13-g-checkpoint.md) |
 | G→13 B | Checkpoint B: index per GCP pass, connectors checked against the repo, parity pass in the plan and the accounts of the three clouds reviewed | ✅ | [checkpoint](docs/fase-13-g-checkpoint-b.md) |
-| P | Parity pass: Azure, AWS and GCP on par before deploying (managed router, Bedrock Evaluations, API Center, Foundry memory, PII on Azure and AWS, Step Functions and Durable Functions, managed prompts...) | 2.P, 5.P and 6.P ✅*; next: 7.P | [candidate connectors](docs/conectores-candidatos.md#pasada-p) |
+| P | Parity pass: Azure, AWS and GCP on par before deploying (managed router, Bedrock Evaluations, API Center, Foundry memory, PII on Azure and AWS, Step Functions and Durable Functions, managed prompts...) | 2.P, 5.P, 6.P and 7.P ✅*; next: 8.P | [candidate connectors](docs/conectores-candidatos.md#pasada-p) |
 | 13–16+ | Deployment on AWS, Azure and GCP; extras | Planned | [phase plan](docs/plan-fases.md) |
 
 ✅* = implementation and local tests done; cloud validation pending ([pending work](docs/pendientes-cloud.md)). For phases 2–8, Azure was validated at the 8→9 checkpoint (€3.76); AWS and GCP are pending (GCP for every phase). Note: the Azure subscription used back then was lost on 20-11-2026; the results are kept as history and the resources are rebuilt in another subscription ([pending work](docs/pendientes-cloud.md)).
@@ -140,7 +140,7 @@ Acronyms, terms and libraries used in the project: [glosario.md](docs/glosario.m
 review) and only if the `release-gate` check passes, which sums up every CI job.
 
 GitHub Actions runs on every PR and on every merge to `main`: lint, formatting, `mypy --strict`,
-tests, deterministic evals gated against a baseline, attack tests in the 9 flavors, multi-agent
+tests, deterministic evals gated against a baseline, attack tests in the 10 flavors, multi-agent
 evals in the 4 engines (LangGraph, MAF, ADK and queue), builds of the MCP and A2A specialist
 images, a dashboard and alert rules kept up to date and tested with `promtool`, the configuration
 of the OpenTelemetry collectors, the Terraform of the three clouds (`validate` and `terraform test`

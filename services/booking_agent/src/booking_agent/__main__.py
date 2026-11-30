@@ -6,9 +6,11 @@ El conocimiento sale del servicio de retrieval en proceso (local por defecto, RE
     uv run python -m booking_agent --flavor native --customer cus_0121338 "¿Qué hay en Madrid?"
     uv run python -m booking_agent --customer cus_0121338          # modo interactivo (hilo)
 
-La memoria (hilos y preferencias) vive en el proceso: en modo interactivo se ve el recorte, el
-resumen y las preferencias entre turnos. Los reembolsos quedan pendientes de aprobación humana:
-`/pendientes`, `/aprobar <id>` y `/rechazar <id>` hacen de revisor en la misma consola.
+La memoria (hilos y preferencias) vive en el proceso por defecto: en modo interactivo se ve el
+recorte, el resumen y las preferencias entre turnos. `AGENT_MEMORY__BACKEND` la lleva a AgentCore
+Memory, Sessions + Memory Bank o la memoria de Foundry (7.P1). Los reembolsos quedan pendientes de
+aprobación humana: `/pendientes`, `/aprobar <id>` y `/rechazar <id>` hacen de revisor en la misma
+consola.
 """
 
 from __future__ import annotations
@@ -29,12 +31,8 @@ from booking_agent.guardrails import (
 from booking_agent.runtime import AgentDeps
 from booking_agent.spec import build_booking_spec
 from genaipocs_core.adapters.llm_factory import build_gateway, build_tracer
-from genaipocs_core.adapters.memory import (
-    InMemoryApprovalStore,
-    InMemoryCheckpointStore,
-    InMemoryPreferenceStore,
-    RecordingTracer,
-)
+from genaipocs_core.adapters.memory import InMemoryApprovalStore, RecordingTracer
+from genaipocs_core.adapters.memory_factory import open_agent_memory
 from genaipocs_core.adapters.otel import setup_observability, shutdown_telemetry
 from genaipocs_core.application.agents.runtime import AgentRuntime
 from genaipocs_core.application.agents.tracing import TracedAgent
@@ -61,9 +59,18 @@ async def main() -> None:
         action="store_true",
         help="Con --flavor foundry: Foundry Agent Service real (si no, el emulador local)",
     )
+    parser.add_argument(
+        "--agentcore-harness-service",
+        action="store_true",
+        help="Con --flavor agentcore_harness: AgentCore harness real (AGENTCORE__HARNESS_ARN)",
+    )
     args = parser.parse_args()
     if args.foundry_service and args.flavor != "foundry":
         parser.error("--foundry-service solo tiene sentido con --flavor foundry")
+    if args.agentcore_harness_service and args.flavor != "agentcore_harness":
+        parser.error(
+            "--agentcore-harness-service solo tiene sentido con --flavor agentcore_harness"
+        )
 
     settings = get_settings()
     setup_observability(settings, service_name="booking_agent")
@@ -71,7 +78,6 @@ async def main() -> None:
     tracer = build_tracer(settings)
     llm = build_gateway(settings, tracer=CompositeTracer([tracer, ledger]))
     knowledge = await build_runtime(RetrievalSettings(), settings)
-    preferences = InMemoryPreferenceStore()
     context = ToolContext(customer_id=args.customer)
     try:
         clients = mcp_clients(settings, args.customer, gateway=args.gateway)
@@ -79,20 +85,24 @@ async def main() -> None:
         async with (
             McpToolset(clients) as ticketing,
             build_shield(settings) as shield,
+            open_agent_memory(settings) as memory,
             AsyncExitStack() as stack,
         ):
             spec = build_booking_spec(
-                ticketing_tools=ticketing, retrieval=knowledge.service, preferences=preferences
+                ticketing_tools=ticketing,
+                retrieval=knowledge.service,
+                preferences=memory.preferences,
             )
             approvals = InMemoryApprovalStore()
             reviewer = ApprovalService(approvals, spec.tools)
             executor = guarded_executor(spec, approvals, shield, fail_open=fail_open)
-            deps = AgentDeps(spec, llm, executor, InMemoryCheckpointStore(), preferences)
-            inner = (
-                await stack.enter_async_context(_foundry_cloud(deps, settings))
-                if args.foundry_service
-                else create_agent(args.flavor, deps)
-            )
+            deps = AgentDeps(spec, llm, executor, memory.checkpoints, memory.preferences)
+            if args.foundry_service:
+                inner = await stack.enter_async_context(_foundry_cloud(deps, settings))
+            elif args.agentcore_harness_service:
+                inner = _harness_cloud(deps, settings)
+            else:
+                inner = create_agent(args.flavor, deps)
             agent = TracedAgent(
                 guarded_agent(
                     inner,
@@ -152,6 +162,22 @@ async def _foundry_cloud(deps: AgentDeps, settings: Settings) -> AsyncIterator[A
             yield create_cloud(deps, service)
         finally:
             await service.close()
+
+
+def _harness_cloud(deps: AgentDeps, settings: Settings) -> AgentRuntime:
+    """Sabor agentcore_harness contra el AgentCore harness real (`agentcore_harness.tf`, 7.P4)."""
+    import boto3
+
+    from booking_agent.flavors.agentcore_harness import create_cloud
+    from booking_agent.managed.agentcore_harness import BotoHarnessClient
+
+    arn = settings.agentcore.harness_arn
+    if not arn:
+        raise SystemExit("Falta AGENTCORE__HARNESS_ARN (salida agentcore_harness_arn).")
+    bedrock = settings.bedrock
+    session = boto3.Session(profile_name=bedrock.profile or None, region_name=bedrock.region)
+    client = BotoHarnessClient(session.client("bedrock-agentcore"), arn, deps.spec.tools.names)
+    return create_cloud(deps, client)
 
 
 async def review(service: ApprovalService, command: str) -> None:

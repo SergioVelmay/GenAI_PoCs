@@ -95,6 +95,7 @@ resource "aws_bedrockagentcore_agent_runtime" "booking" {
   }
 
   environment_variables = {
+    AGENT_MEMORY__BACKEND = "agentcore" # memory_factory.py (7.P1)
     AGENTCORE__MEMORY_ID  = aws_bedrockagentcore_memory.booking[0].id
     BOOKING_AGENT__FLAVOR = var.agentcore_flavor
   }

@@ -14,7 +14,7 @@ agentes para usuarios internos (operaciones, soporte, partners) y para el públi
 
 ```mermaid
 flowchart LR
-  U[Cliente / operador] --> AG["booking_agent<br/>(9 sabores)"]
+  U[Cliente / operador] --> AG["booking_agent<br/>(10 sabores)"]
   PUB[Público] --> EDGE["edge_api<br/>admisión · caché · SSE"]
   EM[Emails] --> EDGE
   EDGE -->|"POST /cases"| OR["orchestrator<br/>triaje → especialistas<br/>(LangGraph · MAF · ADK · cola · A2A)"]
@@ -53,7 +53,7 @@ services/
   retrieval/       servicio RAG (híbrido, filtros, rerank, citas)
   mcp_servers/     servidores MCP (FastMCP) y MCP gateway
   support_agent/   agente mínimo sobre MCP
-  booking_agent/   el mismo agente en 9 sabores
+  booking_agent/   el mismo agente en 10 sabores
   orchestrator/    multi-agente: triaje y especialistas (LangGraph, MAF, ADK, cola, A2A)
   edge_api/        puerta pública: admisión, rate limit, caché semántica y SSE
 evals/             golden datasets, evals de RAG, de agentes, multi-agente y tests de ataque
@@ -99,7 +99,7 @@ ver [pendientes con coste](docs/pendientes-cloud.md).
 | 4 | Retrieval avanzado: híbrido, filtros, reranking, query rewriting, citas | ✅* | [fase-4](docs/fase-4-retrieval.md) |
 | 5 | Evals de RAG: golden dataset, métricas, RAGAS/DeepEval, gate en CI | ✅* | [fase-5](docs/fase-5-evals.md) |
 | 6 | Tool calling manual, servidores MCP, OAuth y MCP gateway | ✅* | [fase-6](docs/fase-6-tools-mcp.md) |
-| 7 | Un agente en 9 sabores (LangGraph, LlamaIndex, MAF, Strands, ADK, Foundry, AgentCore, Agent Runtime...) | ✅* | [fase-7](docs/fase-7-agentes.md) |
+| 7 | Un agente en 10 sabores (LangGraph, LlamaIndex, MAF, Strands, ADK, Foundry, AgentCore, Agent Runtime, AgentCore harness...) | ✅* | [fase-7](docs/fase-7-agentes.md) |
 | 8 | Agentic harness: validación, SQL seguro, PII, prompt injection, human-in-the-loop | ✅* | [fase-8](docs/fase-8-harness.md) |
 | 8→9 | Checkpoint: CI, documentación, desarrollo con IA y validación en Azure de las fases 2–8 | ✅ | [checkpoint](docs/fase-9-8-checkpoint.md) |
 | 9 | Orquestación multi-agente (LangGraph, MAF, ADK, cola), A2A y evals de los cuatro motores | ✅* | [fase-9](docs/fase-9-multiagente.md) |
@@ -121,7 +121,7 @@ ver [pendientes con coste](docs/pendientes-cloud.md).
 | 12.G | GCP · Evals de agentes y LLMOps: juez Gemini, Evaluation Service de contraste, promptfoo con atacante LLM, prompts en Agent Platform, Vertex AI Experiments | ✅* | [12.G](docs/fase-12-evals-llmops.md#7-gcp-pasada-12g) |
 | G→13 | Checkpoint: emuladores locales oficiales (AWS Emulator con el Terraform de AWS aplicado en la CI, Azurite, Service Bus fijado en 2.0.1; Pub/Sub ya estaba) | ✅ | [checkpoint](docs/fase-13-g-checkpoint.md) |
 | G→13 B | Checkpoint B: índice por pasada GCP, conectores contrastados con el repo, pasada de paridad en el plan y cuentas de las tres nubes revisadas | ✅ | [checkpoint](docs/fase-13-g-checkpoint-b.md) |
-| P | Pasada de paridad: Azure, AWS y GCP iguales antes de desplegar (router gestionado, Bedrock Evaluations, API Center, memoria de Foundry, PII de Azure y AWS, Step Functions y Durable Functions, prompts gestionados...) | 2.P, 5.P y 6.P ✅ Hecha*; siguiente: 7.P | [conectores candidatos](docs/conectores-candidatos.md#pasada-p) |
+| P | Pasada de paridad: Azure, AWS y GCP iguales antes de desplegar (router gestionado, Bedrock Evaluations, API Center, memoria de Foundry, PII de Azure y AWS, Step Functions y Durable Functions, prompts gestionados...) | 2.P, 5.P, 6.P y 7.P ✅ Hecha*; siguiente: 8.P | [conectores candidatos](docs/conectores-candidatos.md#pasada-p) |
 | 13–16+ | Despliegue en AWS, Azure y GCP; extras | Plan | [plan de fases](docs/plan-fases.md) |
 
 ✅* = implementación y pruebas locales cerradas; falta la validación en la nube ([pendientes](docs/pendientes-cloud.md)). En las fases 2–8, Azure se validó en el checkpoint 8→9 (3,76 €); faltan AWS y GCP (en GCP, todas las fases). Aviso: la suscripción de Azure de entonces se perdió el 20-11-2026; los resultados se conservan como histórico y los recursos se rehacen en otra suscripción ([pendientes](docs/pendientes-cloud.md)).
@@ -136,7 +136,7 @@ términos y librerías del proyecto: [glosario.md](docs/glosario.md).
 revisión) y solo si pasa el check `release-gate`, que resume todos los jobs de la CI.
 
 GitHub Actions ejecuta en cada PR y en cada merge a `main`: lint, formato, `mypy --strict`, tests, evals deterministas con
-gate contra un baseline, tests de ataque en los 9 sabores, evals multi-agente en los 4 motores
+gate contra un baseline, tests de ataque en los 10 sabores, evals multi-agente en los 4 motores
 (LangGraph, MAF, ADK y cola), build de las imágenes MCP y de especialistas A2A, dashboard y reglas
 de alerta al día y probadas con `promtool`, configuración de los collectors de OpenTelemetry,
 Terraform de las tres nubes (`validate` y `terraform test` con proveedores simulados), tests de

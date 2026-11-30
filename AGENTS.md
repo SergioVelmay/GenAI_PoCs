@@ -113,7 +113,7 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 | 4 | Retrieval avanzado y servicio RAG | ✅ Hecha* | ✅* | `docs/fase-4-retrieval.md` |
 | 5 | Evals de RAG y gate en CI | ✅ Hecha* | ✅* | `docs/fase-5-evals.md` |
 | 6 | Tool calling manual, servidores MCP, OAuth y MCP gateway | ✅ Hecha* | ✅* | `docs/fase-6-tools-mcp.md` |
-| 7 | Un agente en 9 sabores y context engineering | ✅ Hecha* | ✅* | `docs/fase-7-agentes.md` |
+| 7 | Un agente en 10 sabores y context engineering | ✅ Hecha* | ✅* | `docs/fase-7-agentes.md` |
 | 8 | Agentic harness y guardrails | ✅ Hecha* | ✅* | `docs/fase-8-harness.md` |
 | 8→9 | Checkpoint: CI, docs 0–2, README, AGENTS.md, conexión con Azure y pendientes de Azure de las fases 2–8 | ✅ Hecha | — | `docs/fase-9-8-checkpoint.md` |
 | 9 | Multi-agente (Triaje → Reembolsos / Creativo / Conocimiento), A2A, asíncrono | ✅ Hecha* | ✅* | `docs/fase-9-multiagente.md` |
@@ -124,7 +124,7 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 | G | **Pasada GCP** por las fases 0–12 (hechas todas, de la 0.G a la 12.G) | ✅ Hecha* | | `docs/fase-13-12-checkpoint.md#plan-gcp` |
 | G→13 | Checkpoint: emuladores oficiales (AWS Emulator con el Terraform de AWS aplicado en la CI, Azurite, Service Bus 2.0.1) | ✅ Hecha | — | `docs/fase-13-g-checkpoint.md` |
 | G→13 B | Checkpoint B: índice del README por pasada GCP, conectores contrastados con el repo, pasada de paridad y cuentas revisadas (`docs/preparar-cuentas-cloud.md`) | ✅ Hecha | — | `docs/fase-13-g-checkpoint-b.md` |
-| P | **Pasada de paridad**: Azure, AWS y GCP iguales antes de desplegar (subfases `N.P1`...); 2.P ✅ Hecha* (router gestionado, PR #19), 5.P ✅ Hecha* (Bedrock Evaluations, PR #21) y 6.P ✅ Hecha* (registro MCP, política por tool y OAuth saliente, PR #22); siguiente: **7.P** (memoria de Foundry) | | — | `docs/conectores-candidatos.md#pasada-p` |
+| P | **Pasada de paridad**: Azure, AWS y GCP iguales antes de desplegar (subfases `N.P1`...); 2.P ✅ Hecha* (router gestionado, PR #19), 5.P ✅ Hecha* (Bedrock Evaluations, PR #21), 6.P ✅ Hecha* (registro MCP, política por tool y OAuth saliente, PR #22) y 7.P ✅ Hecha* (memoria de Foundry y AgentCore harness, PR #23); siguiente: **8.P** (PII con Azure AI Language y Comprehend) | | — | `docs/conectores-candidatos.md#pasada-p` |
 | 13 | Despliegue en AWS con Terraform (ECS/EKS, Lambda, Bedrock, SQS, Aurora, OIDC) | | | `docs/plan-fases.md` |
 | 14 | Despliegue espejo en Azure (ACA/AKS, Functions, Foundry, Service Bus, AI Search) | | | `docs/plan-fases.md` |
 | 15 | Despliegue espejo en GCP (Cloud Run/GKE, Agent Runtime, Pub/Sub, Cloud SQL/AlloyDB, Vector Search) | | | `docs/plan-fases.md` |

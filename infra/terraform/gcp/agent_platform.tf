@@ -118,6 +118,10 @@ resource "google_vertex_ai_reasoning_engine" "booking" {
         value = var.region
       }
       env {
+        name  = "AGENT_MEMORY__BACKEND" # memory_factory.py (7.P1)
+        value = "agentplatform"
+      }
+      env {
         name  = "GCP_AGENT_PLATFORM__MEMORY_ENGINE"
         value = google_vertex_ai_reasoning_engine.memory[0].name
       }

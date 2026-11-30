@@ -49,7 +49,9 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Vector store | AI Search, PostgreSQL + pgvector | S3 Vectors, OpenSearch, Aurora PostgreSQL + pgvector | Agent Retrieval (antes Vector Search 2.0: *collections* de objetos JSON), Cloud SQL / AlloyDB + pgvector |
 | Router de modelos gestionado (2.P) | Foundry model router (`model-router`: modo y subconjunto, 0,14–0,154 $/M de entrada) | Bedrock Intelligent Prompt Routing (dos modelos de una familia: Nova o Llama, sin Claude; 1 $ por 1000 peticiones) | Model Optimizer (experimental; preferencia calidad / equilibrio / coste) |
 | Reranking | Semantic Ranker | Bedrock Rerank (Cohere, Amazon) | Ranking API (suelta) o VertexRanker integrado en Agent Retrieval |
-| Agentes gestionados | Foundry Agent Service | Bedrock AgentCore (Runtime, Memory, Gateway, Identity) / Bedrock Agents | Agent Runtime (Sessions, Memory Bank) + ADK; Managed Agents API (Antigravity, Pre-GA) |
+| Agentes gestionados | Foundry Agent Service | Bedrock AgentCore (Runtime, Memory, Gateway, Identity); Bedrock Agents clásico en mantenimiento desde el 30-07-2026 | Agent Runtime (Sessions, Memory Bank) + ADK; Managed Agents API (Antigravity, Pre-GA) |
+| Agente definido por configuración con tools en el backend (7.P) | Foundry Agent Service (prompt agent + *function tools*) | AgentCore harness (*inline functions*, `allowedTools`) | Managed Agents API (*custom functions*, Pre-GA) |
+| Memoria a largo plazo con escritura directa (7.P) | Memoria de Foundry (preview: `create_memory`/`update_memory`, *scope*, TTL al crear) | AgentCore Memory (`BatchCreateMemoryRecords` en un *namespace*) | Memory Bank (`memories.create` con *scope*) |
 | Identidad del agente desplegado | Identidad gestionada | Rol de IAM del AgentCore Runtime | Agent Identity (principal SPIFFE por agente) + política de acceso de IAM v3 por tool |
 | Guardrails | Content Safety, Prompt Shields | Bedrock Guardrails | Model Armor, Sensitive Data Protection, *safety settings* de Gemini |
 | Gateway de APIs/MCP | API Management (AI Gateway) | API Gateway, AgentCore Gateway | Apigee (proxy MCP con `ParsePayload`), Agent Gateway + Agent Registry (salida gobernada; Cloud Run en Limited Preview) |
@@ -795,7 +797,7 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 
 <a id="fase-7"></a>
 
-## Fase 7 · Un agente en nueve sabores ([doc](fase-7-agentes.md))
+## Fase 7 · Un agente en diez sabores ([doc](fase-7-agentes.md))
 
 ### Técnicas
 
@@ -871,6 +873,36 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    documentado para agentes. Lo dejé como prueba de céntimos y, aun así, heredaría el límite de
    Foundry: el historial es del servicio y no lo compacto yo.
 
+15. **¿Cómo has dado memoria gestionada al agente en Azure igual que en AWS y GCP? (Azure)** Con
+   la memoria de Foundry (preview) como un adaptador más del mismo `PreferenceStore`: una memoria
+   `user_profile` por preferencia (`clave=valor`, de la lista cerrada del dominio) con el cliente
+   como `scope`, escrita directamente con `create_memory`/`update_memory`, sin `update_memories`,
+   que manda la conversación a un modelo que extrae lo que le parece. Una fábrica
+   (`AGENT_MEMORY__BACKEND`) elige entre memoria en proceso, AgentCore, Sessions + Memory Bank o
+   Foundry, y el agente no cambia. El `Protocol` del adaptador lo comprueba mypy contra el SDK
+   instalado: así salió que `delete_memory` no es una corrutina.
+16. **¿Qué es el AgentCore harness y qué cambia frente a Strands en AgentCore Runtime? (AWS)** Es
+   el agente por configuración de AWS: declaras modelo, prompt y tools, y AWS ejecuta el bucle en
+   una microVM por sesión; en Runtime el bucle es tu código en tu contenedor. Mis tools son
+   *inline functions*: el harness se detiene con `stopReason = "tool_use"`, mi backend ejecuta la
+   tool con la identidad del cliente y le devuelvo solo el `toolResult`. Es el equivalente de
+   Foundry Agent Service con *function tools*, y sustituye a Bedrock Agents clásico, que está en
+   mantenimiento y no admite cuentas nuevas.
+17. **¿Qué riesgo de seguridad tiene el harness si lo configuras por defecto? (AWS)** Que sin
+   `allowedTools` el modelo recibe las tools integradas (`shell`, lectura y escritura de ficheros,
+   `web_fetch`) en una microVM con el rol del harness: un *prompt injection* tendría una consola.
+   Lo cierro a `@<tool>` de mis *inline functions* (un test de Python y otro de Terraform lo
+   fijan), el rol no puede hacer `sts:AssumeRole` y el backend solo tiene `InvokeHarness` +
+   `InvokeAgentRuntime`, nunca `InvokeAgentRuntimeCommand`. Además, el harness acepta `model`,
+   `skills` y `tools` por invocación sin validarlos: mi cliente no reenvía nada que venga del
+   usuario.
+18. **¿Qué pasa cuando el agente entra en bucle en el harness? (AWS)** Corto en `max_iterations`
+   desde el cliente, porque cada llamada inline me devuelve el control. Pero la sesión se queda
+   esperando el resultado de la última llamada y rechaza cualquier otro mensaje, y no puedo añadir
+   el texto de *fallback* como en Foundry. Por eso el hilo rota a una sesión nueva: se pierde su
+   historial, pero el siguiente turno no se bloquea. El emulador aplica la misma regla y un test
+   lo demuestra.
+
 ### Negocio y stakeholders
 
 1. **¿Qué framework elegirías para el equipo de Genaipocs?** Depende del equipo y de la plataforma,
@@ -910,6 +942,19 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    puede quitar al agente la tool de reembolsos entera (`agent_platform_mcp_tools`) si ese
    agente no la necesita. Se cuenta como "el agente solo tiene las llaves de las puertas que usa",
    y cada cambio de llaves es una revisión de código en Terraform, no un ajuste en una consola.
+
+9. **Un responsable de producto pregunta por qué no usamos Bedrock Agents, que sale en muchos
+   tutoriales. (AWS)** Porque desde el 30-07-2026 está en mantenimiento: las cuentas nuevas no
+   pueden crear agentes y no recibe modelos nuevos. Su sustituto es el AgentCore harness, que ya
+   está implementado y medido con la misma suite (13/14 escenarios, el mismo hueco que Foundry:
+   el historial es del servicio). La lección para el equipo: verificar el estado del servicio
+   antes de comprometer un plan, no fiarse de lo que se recuerda o de un tutorial.
+10. **Legal pregunta si las preferencias que guarda el asistente caducan y si se pueden borrar de
+   golpe. (Azure)** Sí a las dos: el almacén de memoria de Foundry se crea con un TTL (365 días
+   por defecto, se renueva al cambiar la preferencia) y `delete_scope` borra todas las memorias de
+   un cliente en una llamada (`provision_foundry_memory.py --forget`). En AWS y GCP es lo mismo con
+   la caducidad de AgentCore Memory y el ámbito de Memory Bank. Y como solo se guardan tres
+   preferencias de una lista cerrada, no hay texto libre que revisar.
 
 <a id="fase-8"></a>
 
