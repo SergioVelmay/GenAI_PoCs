@@ -577,7 +577,8 @@ real va a [pendientes](pendientes-cloud.md#fase-7-paridad).
 |---|---|---|
 | 7.P1 | `0a71b37` | Memoria de Foundry como `PreferenceStore` y fábrica `AGENT_MEMORY__BACKEND` para las tres memorias gestionadas |
 | 7.P2 | `385158b` | Almacén de memoria de Foundry: aprovisionamiento con dry-run, borrado por cliente y rol del proyecto en Terraform |
-| 7.P3 | (este) | Sabor `agentcore_harness` (AgentCore harness con *inline functions*) en la suite de agentes y en la de ataques |
+| 7.P3 | `6e18cfa` | Sabor `agentcore_harness` (AgentCore harness con *inline functions*) en la suite de agentes y en la de ataques |
+| 7.P4 | (este) | Terraform `agentcore_harness.tf` desde un contrato generado del `AgentSpec`, roles de mínimo privilegio |
 
 ```mermaid
 flowchart LR
@@ -737,6 +738,36 @@ Decisiones y hallazgos:
   fase 8 en el informe de ataques (`| harness | sí |`). Pasó a `agentcore_harness`.
 - Las firmas de Gemini (`test_agent_signatures.py`) no aplican: como `foundry`, el modelo lo
   elige la definición del servicio (Bedrock).
+
+### 11.5 7.P4 · Terraform del AgentCore harness
+
+```powershell
+uv run python -m booking_agent.flavors.agentcore_harness [--update]   # contrato al día (lo comprueba un test)
+terraform -chdir=infra/terraform/aws test                              # incluye tests/agentcore_harness.tftest.hcl
+# Con nube (pendientes-cloud.md): agentcore_harness_enabled = true, plan → apply → probar → destroy
+```
+
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| Contrato | `harness_definition` sin el modelo, desde el mismo `AgentSpec` que el emulador: prompt, 9 *inline functions*, `allowedTools`, memoria desactivada y `maxIterations` 6. Un test falla si el prompt o las tools cambian y no se regenera | [agentcore_harness.json](../services/booking_agent/contracts/agentcore_harness.json) |
+| `aws_bedrockagentcore_harness` | Nombre `genaipocs_dev_booking_harness`, modelo `agentcore_harness_model_id` (Haiku 4.5, el de `BEDROCK__CHAT_MODEL_ID`), tools y prompt con bloques dinámicos desde el contrato; output `agentcore_harness_arn` | [agentcore_harness.tf](../infra/terraform/aws/agentcore_harness.tf) |
+| Rol de ejecución | Sobre la política de ejemplo de AWS, recortado: inferencia solo con el perfil elegido, imagen gestionada, logs y trazas del Runtime, métricas en `bedrock-agentcore` e identidad de carga de trabajo. Sin memoria, Gateway, Browser, Code Interpreter ni `sts:AssumeRole` | ídem |
+| Política de invocación | `InvokeHarness` **e** `InvokeAgentRuntime` sobre el ARN del harness, para el rol del backend (fase 13); output `agentcore_harness_invoke_policy_arn`. Nunca `InvokeAgentRuntimeCommand` | ídem |
+| Tests | Desactivado por defecto, nombre válido, 9 tools inline, `allowedTools` = tools, memoria desactivada, modelo, rol sin `AssumeRole` y acciones exactas de invocación | [agentcore_harness.tftest.hcl](../infra/terraform/aws/tests/agentcore_harness.tftest.hcl) |
+
+Decisiones y hallazgos:
+
+- **Contrato generado, no copiado.** Igual que `agent_runtime.json` (7.G4): Terraform lee el JSON
+  que genera el código. Si alguien cambia el prompt (con su versión y candado, fase 12.6) y no
+  regenera, el test lo detecta antes del `apply`.
+- **El rol del harness no toca datos.** Las tools son *inline functions*: las ejecuta nuestro
+  backend con la identidad del cliente. El harness solo necesita el modelo y su telemetría.
+- **Invocar es dos permisos.** El harness corre sobre AgentCore Runtime: `InvokeHarness` sin
+  `InvokeAgentRuntime` falla. `InvokeAgentRuntimeCommand` queda fuera a propósito: abre una
+  consola en la microVM sin pasar por el modelo ni por `allowedTools`.
+- **El llamador es el límite de confianza.** El harness acepta en cada invocación `model`,
+  `additionalParams`, `skills` y `tools`, y no los valida. Nuestro cliente solo envía mensajes y
+  `systemPrompt` construidos en el backend; nunca reenvía campos que vengan del usuario.
 
 ## 12. Preguntas y respuestas
 

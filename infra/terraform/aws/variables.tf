@@ -79,6 +79,18 @@ variable "agentcore_event_expiry_days" {
   default     = 30
 }
 
+variable "agentcore_harness_enabled" {
+  description = "Pasada 7.P4: el agente como AgentCore harness (inline functions). Pago por uso (tokens + microVM por sesión)."
+  type        = bool
+  default     = false
+}
+
+variable "agentcore_harness_model_id" {
+  description = "Perfil de inferencia del harness (el mismo modelo que BEDROCK__CHAT_MODEL_ID)."
+  type        = string
+  default     = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+}
+
 variable "mcp_gateway_enabled" {
   description = "Crea el MCP Gateway. false hasta tener los servidores MCP en HTTPS (fase 13)."
   type        = bool

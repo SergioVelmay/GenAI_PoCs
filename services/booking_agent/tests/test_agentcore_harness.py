@@ -273,3 +273,17 @@ async def test_boto_client_sends_session_actor_and_system_blocks() -> None:
     assert request["harnessArn"] == ARN and request["actorId"] == "cus_1"
     assert request["systemPrompt"] == [{"text": "prompt"}, {"text": "- language: es"}]
     assert request["messages"] == [{"role": "user", "content": [{"text": "hola"}]}]
+
+
+def test_terraform_contract_matches_the_agent_spec() -> None:
+    """`agentcore_harness.tf` crea el harness desde este fichero (7.P4)."""
+    import json
+
+    from booking_agent.flavors import agentcore_harness
+
+    # Si falla: uv run python -m booking_agent.flavors.agentcore_harness --update
+    assert agentcore_harness.main([]) == 0
+    published = json.loads(agentcore_harness.CONTRACT_PATH.read_text(encoding="utf-8"))
+    assert "model" not in published  # lo fija Terraform
+    assert published["allowedTools"] == [f"@{t['name']}" for t in published["tools"]]
+    assert published["memory"] == {"disabled": {}}

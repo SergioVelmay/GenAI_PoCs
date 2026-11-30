@@ -12,7 +12,11 @@ turno fallido no se arrastra, a cambio de perder el historial anterior de ese hi
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import json
+from pathlib import Path
+from typing import Any
 
 from booking_agent.managed.agentcore import runtime_session_id
 from booking_agent.managed.agentcore_harness import (
@@ -92,3 +96,60 @@ def create_cloud(deps: AgentDeps, client: HarnessClient) -> AgentCoreHarnessAgen
     """Contra el harness real (`BotoHarnessClient`), creado con Terraform
     (`agentcore_harness.tf`, 7.P4) desde la misma definición."""
     return AgentCoreHarnessAgent(deps, client)
+
+
+# ---------- Contrato publicado (7.P4) ----------
+# `agentcore_harness.tf` crea el harness desde este fichero, generado con el mismo `AgentSpec`
+# (prompt, tools, `allowedTools`, `maxIterations`): la definición desplegada y la del emulador no
+# pueden divergir. El modelo lo fija Terraform (`agentcore_harness_model_id`). Regenerar:
+#     uv run python -m booking_agent.flavors.agentcore_harness --update
+CONTRACT_PATH = Path(__file__).resolve().parents[3] / "contracts" / "agentcore_harness.json"
+
+
+def contract() -> dict[str, Any]:
+    from booking_agent.spec import build_booking_spec
+    from genaipocs_core.adapters.local_retrieval import LocalRetrieval
+    from genaipocs_core.adapters.memory import (
+        HashingEmbedding,
+        InMemoryPreferenceStore,
+        InMemoryUnitOfWork,
+    )
+    from genaipocs_core.adapters.ticketing_local import UnitOfWorkTicketing
+    from genaipocs_core.application.retrieval import RetrievalService
+    from genaipocs_core.application.tools import build_ticketing_tools
+
+    # Solo se necesitan el prompt y los esquemas: las tools no se ejecutan al generar.
+    uow = InMemoryUnitOfWork()
+    spec = build_booking_spec(
+        ticketing_tools=build_ticketing_tools(UnitOfWorkTicketing(lambda: uow)),
+        retrieval=RetrievalService(LocalRetrieval([], embeddings=HashingEmbedding(64))),
+        preferences=InMemoryPreferenceStore(),
+    )
+    definition = harness_definition(
+        spec.system_prompt, spec.tools, model_id="", max_iterations=spec.max_iterations
+    )
+    del definition["model"]
+    return definition
+
+
+def render_contract() -> str:
+    return json.dumps(contract(), ensure_ascii=False, indent=2) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Definición del AgentCore harness (Terraform).")
+    parser.add_argument("--update", action="store_true", help="Reescribe el fichero")
+    args = parser.parse_args(argv)
+    rendered = render_contract()
+    if args.update:
+        CONTRACT_PATH.write_text(rendered, encoding="utf-8")
+        print(f"actualizado {CONTRACT_PATH.name}")
+        return 0
+    if not CONTRACT_PATH.exists() or CONTRACT_PATH.read_text(encoding="utf-8") != rendered:
+        print(f"{CONTRACT_PATH.name} desactualizado: ejecuta con --update")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
