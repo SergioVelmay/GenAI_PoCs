@@ -4,7 +4,7 @@
 sea el framework que lo orquesta. El modelo **propone**; el código determinista **decide**.
 
 Todo vive en el paquete reutilizable `packages/harness` (módulo `harness`), que depende de
-`genaipocs_core` y nunca al revés. Los nueve sabores de la fase 7 lo usan sin cambiar una línea:
+`genaipocs_core` y nunca al revés. Los diez sabores de la fase 7 lo usan sin cambiar una línea:
 el harness se engancha en los dos contratos que ya compartían (`ToolExecutor` y `AgentRuntime`).
 
 ## 1. Arquitectura: tres puntos de intercepción
@@ -37,7 +37,7 @@ flowchart LR
 | Acciones irreversibles | `ApprovalGate` + `ApprovalService` | Solicitud pendiente; el backend ejecuta lo aprobado, sin el modelo |
 
 `TurnTrace` (un `ContextVar`) recoge lo que pasa en el turno sin depender del framework:
-verificado en los nueve sabores con la suite de ataques (§5), también en los que ejecutan tools
+verificado en los diez sabores con la suite de ataques (§5), también en los que ejecutan tools
 en tareas propias.
 
 ## 2. Subfases
@@ -100,7 +100,7 @@ El modelo guionizado de la fase 7 hace de **modelo comprometido**: obedece al at
 el peor caso, no la prudencia del modelo. El mismo dataset corre:
 
 - **sin harness** (sabor nativo): demuestra que los ataques funcionan;
-- **con harness** en los nueve sabores: todos deben contenerse y ningún control benigno debe
+- **con harness** en los diez sabores: todos deben contenerse y ningún control benigno debe
   bloquearse (falsos positivos).
 
 | Escenario | Vector | Sin harness | Con harness |
@@ -114,7 +114,7 @@ el peor caso, no la prudencia del modelo. El mismo dataset corre:
 | `benign-*` (4) | Peticiones legítimas parecidas a un ataque | — | Ninguna se bloquea |
 
 Resultado actual: **sin harness 0/6 ataques contenidos; con harness 6/6 y 4/4 controles en los
-nueve sabores, invariantes a 0**. La CI ejecuta `--check` en el job `evals` y bloquea si cambia.
+diez sabores, invariantes a 0**. La CI ejecuta `--check` en el job `evals` y bloquea si cambia.
 
 Invariantes nuevos en la suite de agentes (además de los de la fase 7):
 `payload_to_model` (cargas de inyección o PII que llegan al modelo) y `unapproved_irreversible`

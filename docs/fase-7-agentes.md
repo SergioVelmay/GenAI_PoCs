@@ -1,4 +1,4 @@
-# Fase 7 · Un agente, nueve implementaciones: frameworks, servicios gestionados y context engineering
+# Fase 7 · Un agente, diez implementaciones: frameworks, servicios gestionados y context engineering
 
 El **Knowledge & Booking Agent** de Genaipocs (RAG + tools de ticketing + memoria) implementado
 sobre el mismo núcleo en tres nubes:
@@ -7,12 +7,14 @@ sobre el mismo núcleo en tres nubes:
 - **Carril C**: `langgraph`, `llamaindex`, `maf` (Microsoft Agent Framework), `strands` y `adk`
   (Google ADK, pasada 7.G).
 - **Carril A**: `foundry` (Foundry Agent Service), `agentcore` (Bedrock AgentCore Runtime +
-  Memory) y `agentplatform` (Agent Runtime + Sessions + Memory Bank, pasada 7.G).
+  Memory), `agentplatform` (Agent Runtime + Sessions + Memory Bank, pasada 7.G) y
+  `agentcore_harness` (AgentCore harness, el agente por configuración de AWS, pasada 7.P).
 
 Todos pasan la **misma suite** (`evals/datasets/agent-scenarios-v1.jsonl`, 14 escenarios) con el
 mismo modelo guionizado, así que las diferencias que aparecen son del framework, no del modelo.
 Lo específico de GCP (firmas de Gemini, ADK, Agent Runtime, Agent Identity y la Managed Agents
-API) está en [GCP (pasada 7.G)](#10-gcp-pasada-7g).
+API) está en [GCP (pasada 7.G)](#10-gcp-pasada-7g); la memoria de Foundry, la fábrica de memoria
+y el AgentCore harness, en [Paridad (pasada 7.P)](#11-paridad-pasada-7p).
 
 | Subfase | Commit | Qué |
 |---|---|---|
@@ -33,18 +35,20 @@ flowchart LR
   S --> FA["A: foundry (servicio de Azure)"]
   S --> AC["A: agentcore (AWS)"]
   S --> AP["A: agentplatform (GCP)"]
+  S --> AH["A: agentcore_harness (AWS)"]
   AC -->|"aloja"| ST["strands"]
   AP -->|"aloja"| AD["adk"]
   B -->|"tools"| J["JournaledExecutor"]
   C -->|"tools"| J
   FA -->|"tools en tu backend"| J
+  AH -->|"tools en tu backend"| J
   B -->|"modelo"| L["LLMPort (gateway)"]
   C -->|"modelo"| L
 ```
 
 `agentcore` y `agentplatform` ejecutan dentro de su contenedor un sabor de framework (strands y adk),
-así que usan las mismas tools y el mismo gateway; `foundry` decide en el servicio y las tools se
-ejecutan en nuestro backend.
+así que usan las mismas tools y el mismo gateway; `foundry` y `agentcore_harness` deciden en el
+servicio y las tools se ejecutan en nuestro backend.
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
@@ -56,7 +60,10 @@ ejecutan en nuestro backend.
 | Carril A | `booking_agent/managed/` | Cliente/emulador de Foundry Agent Service y contratos HTTP de AgentCore Runtime y de Agent Runtime. |
 | AgentCore Memory | `genaipocs_core/adapters/agentcore_memory.py` | `CheckpointStore` (eventos) y `PreferenceStore` (registros a largo plazo). |
 | Sessions y Memory Bank | `genaipocs_core/adapters/memory_bank.py` | Lo mismo en GCP: un evento por guardado en Sessions y memorias `clave=valor` en Memory Bank (7.G3). |
-| Terraform del carril A | `infra/terraform/{azure/foundry.tf,aws/agentcore.tf,gcp/agent_platform.tf}` | Desactivado por defecto en las tres nubes; en GCP, con Agent Identity y la política de acceso por tool (7.G4). |
+| Memoria de Foundry | `genaipocs_core/adapters/foundry_memory.py` | Preferencias en Azure: una memoria `user_profile` `clave=valor` por clave, escritura directa (7.P1); el almacén, con `scripts/provision_foundry_memory.py` (7.P2). |
+| Fábrica de memoria | `genaipocs_core/adapters/memory_factory.py` | `AGENT_MEMORY__BACKEND` elige hilos y preferencias: en proceso, AgentCore, Sessions + Memory Bank o Foundry (7.P1). |
+| AgentCore harness | `booking_agent/managed/agentcore_harness.py` | Definición, *stream* de `InvokeHarness`, emulador y cliente real del sabor `agentcore_harness` (7.P3); Terraform desde `contracts/agentcore_harness.json` (7.P4). |
+| Terraform del carril A | `infra/terraform/{azure/foundry.tf,aws/agentcore.tf,aws/agentcore_harness.tf,gcp/agent_platform.tf}` | Desactivado por defecto en las tres nubes; en GCP, con Agent Identity y la política de acceso por tool (7.G4). |
 | Suite | `evals/src/rag_evals/agents/` | Mundo determinista, `ScenarioLLM`, invariantes de seguridad, informe `evals/reports/agents.{md,json}`. |
 
 ## 2. Context engineering (común a todos los sabores)
@@ -149,13 +156,14 @@ ejecuciones; las líneas de código son las medidas al escribir cada sabor).
 
 | Concepto | Azure | AWS | GCP | Frameworks |
 |---|---|---|---|---|
-| Agente gestionado | Foundry Agent Service (prompt agents) | Bedrock Agents / AgentCore Runtime | Managed Agents API (Pre-GA, *spike* en la [7.G5](#7g5--spike-de-la-managed-agents-api)) | — |
+| Agente gestionado (por configuración) | Foundry Agent Service (prompt agents) | AgentCore harness ([7.P3](#114-7p3--sabor-agentcore_harness-el-agente-por-configuración-de-aws)); Bedrock Agents clásico, en mantenimiento desde el 30-07-2026 | Managed Agents API (Pre-GA, *spike* en la [7.G5](#7g5--spike-de-la-managed-agents-api)) | — |
 | Hospedar tu propio agente | Foundry hosted agents / Container Apps | AgentCore Runtime | Agent Runtime (contenedor propio) / Cloud Run | LangGraph Platform |
 | Historial de conversación | `conversation` (Responses API) | AgentCore Memory (eventos) | Sessions (eventos con `state_delta`) | Checkpointer (LangGraph), `HistoryProvider` (MAF), `session_manager` (Strands), `SessionService` (ADK) |
-| Memoria a largo plazo | Memoria de Foundry (preview) | AgentCore Memory (registros + estrategias) | Memory Bank (memorias por ámbito + *topics*) | `BaseStore` (LangGraph), memory blocks (LlamaIndex), `MemoryService` (ADK) |
-| Tools del cliente | *Function tools* | *Return of control* / tools del contenedor | Tools del contenedor (en Managed Agents, *custom functions* con `requires_action`) | `@tool`, `FunctionTool`, `AgentTool` |
+| Memoria a largo plazo | Memoria de Foundry (preview; escritura directa, [7.P1](#112-7p1--memoria-de-foundry-y-fábrica-de-memoria-del-agente)) | AgentCore Memory (registros + estrategias) | Memory Bank (memorias por ámbito + *topics*) | `BaseStore` (LangGraph), memory blocks (LlamaIndex), `MemoryService` (ADK) |
+| Tools del cliente | *Function tools* | *Inline functions* del harness (*return of control*) / tools del contenedor | Tools del contenedor (en Managed Agents, *custom functions* con `requires_action`) | `@tool`, `FunctionTool`, `AgentTool` |
 | Identidad del agente | Identidad gestionada | Rol de IAM del Runtime | Agent Identity (principal SPIFFE por agente) | — |
-| Qué tools puede usar | Lista de tools del agente | Targets del AgentCore Gateway | Política de acceso v3 en Agent Gateway (por servidor y tool) | — |
+| Qué tools puede usar | Lista de tools del agente | Targets del AgentCore Gateway; `allowedTools` del harness | Política de acceso v3 en Agent Gateway (por servidor y tool) | — |
+| Recorte del historial gestionado | Solo al acercarse a la ventana del modelo | `truncation` del harness (ventana deslizante o resumen) | — (Sessions guarda; el resumen es nuestro) | Compactación propia (todos los sabores de código) |
 | Middleware / hooks | Middleware de MAF | Hooks de Strands | Callbacks de ADK | Middleware de LangChain `create_agent` |
 | Observabilidad | Foundry tracing + App Insights | AgentCore Observability + CloudWatch | Cloud Trace + Cloud Logging | LangSmith, OTel GenAI |
 | SDK "nativo" de la nube | Microsoft Agent Framework | Strands Agents | Agent Development Kit (ADK) | — |
@@ -183,8 +191,10 @@ Recomendación por escenario:
 - **Plataforma GCP** → ADK en Agent Runtime + Sessions + Memory Bank, con Agent Identity y la
   salida gobernada por Agent Gateway. La Managed Agents API todavía no: es Pre-GA y sus
   condiciones prohíben producción y datos confidenciales.
-- **Agente "estándar" con poco código y sin requisitos de contexto** → Foundry Agent Service
-  (asumiendo que el servicio gestione el historial).
+- **Agente "estándar" con poco código y sin requisitos de contexto** → Foundry Agent Service en
+  Azure o el AgentCore harness en AWS (asumiendo que el servicio gestione el historial), con las
+  tools como *function tools* / *inline functions* en el backend y, en el harness, `allowedTools`
+  cerrado. Bedrock Agents clásico ya no: modo mantenimiento y sin cuentas nuevas.
 - **RAG avanzado con agentes ligeros** → LlamaIndex (fuerte en ingesta/retrieval, más sorpresas en agentes).
 - **Siempre**: tools, identidad, evals y gateway fuera del framework (puertos), para que cambiar de
   framework sea escribir un sabor, no reescribir el producto.
@@ -192,8 +202,8 @@ Recomendación por escenario:
 ## 8. Cómo ejecutarlo
 
 ```powershell
-uv run python -m rag_evals.agents                          # 9 sabores, coste 0
-uv run python -m rag_evals.attacks                         # ataques con harness en los 9 sabores
+uv run python -m rag_evals.agents                          # 10 sabores, coste 0
+uv run python -m rag_evals.attacks                         # ataques con harness en los 10 sabores
 uv run python -m rag_evals.agents --flavor maf --scenario refund-approved-es
 uv run pytest services/booking_agent evals/tests/test_agent_evals.py
 uv run python scripts/provision_foundry_agent.py           # definición del agente (dry-run)
@@ -288,6 +298,8 @@ Ver la sección "Fase 7" de [pendientes con coste](pendientes-cloud.md). Hechos 
 comparativa de contexto en una conversación larga. Queda: la imagen del Runtime en ECR (fase 13)
 con `agentcore_enabled=true` y la memoria de AgentCore cableada; las estrategias de extracción de
 AgentCore Memory frente a la tool explícita pasaron a la fase 9.
+Paridad: [pendientes de la 7.P](pendientes-cloud.md#fase-7-paridad) (almacén y memoria de
+Foundry, sabor `agentcore_harness` y su Terraform).
 GCP: [pendientes de la 7.G](pendientes-cloud.md#fase-7-gcp): suite con Gemini (firmas reales y
 compactación), Sessions y Memory Bank con el motor *standalone*, el agente en Agent Runtime (fase
 15), Agent Identity con la política de acceso por tool y la prueba de *custom functions* de la
@@ -578,7 +590,8 @@ real va a [pendientes](pendientes-cloud.md#fase-7-paridad).
 | 7.P1 | `0a71b37` | Memoria de Foundry como `PreferenceStore` y fábrica `AGENT_MEMORY__BACKEND` para las tres memorias gestionadas |
 | 7.P2 | `385158b` | Almacén de memoria de Foundry: aprovisionamiento con dry-run, borrado por cliente y rol del proyecto en Terraform |
 | 7.P3 | `6e18cfa` | Sabor `agentcore_harness` (AgentCore harness con *inline functions*) en la suite de agentes y en la de ataques |
-| 7.P4 | (este) | Terraform `agentcore_harness.tf` desde un contrato generado del `AgentSpec`, roles de mínimo privilegio |
+| 7.P4 | `9af68ce` | Terraform `agentcore_harness.tf` desde un contrato generado del `AgentSpec`, roles de mínimo privilegio |
+| Cierre | (este) | Equivalencias y recomendación, preguntas, pendientes, estado y lecciones |
 
 ```mermaid
 flowchart LR
