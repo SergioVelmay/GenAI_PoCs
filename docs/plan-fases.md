@@ -162,6 +162,14 @@ dobles en local y coste 0.
   (decisión de Sergio): los tres detectores de nube se unen siempre a los patrones con checksum
   (`WithPatternFloor`). Requisito humano: aceptar los términos de IA responsable de Azure
   Language antes del primer `apply`.
+- **9.P (✅ Hecha\*, 06-12-2026, PR #26):** espera humana con plazo en Step Functions Standard
+  (`.waitForTaskToken` + `TimeoutSeconds`, arranque con EventBridge Pipes; E2E real en el AWS
+  Emulator) y en Durable Functions (evento contra temporizador, Python, probado sin host) con su
+  Terraform de Azure (Flex Consumption, almacenamiento sin claves, identidad asignada por el
+  usuario). **Ampliación** respecto al plan: una consola de operaciones común
+  (`orchestrator.cases decide`, `ReviewCallbackPort`) que entrega la decisión en las tres nubes.
+  Lambda durable functions solo se menciona (decisión de Sergio); la interfaz web de operaciones y
+  Entra ID delante de `decide`, a la fase 14.
 - **Detalle**, comprobación contra el repo y lo que se queda en los despliegues:
   [conectores-candidatos.md](conectores-candidatos.md).
 - **Cubre:** equivalencia de nubes (Azure → AWS → GCP) con código, no solo con chuletas.

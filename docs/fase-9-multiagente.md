@@ -536,7 +536,7 @@ Emulator; lo real va a [pendientes](pendientes-cloud.md#fase-9-paridad).
 | 9.P1 | `4fa59c6` | Step Functions con `.waitForTaskToken` + EventBridge Pipes, Terraform y E2E en el AWS Emulator; antes, `f71f1f6` (`fix:` de los permisos SQS de los workers de ECS) |
 | 9.P2 | `fdcf8df` | Durable Functions en Python (`services/review_functions`): disparador de `case.outcomes`, orquestador con evento y temporizador, actividades y HTTP de decisión; probado sin host |
 | 9.P3 | `d691076` | Terraform de Azure (`case_review.tf`): colas, Flex Consumption, almacenamiento sin claves, identidad asignada por el usuario y RBAC por cola; contrato app ↔ Terraform |
-| 9.P4 | (este) | Consola de operaciones en las tres nubes: `ReviewCallbackPort` (callback de Workflows, `SendTaskSuccess`, `decide` de Durable) y `orchestrator.cases decide --notice` |
+| 9.P4 | `86157cc` | Consola de operaciones en las tres nubes: `ReviewCallbackPort` (callback de Workflows, `SendTaskSuccess`, `decide` de Durable) y `orchestrator.cases decide --notice` |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -549,6 +549,11 @@ Emulator; lo real va a [pendientes](pendientes-cloud.md#fase-9-paridad).
 | [Permisos de Step Functions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsstepfunctions.html) | `SendTaskSuccess` **no admite recurso** (solo `*`) | La llave es el token; la política del revisor solo da `SendTaskSuccess` (sin `SendTaskFailure`) |
 | Provider `aws` 6.67 | `aws_sfn_state_machine` y `aws_pipes_pipe` | Todo en Terraform |
 | Lambda durable functions ([callback](https://docs.aws.amazon.com/durable-execution/sdk-reference/operations/callback/)) | `wait_for_callback` con timeout; SDK 3.1.0 | Equivalente en código de Durable Functions; solo se menciona (decisión de Sergio) |
+| `azure-functions` 2.x / `azure-functions-durable` 1.7 | La 2.x exige Python 3.13; el monorepo está en 3.12 | `azure-functions` 1.x; Durable en Python v2 (`DFApp`) |
+| [Durable con identidad](https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-configure-managed-identity) | Azure Storage con `AzureWebJobsStorage__accountName` + `credential` + `clientId` (no `managedIdentityResourceId`); roles de blob, cola y tabla | Identidad asignada por el usuario; backend Azure Storage (sin Durable Task Scheduler) |
+| Provider `azurerm` 4.81 (`azurerm_function_app_flex_consumption`) | Con identidad no escribe `AzureWebJobsStorage` | Los ajustes de la conexión van en `app_settings` |
+| [Escalado del disparador de Service Bus](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger) | Data Owner para contar mensajes exactos; sin él, estima con *peek* sin error | Solo Data Receiver en `case.outcomes` (volumen bajo) |
+| [Callbacks de Workflows](https://docs.cloud.google.com/workflows/docs/creating-callback-endpoints) | 404 si la ejecución terminó; 429 si ya recibió otra; 200 y descarte si sigue viva | La consola los traduce a "ya no espera" (9.P4) |
 
 ### 8.2 9.P1 · Step Functions con token y SLA
 
@@ -738,6 +743,26 @@ nube por la **forma del aviso** y la entrega con su mecanismo:
 - Variables nuevas `ORCHESTRATOR__REVIEW_*` (región y endpoint de AWS, URL y clave de Azure,
   tiempo máximo). En la imagen del orquestador no hay `boto3`: la consola se ejecuta desde el
   monorepo (la interfaz web de operaciones queda fuera del alcance).
+
+### 8.6 Cierre de la pasada 9.P
+
+| Nube | Orquestador duradero | Cómo arranca | Cómo decide operaciones | Prueba local |
+|---|---|---|---|---|
+| GCP (9.G5) | Workflows (`await_callback` + `timeout`) | Eventarc desde `case.outcomes` | POST al callback (Workflows Invoker) | Contrato del YAML |
+| AWS (9.P1) | Step Functions Standard (`.waitForTaskToken` + `TimeoutSeconds`) | EventBridge Pipe con filtro | `SendTaskSuccess` (política `case-reviewer`) | **E2E en el AWS Emulator** (4) |
+| Azure (9.P2–P3) | Durable Functions (evento contra temporizador) en Flex Consumption | Disparador de Service Bus | POST a `decide` (clave de función) | Contexto simulado + contrato con Terraform |
+
+- **Lo común no ha cambiado**: `ReviewHandler` y `CaseReviewService` aplican igual la decisión o
+  el plazo vencido en las tres; las nubes solo aportan el reloj duradero y el relé. Ninguna decide
+  (regla 6) y ningún historial lleva el borrador.
+- **Recomendación para Genaipocs (AWS en producción)**: Step Functions Standard. Sin cómputo que
+  mantener, coste por transición (~5 por caso pendiente, dentro de la cuota gratuita en volumen
+  bajo), historial auditable y el Pipe filtra los casos que no necesitan revisión antes de
+  cobrar. Durable Functions compensa en Azure si el equipo ya tiene Functions; Lambda durable
+  functions sería la opción "en código" de AWS (solo mencionada).
+- **Aplazado** (coste o nube): validar las tres esperas reales y la consola con identidades de
+  mínimo privilegio ([pendientes](pendientes-cloud.md#fase-9-paridad)). **Fuera de alcance**: la
+  interfaz web de operaciones (la consola es la CLI) y Entra ID delante de `decide` (fase 14).
 
 ## 9. Preguntas y respuestas
 
