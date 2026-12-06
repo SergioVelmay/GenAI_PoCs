@@ -12,6 +12,7 @@ paths:
   - "packages/genaipocs_core/src/genaipocs_core/adapters/langfuse_prompts.py"
   - "packages/genaipocs_core/src/genaipocs_core/adapters/agentplatform_prompts.py"
   - "packages/genaipocs_core/src/genaipocs_core/adapters/bedrock_prompts.py"
+  - "packages/genaipocs_core/src/genaipocs_core/adapters/foundry_prompts.py"
   - "evals/src/rag_evals/llmops/**"
 ---
 

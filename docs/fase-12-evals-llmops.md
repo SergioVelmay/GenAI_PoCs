@@ -544,7 +544,8 @@ Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 12.P1 | (este commit) | Prompts en Bedrock Prompt Management (`publish --store aws`), probado con los 22 prompts reales en el AWS Emulator. Antes, `b8676fb` (`fix:`): cada versión del almacén guarda su versión de Git |
+| 12.P1 | `f75a0e8` | Prompts en Bedrock Prompt Management (`publish --store aws`), probado con los 22 prompts reales en el AWS Emulator. Antes, `b8676fb` (`fix:`): cada versión del almacén guarda su versión de Git |
+| 12.P2 | (este commit) | Prompts en Foundry como *prompt agents* versionados (`publish --store azure`), con un doble sobre los modelos reales del SDK y un `Protocol` que mypy contrasta con `azure-ai-projects` 2.4 |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -594,6 +595,48 @@ Hay tres hallazgos:
 En ejecución nada cambia: el agente lee el prompt de su paquete. Bedrock permitiría invocarlo
 por su ARN con `Converse` (`modelId` = ARN de la versión), pero eso haría del almacén una
 dependencia de ejecución, y Git dejaría de ser la única fuente.
+
+### 8.3 12.P2 · Prompts de Foundry como *prompt agents*
+
+```powershell
+uv run python -m rag_evals.llmops.prompts publish --store azure            # plan (lee, sin coste)
+uv run python -m rag_evals.llmops.prompts publish --store azure --apply    # publica
+uv run pytest evals/tests/test_prompt_store_azure.py
+```
+
+El Foundry nuevo no tiene un registro de prompts: lo que versiona es el **agente**. Un *prompt
+agent* es una definición declarativa (`PromptAgentDefinition`: modelo, instrucciones, tools), y
+cada cambio crea una versión inmutable (`<nombre>:<versión>`). `FoundryPromptStore`
+(`adapters/foundry_prompts.py`) publica cada prompt como un agente cuyas instrucciones son el
+texto. Es lo mismo que hace Agent Platform, donde un prompt también exige un modelo.
+
+| Concepto | Bedrock Prompt Management | Foundry (*prompt agent*) |
+|---|---|---|
+| Prompt | Id de AWS; se busca por nombre | El nombre es el id: `prompt-<nombre>` (alfanuméricos y guiones, 63 caracteres como máximo) |
+| Versión nueva | `update_prompt` del borrador + `create_prompt_version` | `agents.create_version` (crea el agente la primera vez) |
+| Última versión | La más alta de `list_prompts` | `agents.get(nombre).versions.latest` (excluye borradores, que aquí no se crean) |
+| Versión de Git | Metadato de la variante | `metadata` de la versión (16 pares; claves de 64 y valores de 512), con `git_version` y `version_name` = `git-vN-<sha7>` |
+| Modelo | Chat de Bedrock (referencia) | El despliegue de chat de Azure OpenAI del proyecto (`AZURE_OPENAI__CHAT_DEPLOYMENT`, referencia) |
+| Permiso | `bedrock:*Prompt*` (12.P4) | `Foundry User` sobre el proyecto, que ya da la fase 7 (`me_foundry_project` en `foundry.tf`) |
+
+Hay tres decisiones:
+- **Prefijo `prompt-`.** El proyecto ya tiene agentes reales (`genaipocs-booking-agent` del
+  sabor `foundry`, `genaipocs-public-agent` de Foundry IQ). Sin prefijo, el prompt
+  `booking-agent` se confundiría con ellos en la consola. Si existe un agente con ese nombre y
+  no es un *prompt agent*, el adaptador para en vez de adivinar.
+- **Un `Protocol` que mypy contrasta con el SDK.** `AgentsClient` describe lo que el adaptador
+  usa de `AIProjectClient.agents`. Un test devuelve `client.agents` como `AgentsClient` y mypy
+  comprueba que encajan. Al primer intento no encajaba: `create_version` tiene tres sobrecargas
+  (definición, JSON y bytes), y el `Protocol` tiene que coincidir con la primera. Un test
+  deserializa además una respuesta JSON como la del servicio y comprueba que el discriminador
+  `kind` da `PromptAgentDefinition`.
+- **Estos agentes no se invocan.** Foundry permitiría ejecutarlos (`agent_reference` en la
+  Responses API), pero el agente de Genaipocs lee su prompt del paquete, como en las otras nubes.
+  Que exista un agente con las instrucciones del triaje no cambia nada del triaje.
+
+Un test publica los 22 prompts reales en el doble, con los nombres y metadatos dentro de los
+límites de Foundry. Una segunda pasada da 22 `up_to_date`. Lo real (que el servicio guarda las
+instrucciones byte a byte y acepta `{{prompt}}`), en [pendientes](pendientes-cloud.md#fase-12-paridad).
 
 ## 9. Preguntas y respuestas
 

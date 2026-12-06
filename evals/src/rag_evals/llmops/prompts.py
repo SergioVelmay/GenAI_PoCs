@@ -6,6 +6,7 @@
     uv run python -m rag_evals.llmops.prompts publish [--apply]   # dry-run por defecto
     uv run python -m rag_evals.llmops.prompts publish --store gcp   # gestión de prompts (12.G4)
     uv run python -m rag_evals.llmops.prompts publish --store aws   # Prompt Management (12.P1)
+    uv run python -m rag_evals.llmops.prompts publish --store azure # prompt agents (12.P2)
 
 Reglas del candado (`prompts.lock.json`, revisado en cada PR como cualquier código):
 - Texto distinto con la misma versión: error (el cambio silencioso es justo lo que se evita).
@@ -204,9 +205,9 @@ def main() -> None:
     publish = commands.add_parser("publish", help="Publica versiones nuevas en un almacén")
     publish.add_argument(
         "--store",
-        choices=["langfuse", "aws", "gcp"],
+        choices=["langfuse", "azure", "aws", "gcp"],
         default="langfuse",
-        help="aws: Bedrock Prompt Management; gcp: Agent Platform",
+        help="azure: prompt agents de Foundry; aws: Bedrock Prompt Management; gcp: Agent Platform",
     )
     publish.add_argument("--apply", action="store_true", help="Sin esto, solo muestra el plan")
     args = parser.parse_args()
@@ -232,7 +233,12 @@ def main() -> None:
     from genaipocs_core.config import Settings
 
     store: PromptStorePort
-    if args.store == "aws":
+    if args.store == "azure":
+        from genaipocs_core.adapters.foundry_prompts import FoundryPromptStore
+
+        # El plan ya lee del proyecto de Foundry (sin coste): Entra ID con la CLI aislada.
+        store = FoundryPromptStore.from_settings(Settings())
+    elif args.store == "aws":
         from genaipocs_core.adapters.bedrock_prompts import BedrockPromptStore
 
         # Como en GCP, el plan ya lee de Bedrock (sin coste); credenciales de BEDROCK__PROFILE.
