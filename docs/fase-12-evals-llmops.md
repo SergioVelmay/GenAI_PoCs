@@ -534,6 +534,67 @@ La *recording rule* `drift:psi` se expande dentro de cada política, y pasa los 
 `promtool` que la local (el drift de intenciones salta y el estable no). Una alerta nueva de
 drift en el dominio llega sola a GCP. Ver la [11.G2](fase-11-observabilidad.md#11g2--alertas-de-cloud-monitoring-generadas).
 
-## 8. Preguntas y respuestas
+## 8. Paridad (pasada 12.P)
+
+**Objetivo:** que Azure y AWS tengan lo que GCP ya tenía desde la 12.G4 y la 12.G5: la copia de
+los prompts en el almacén gestionado de la nube y los experimentos en su registro gestionado. Como
+ampliación, la **evaluación online gestionada** en las tres nubes, frente al juez propio de la 12.3.
+Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
+[pendientes](pendientes-cloud.md#fase-12-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 12.P1 | (este commit) | Prompts en Bedrock Prompt Management (`publish --store aws`), probado con los 22 prompts reales en el AWS Emulator. Antes, `b8676fb` (`fix:`): cada versión del almacén guarda su versión de Git |
+
+### 8.1 Verificación previa (06-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| "Prompts de Foundry" | El Foundry nuevo no tiene un registro de prompts. Se versionan los [*prompt agents*](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/prompt-agents) (`<nombre>:<versión>`). Prompt flow se retira el 20-04-2027 | **Cambio del plan** (decisión de Sergio): en Azure, cada prompt es un *prompt agent* versionado |
+| `azure-ai-projects` 2.4.0 (instalado) | `agents.create_version(name, definition, metadata, description)`, `list_versions(order=...)` y `get_version` | Sirve sin subir a la 2.11, que exige openai 3 |
+| [Bedrock Prompt Management](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management.html) (boto3 1.43.108) | Activo. `CreatePrompt`, `UpdatePrompt`, `CreatePromptVersion` (versiones inmutables desde 1), `ListPrompts` y `GetPrompt`; metadatos por variante (50 pares) | Adaptador sobre `bedrock-agent` |
+| AWS Emulator 1.0.569 (sonda) | Crea, actualiza, congela versiones, lista y lee; `DeletePrompt` "scaffolded but not implemented". Valida los patrones que botocore no valida | Test de integración con nombres únicos (no se borra nada) |
+| [MLflow serverless de SageMaker](https://aws.amazon.com/blogs/aws/accelerate-ai-development-using-amazon-sagemaker-ai-with-serverless-mlflow/) | MLflow Apps sin coste adicional (el *tracking server* clásico cuesta 0,60 $/h); `aws_sagemaker_mlflow_app` en el provider `~> 6.60` | Se usa la App (12.P3 y 12.P4) |
+| `sagemaker-mlflow` 0.7.0 y `azureml-mlflow` 1.62 | El primero solo exige `boto3` y `mlflow-skinny`; el segundo fija `mlflow-skinny<=3.18` y `azure-storage-blob<=12.27.1` (el repo tiene la 12.31) | Azure ML sin el plugin, con token de Entra ID y los artefactos como parámetro, como en Vertex (decisión de Sergio) |
+| Evaluación online gestionada | [AgentCore Evaluations](https://aws.amazon.com/about-aws/whats-new/2026/03/agentcore-evaluations-generally-available/) GA (31-03-2026), evaluación continua de Foundry GA (`EvaluationRulesOperations`) y [Online Monitors](https://docs.cloud.google.com/gemini-enterprise-agent-platform/optimize/evaluation/evaluate-online) de Agent Platform | Ampliación 12.P5 en las tres nubes (decisión de Sergio) |
+| [AI Red Teaming Agent](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/run-ai-red-teaming-cloud) | En la nube y GA, solo en 4 regiones; AWS y GCP no tienen equivalente | Se queda en pendientes: no aporta paridad |
+
+### 8.2 12.P1 · Prompts en Bedrock Prompt Management
+
+```powershell
+uv run python -m rag_evals.llmops.prompts publish --store aws            # plan (lee, sin coste)
+uv run python -m rag_evals.llmops.prompts publish --store aws --apply    # publica
+docker compose --profile aws up -d
+uv run pytest -m integration evals/tests/test_prompt_store_aws.py         # contra el AWS Emulator
+```
+
+`BedrockPromptStore` (`adapters/bedrock_prompts.py`) es el tercer adaptador de `PromptStorePort`:
+
+| Concepto | Langfuse | Agent Platform | Bedrock Prompt Management |
+|---|---|---|---|
+| Prompt | Nombre | Dataset con id numérico; se busca por `display_name` | Id de 10 caracteres; se busca por nombre en `list_prompts` (un borrador por prompt) |
+| Versión nueva | `create_prompt` | `create_version` (la primera) o `update` | `create_prompt` o `update_prompt` del borrador, y `create_prompt_version` lo congela |
+| Número de versión | El que devuelve Langfuse | Cuántas versiones tiene | El más alto de `list_prompts(promptIdentifier=...)`, que AWS numera desde 1 |
+| Versión de Git | `config.git_version` | Nombre de la versión `git-vN-<sha7>` | Metadato `git_version` de la variante; `git-vN-<sha7>` en la descripción de la versión |
+| Formato | Texto | Un turno de usuario y el modelo de Gemini | Una variante `git` de tipo `TEXT` y el modelo de chat de Bedrock (solo referencia) |
+
+Hay tres hallazgos:
+- **El emulador validó lo que el doble no.** El `Stubber` de botocore comprueba nombres, tipos y
+  longitudes contra el modelo del servicio, pero no los patrones. El AWS Emulator rechazó la coma
+  de `production,git-v1`, porque los metadatos solo admiten `[a-zA-Z0-9\s._:/=+@-]`. Ahora
+  `metadata_value` sanea cada valor, con su test de regresión.
+- **Un almacén nuevo no podía estrenarse.** Al publicar los 22 prompts reales salieron 16
+  conflictos. Se corrigió en el `fix:` previo, explicado en la [12.G4](#12g4--prompts-en-la-gestión-de-prompts-de-agent-platform).
+  Con el arreglo, los 22 se publican en el emulador y una segunda pasada da 22 `up_to_date`.
+- **Llaves dobles.** Para Bedrock, `{{x}}` es una variable. Ya resueltas las inclusiones, solo
+  `bedrock-eval-relevance` las lleva (`{{prompt}}` y `{{prediction}}`, que son las variables de
+  Bedrock Evaluations). Se guarda tal cual, sin declararlas. El emulador lo acepta; falta
+  comprobarlo en la nube.
+
+En ejecución nada cambia: el agente lee el prompt de su paquete. Bedrock permitiría invocarlo
+por su ARN con `Converse` (`modelId` = ARN de la versión), pero eso haría del almacén una
+dependencia de ejecución, y Git dejaría de ser la única fuente.
+
+## 9. Preguntas y respuestas
 
 Preguntas técnicas y de negocio: [preguntas-y-respuestas.md](preguntas-y-respuestas.md#fase-12).

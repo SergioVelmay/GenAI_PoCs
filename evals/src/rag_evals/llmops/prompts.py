@@ -1,10 +1,11 @@
-"""Prompts versionados (fase 12.6): candado en Git y publicación en Langfuse o Agent Platform.
+"""Prompts versionados (fase 12.6): candado en Git y publicación en Langfuse o en la nube.
 
     uv run python -m rag_evals.llmops.prompts check           # la CI: falla si un texto cambia
                                                              # sin subir su versión
     uv run python -m rag_evals.llmops.prompts lock            # tras subir versiones a propósito
     uv run python -m rag_evals.llmops.prompts publish [--apply]   # dry-run por defecto
     uv run python -m rag_evals.llmops.prompts publish --store gcp   # gestión de prompts (12.G4)
+    uv run python -m rag_evals.llmops.prompts publish --store aws   # Prompt Management (12.P1)
 
 Reglas del candado (`prompts.lock.json`, revisado en cada PR como cualquier código):
 - Texto distinto con la misma versión: error (el cambio silencioso es justo lo que se evita).
@@ -202,7 +203,10 @@ def main() -> None:
     commands.add_parser("lock", help="Actualiza el candado tras subir versiones")
     publish = commands.add_parser("publish", help="Publica versiones nuevas en un almacén")
     publish.add_argument(
-        "--store", choices=["langfuse", "gcp"], default="langfuse", help="gcp: Agent Platform"
+        "--store",
+        choices=["langfuse", "aws", "gcp"],
+        default="langfuse",
+        help="aws: Bedrock Prompt Management; gcp: Agent Platform",
     )
     publish.add_argument("--apply", action="store_true", help="Sin esto, solo muestra el plan")
     args = parser.parse_args()
@@ -228,7 +232,12 @@ def main() -> None:
     from genaipocs_core.config import Settings
 
     store: PromptStorePort
-    if args.store == "gcp":
+    if args.store == "aws":
+        from genaipocs_core.adapters.bedrock_prompts import BedrockPromptStore
+
+        # Como en GCP, el plan ya lee de Bedrock (sin coste); credenciales de BEDROCK__PROFILE.
+        store = BedrockPromptStore.from_settings(Settings().bedrock)
+    elif args.store == "gcp":
         from genaipocs_core.adapters.agentplatform_prompts import AgentPlatformPromptStore
 
         # Incluso el plan (dry-run) consulta Agent Platform: lectura sin coste, gcloud aislado.
