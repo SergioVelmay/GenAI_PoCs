@@ -533,7 +533,8 @@ Emulator; lo real va a [pendientes](pendientes-cloud.md#fase-9-paridad).
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 9.P1 | (este) | Step Functions con `.waitForTaskToken` + EventBridge Pipes, Terraform y E2E en el AWS Emulator; antes, `f71f1f6` (`fix:` de los permisos SQS de los workers de ECS) |
+| 9.P1 | `4fa59c6` | Step Functions con `.waitForTaskToken` + EventBridge Pipes, Terraform y E2E en el AWS Emulator; antes, `f71f1f6` (`fix:` de los permisos SQS de los workers de ECS) |
+| 9.P2 | (este) | Durable Functions en Python (`services/review_functions`): disparador de `case.outcomes`, orquestador con evento y temporizador, actividades y HTTP de decisión; probado sin host |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -606,6 +607,58 @@ flowchart LR
 - **Hallazgo de paso** (`fix:` aparte): el rol de los workers de ECS (10.6) daba permiso sobre
   `genaipocs-dev-*`, y las colas se llaman `support-emails` y `case-*`: en AWS habrían recibido
   AccessDenied. Test de regresión en `tests/queue_workers.tftest.hcl`.
+
+### 8.3 9.P2 · Durable Functions: evento contra temporizador
+
+```powershell
+uv run pytest services/review_functions services/orchestrator/tests/test_case_review_durable.py
+```
+
+```mermaid
+flowchart LR
+  OUT[["case.outcomes"]] -->|"disparador: solo pendientes"| ORQ["Orquestación<br/>case_review"]
+  ORQ -->|"actividad: aviso"| REQ[["case.review_requests"]]
+  REQ --> OPS["Operaciones"]
+  OPS -->|"POST /api/reviews/{case}"| HTTP["decide<br/>(raise_event)"]
+  HTTP --> ORQ
+  ORQ -->|"actividad: decisión o sla_expired"| REV[["case.reviews"]]
+  REV --> RH["Rol review<br/>(dominio)"]
+```
+
+| Pieza | Dónde |
+|---|---|
+| Orquestador, mensajes e id de instancia (Python puro, tipado con `Protocol`) | `services/review_functions/src/review_functions/orchestration.py` |
+| Disparador (`start_review`) y HTTP de decisión (`send_decision`) sin el host | `review_functions/handlers.py` |
+| Cableado de la app (modelo v2: disparadores, enlaces de salida a Service Bus) | `services/review_functions/function_app.py`, `host.json` |
+| Contexto simulado que hace de *runtime* de Durable | `review_functions/testing.py` |
+
+- **Un servicio aparte y pequeño**: `review-functions` solo depende de `azure-functions` (1.x: la
+  2.x exige Python 3.13 y el monorepo está en 3.12) y `azure-functions-durable` 1.7, no del core
+  ni del orquestador. Duplica los nombres del contrato y `test_case_review_durable.py` comprueba
+  que coinciden y que el dominio aplica lo que publica (decisión → `resolved` con reembolso; plazo
+  → `escalated` con la aprobación `expired`; decisión mal formada → DLQ).
+- **El orquestador** (`case_review`) es un generador determinista: la hora sale de
+  `current_utc_datetime` (se repite igual en cada *replay*) y todo efecto va en una actividad.
+  Compite `wait_for_external_event("ReviewDecision")` contra `create_timer(plazo)` con
+  `task_any`; si gana la decisión, **cancela el temporizador** (si no, la instancia sigue viva
+  hasta que vence). Reenvía solo `reviewer`, `approve` y `note` y pone `kind` y `case_id`, como
+  Step Functions.
+- **Idempotencia**: el id de la instancia es el `case_id` (o un hash estable si no cabe en los 100
+  caracteres de Durable o lleva `/ \ # ?`). El disparador comprueba antes el estado:
+  `start_new` con el id de una instancia **terminada la reiniciaría** (Durable solo protege por
+  defecto las que están en marcha), así que una copia de `case.outcomes` no hace nada.
+- **Cómo decide operaciones**: el aviso lleva la instancia y el nombre del evento, **no la URL de
+  `raiseEvent` del sistema** (lleva la clave del sistema en `code=`: sería un secreto en una cola).
+  `decide` (HTTP con clave de función; Entra ID delante en la fase 14) entrega la decisión con
+  `raise_event`: 404 si no hay espera y 409 si ya terminó (una decisión tardía no reabre nada).
+- **Sin host en local**: el *runtime* de Durable lo hace `run_case_review`, que devuelve al
+  generador el resultado de cada tarea (aviso, evento o temporizador). El registro de la app se
+  comprueba cargando `function_app.py` (nombres de función que llama el orquestador, colas,
+  conexión con identidad `SERVICEBUS__fullyQualifiedNamespace`, ruta y nivel de autorización).
+  Ejecutarlo de verdad exige Core Tools o la nube: va a pendientes.
+- **Diferencia con AWS y GCP**: aquí el orquestador es **código** (Python), no una definición
+  declarativa (ASL o YAML). Más flexible y probado con pytest, pero con las reglas del *replay*
+  (nada de `datetime.now()`, E/S ni aleatorios en el orquestador).
 
 ## 9. Preguntas y respuestas
 

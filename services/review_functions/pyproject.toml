@@ -1,0 +1,19 @@
+[project]
+name = "review-functions"
+version = "0.1.0"
+description = "Espera humana con SLA de Genaipocs en Durable Functions (pasada 9.P2): avisa, espera la decisión o el plazo y reenvía a case.reviews"
+requires-python = ">=3.12"
+# Sin genaipocs-core ni orchestrator: la app de Functions solo hace de relé y de reloj (regla 6),
+# y su paquete de despliegue debe ser pequeño. El contrato con ReviewHandler lo comprueba un test.
+dependencies = [
+    # 2.x exige Python >= 3.13 y el monorepo está en 3.12: se queda en la rama 1.x.
+    "azure-functions>=1.25,<2",
+    "azure-functions-durable>=1.7,<2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/review_functions"]
