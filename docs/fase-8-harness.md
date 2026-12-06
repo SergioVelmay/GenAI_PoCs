@@ -360,7 +360,8 @@ misma caída a patrones. Coste 0: todo con dobles; lo real va a
 | 8.P1 | `3a60788` | Detector de PII con Azure Language (`GUARDRAILS__PII=azure`) |
 | 8.P2 | `ac4315b` | Detector de PII con Amazon Comprehend (`GUARDRAILS__PII=aws`) y suelo de patrones en los tres detectores de nube |
 | 8.P3 | `083f9ce` | Terraform: `azure/language.tf` (F0) y `aws/comprehend.tf` (permiso en los roles del agente) |
-| 8.P4 | (este) | Riesgo residual con Azure Language y Comprehend (servicio solo, una nube por informe) y §4 a cinco detectores |
+| 8.P4 | `a0e2119` | Riesgo residual con Azure Language y Comprehend (servicio solo, una nube por informe) y §4 a cinco detectores |
+| Cierre | (este) | Recomendación, preguntas, pendientes, estado y lecciones |
 
 ### 10.1 Verificación previa (05-12-2026)
 
@@ -510,6 +511,21 @@ hexadecimal, morse, homoglifos...) por cada detector. Admite ahora `--detector a
   residual aceptado en la 12.4 y la 12.5 (base64, homoglifos, hex, morse)? Si ninguno lo hace,
   el riesgo sigue aceptado tal como lo describen las baselines
   (`evals/baselines/attack-mutations-v1.json` y `promptfoo-redteam-v1.json`).
+
+### 10.6 Recomendación
+
+| Situación | Detector | Por qué |
+|---|---|---|
+| Local, CI y tests | `regex` | Determinista, coste 0 y el suelo de todos los demás |
+| Nombres de persona sin red | `presidio` | NER en proceso; a cambio, spaCy en cada imagen y CPU por turno |
+| Producción en AWS (fase 13) | `aws` (Comprehend + patrones) | Datos en la región de AWS; NIF/NIE por los patrones. Si el idioma no es `es` ni `en`, solo patrones |
+| Espejo en Azure (fase 14) | `azure` (Azure Language + patrones) | F0 para probar; en producción, S (el F0 corta con `429` al agotarse) |
+| Espejo en GCP (fase 15) | `gcp` (SDP + patrones) | Plantilla de inspección compartida con Model Armor (8.G3) |
+
+En los tres de nube, el umbral (`MIN_SCORE` 0,8 o `LIKELY`) y la latencia se calibran con los
+mismos mensajes en la nube antes de activarlo en producción
+([pendientes](pendientes-cloud.md#fase-8-paridad)). Y en los tres, solo en la entrada: la salida
+sigue con patrones, para no redactar títulos de eventos que un NER confunda con personas.
 
 ## 11. Preguntas y respuestas
 

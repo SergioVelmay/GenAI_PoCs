@@ -155,6 +155,13 @@ dobles en local y coste 0.
   plan:** Bedrock Agents (clásico) está en modo mantenimiento desde el 30-07-2026 (sin cuentas
   nuevas) y se sustituye por el **AgentCore harness** (sabor `agentcore_harness` y Terraform,
   decisión de Sergio). Subir a openai 3 queda como cambio aparte.
+- **8.P (✅ Hecha\*, 06-12-2026, PR #25):** detectores de PII con Azure Language
+  (`GUARDRAILS__PII=azure`, API GA `2026-05-01`, posiciones en *codepoints*) y Amazon Comprehend
+  (`aws`; solo `es`/`en` y sin NIF/NIE), su Terraform (cuenta F0 sin claves y permiso de IAM en
+  los roles del agente) y el riesgo residual a tres nubes. **Cambio respecto a la 8.G2**
+  (decisión de Sergio): los tres detectores de nube se unen siempre a los patrones con checksum
+  (`WithPatternFloor`). Requisito humano: aceptar los términos de IA responsable de Azure
+  Language antes del primer `apply`.
 - **Detalle**, comprobación contra el repo y lo que se queda en los despliegues:
   [conectores-candidatos.md](conectores-candidatos.md).
 - **Cubre:** equivalencia de nubes (Azure → AWS → GCP) con código, no solo con chuletas.
