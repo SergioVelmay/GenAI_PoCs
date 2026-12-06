@@ -414,6 +414,26 @@ def test_pii_detector_is_local_by_default_and_azure_language_needs_its_endpoint(
         Settings(_env_file=None)
 
 
+def test_comprehend_is_regional_and_rejects_a_bad_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """8.P2: Comprehend en la región de Bedrock por defecto y con el umbral de Azure Language."""
+    for name in [n for n in os.environ if n.upper().startswith("COMPREHEND__")]:
+        monkeypatch.delenv(name)
+    comprehend = Settings(_env_file=None).comprehend
+    assert (comprehend.region, comprehend.profile) == ("eu-west-1", None)
+    assert (comprehend.min_score, comprehend.timeout_seconds) == (0.8, 5.0)
+
+    monkeypatch.setenv("GUARDRAILS__PII", "aws")
+    monkeypatch.setenv("COMPREHEND__REGION", "eu-central-1")
+    settings = Settings(_env_file=None)
+    assert (settings.guardrails.pii, settings.comprehend.region) == ("aws", "eu-central-1")
+
+    monkeypatch.setenv("COMPREHEND__TIMEOUT_SECONDS", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_gcp_agent_platform_is_local_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """7.G3: sin motores, memoria en el proceso y el sabor `agentplatform` con su emulador."""
     platform = Settings(_env_file=None).gcp_agent_platform

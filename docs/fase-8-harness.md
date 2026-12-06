@@ -355,7 +355,8 @@ misma caída a patrones. Coste 0: todo con dobles; lo real va a
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 8.P1 | (este) | Detector de PII con Azure Language (`GUARDRAILS__PII=azure`) |
+| 8.P1 | `3a60788` | Detector de PII con Azure Language (`GUARDRAILS__PII=azure`) |
+| 8.P2 | (este) | Detector de PII con Amazon Comprehend (`GUARDRAILS__PII=aws`) y suelo de patrones en los tres detectores de nube |
 
 ### 10.1 Verificación previa (05-12-2026)
 
@@ -402,6 +403,59 @@ cliente `httpx` síncrono (el filtro ya lo saca del bucle de eventos). Se activa
   `DefaultAzureCredential`, con el token cacheado hasta 5 minutos antes de caducar (no uno por
   mensaje).
 - Como con Presidio y SDP, solo en la entrada: la salida sigue con patrones (`guarded_agent`).
+
+### 10.3 8.P2 · PII con Amazon Comprehend y suelo de patrones
+
+```powershell
+uv run pytest packages/harness/tests/test_pii_aws.py
+```
+
+`harness/pii_aws.py` (`ComprehendPiiDetector`) implementa `PiiDetector` con
+`DetectPiiEntities` de `boto3` (`GUARDRAILS__PII=aws`, `COMPREHEND__REGION`, por defecto
+`eu-west-1` como Bedrock). El cliente se tipa con un `Protocol` (no hay *stubs* de mypy para
+Comprehend) y los tests usan el `Stubber` de botocore, que valida cada petición contra el modelo
+de la API instalada.
+
+| | SDP (GCP) | Azure Language | Comprehend |
+|---|---|---|---|
+| Qué se pide | infoTypes (o plantilla) | `piiCategories` | Nada: devuelve todos los tipos y el detector filtra |
+| NIF/NIE | `SPAIN_NIF/DNI/NIE_NUMBER` | `ESDNI`, `ESTaxIdentificationNumber` (NIE sin documentar) | **No tiene**: los pone el suelo de patrones |
+| Idiomas | No recibe idioma | `language` del documento | **Solo `es` y `en`**; otro → patrones |
+| Umbral | `min_likelihood` (`LIKELY`) | `MIN_SCORE` 0,8 en el cliente | `MIN_SCORE` 0,8 en el cliente |
+| ¿Devuelve el dato? | No (`include_quote=False`) | Sí: se comprueba contra el corte | No: solo se comprueban los límites |
+| Límite por llamada | Cuotas del servicio | 5.120 caracteres | 100 KB de UTF-8 |
+| Tope de tiempo | `timeout` de la llamada | `timeout` de `httpx` | `connect_timeout`/`read_timeout` y **sin reintentos** |
+
+- **Tipos que se redactan**: `NAME`, `EMAIL`, `PHONE`, `CREDIT_DEBIT_NUMBER`,
+  `INTERNATIONAL_BANK_ACCOUNT_NUMBER` e `IP_ADDRESS`, con los nombres de Presidio. `ADDRESS` y
+  `DATE_TIME` se descartan (ciudades y fechas son datos de negocio, como en los otros
+  detectores); el resto (`URL`, `USERNAME`, `PASSWORD`...) tampoco se redacta, por la misma lista
+  común. Ampliarla es una decisión de los cinco detectores, no de uno.
+- **Sin reintentos de botocore** (`total_max_attempts = 1`): el modo `standard` reintentaría un
+  *throttling* hasta tres veces dentro del turno; mejor redactar con patrones al momento.
+
+**Suelo de patrones** (decisión de Sergio del 05-12-2026): `pii.WithPatternFloor` une el detector
+de servicio con `RegexPiiDetector`, y `build_pii_detector` lo pone delante de **los tres detectores
+de nube** (`gcp`, `azure`, `aws`). Presidio queda fuera: trae sus propios reconocedores con
+checksum.
+
+```mermaid
+flowchart LR
+  T["Mensaje"] --> F["pii_filter"]
+  F --> W["WithPatternFloor"]
+  W -->|"nombres y lo que conozca"| S["SDP, Azure Language o Comprehend"]
+  W -->|"NIF/NIE, tarjetas, IBAN, contacto"| R["Patrones con checksum"]
+  S -.->|"no responde: pii_fallback"| R
+```
+
+- **Por qué la unión y no "el servicio y, si falla, patrones"**: un servicio que responde bien
+  puede no conocer un tipo (Comprehend y el NIF) o no detectar un caso concreto. Con la unión, el
+  gestionado solo **añade** redacciones (nombres) y nunca pierde las deterministas.
+- **Cambia la 8.G2**: con `GUARDRAILS__PII=gcp` también se unen los patrones. Solo puede añadir
+  redacciones; los solapes se funden en `redact` (gana el tramo que empieza antes y, a igual
+  inicio, el más largo).
+- Si el servicio falla, `WithPatternFloor` deja subir el error y `pii_filter` redacta con
+  patrones marcando `pii_fallback`: el turno sigue diciendo que el detector gestionado no estuvo.
 
 ## 11. Preguntas y respuestas
 

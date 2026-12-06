@@ -278,6 +278,7 @@ def test_azure_pii_detector_requires_the_endpoint_and_takes_the_key_if_set() -> 
 
     from booking_agent.guardrails import build_pii_detector
     from genaipocs_core.config import AzureLanguageSettings, GuardrailsSettings, Settings
+    from harness.pii import WithPatternFloor
     from harness.pii_azure import AzureLanguagePiiDetector
 
     guardrails = GuardrailsSettings(pii="azure")
@@ -291,7 +292,34 @@ def test_azure_pii_detector_requires_the_endpoint_and_takes_the_key_if_set() -> 
         endpoint="https://lang.cognitiveservices.azure.com", api_key=SecretStr("k")
     )
     settings = Settings(_env_file=None, guardrails=guardrails, azure_language=language)
-    assert isinstance(build_pii_detector(settings), AzureLanguagePiiDetector)
+    detector = build_pii_detector(settings)
+    assert isinstance(detector, WithPatternFloor)
+    assert isinstance(detector.service, AzureLanguagePiiDetector)
+
+
+def test_cloud_pii_detectors_sit_on_the_pattern_floor_and_local_ones_do_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """8.P2: Comprehend (y los otros dos de nube) siempre unidos a los patrones con checksum."""
+    # Hermético: un perfil del shell que no exista en la máquina rompería el cliente.
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.delenv("AWS_DEFAULT_PROFILE", raising=False)
+    from booking_agent.guardrails import build_pii_detector
+    from genaipocs_core.config import ComprehendSettings, GuardrailsSettings, Settings
+    from harness.pii import RegexPiiDetector, WithPatternFloor
+    from harness.pii_aws import ComprehendPiiDetector
+
+    settings = Settings(
+        _env_file=None,
+        guardrails=GuardrailsSettings(pii="aws"),
+        comprehend=ComprehendSettings(region="eu-west-1"),
+    )
+    detector = build_pii_detector(settings)
+    assert isinstance(detector, WithPatternFloor)
+    assert isinstance(detector.service, ComprehendPiiDetector)
+
+    local = Settings(_env_file=None, guardrails=GuardrailsSettings(pii="regex"))
+    assert isinstance(build_pii_detector(local), RegexPiiDetector)
 
 
 # ------------------------------------------------------------------------------------------------

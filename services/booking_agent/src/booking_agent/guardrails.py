@@ -11,7 +11,7 @@ from genaipocs_core.config import Settings
 from genaipocs_core.ports.approvals import ApprovalStore
 from genaipocs_core.ports.guardrails import ContentShieldPort
 from harness import GuardedExecutor, GuardedRuntime
-from harness.pii import PiiDetector, RegexPiiDetector, pii_filter
+from harness.pii import PiiDetector, RegexPiiDetector, WithPatternFloor, pii_filter
 from harness.rules.refunds import (
     refund_approval_gate,
     refund_claims_grounded,
@@ -69,33 +69,62 @@ def guarded_agent(
 
 
 def build_pii_detector(settings: Settings) -> PiiDetector:
-    if settings.guardrails.pii == "presidio":
-        from harness.pii_presidio import PresidioPiiDetector
+    """Detector configurado. Los de nube, unidos a los patrones con checksum (8.P2)."""
+    match settings.guardrails.pii:
+        case "regex":
+            return RegexPiiDetector()
+        case "presidio":
+            from harness.pii_presidio import PresidioPiiDetector
 
-        return PresidioPiiDetector()
-    if settings.guardrails.pii == "gcp":
-        from google.cloud.dlp_v2 import DlpServiceClient
+            # Presidio ya trae reconocedores con checksum (NIF/NIE, IBAN, tarjetas).
+            return PresidioPiiDetector()
+        case "gcp":
+            return WithPatternFloor(_sensitive_data_protection_detector(settings))
+        case "azure":
+            return WithPatternFloor(_azure_language_detector(settings))
+        case "aws":
+            return WithPatternFloor(_comprehend_detector(settings))
 
-        from genaipocs_core.adapters.gcp_auth import gcp_credentials
-        from harness.pii_gcp import SensitiveDataProtectionPiiDetector, location_parent
 
-        gcp, sdp = settings.gcp, settings.gcp_sensitive_data
-        if not gcp.project:
-            raise ValueError("Falta GCP__PROJECT.")
-        parent = location_parent(gcp.project, sdp.location or gcp.region)
-        template = (
-            f"{parent}/inspectTemplates/{sdp.inspect_template}" if sdp.inspect_template else ""
-        )
-        return SensitiveDataProtectionPiiDetector(
-            DlpServiceClient(credentials=gcp_credentials(gcp)),
-            parent=parent,
-            min_likelihood=sdp.min_likelihood,
-            inspect_template=template,
-            timeout_seconds=sdp.timeout_seconds,
-        )
-    if settings.guardrails.pii == "azure":
-        return _azure_language_detector(settings)
-    return RegexPiiDetector()
+def _sensitive_data_protection_detector(settings: Settings) -> PiiDetector:
+    from google.cloud.dlp_v2 import DlpServiceClient
+
+    from genaipocs_core.adapters.gcp_auth import gcp_credentials
+    from harness.pii_gcp import SensitiveDataProtectionPiiDetector, location_parent
+
+    gcp, sdp = settings.gcp, settings.gcp_sensitive_data
+    if not gcp.project:
+        raise ValueError("Falta GCP__PROJECT.")
+    parent = location_parent(gcp.project, sdp.location or gcp.region)
+    template = f"{parent}/inspectTemplates/{sdp.inspect_template}" if sdp.inspect_template else ""
+    return SensitiveDataProtectionPiiDetector(
+        DlpServiceClient(credentials=gcp_credentials(gcp)),
+        parent=parent,
+        min_likelihood=sdp.min_likelihood,
+        inspect_template=template,
+        timeout_seconds=sdp.timeout_seconds,
+    )
+
+
+def _comprehend_detector(settings: Settings) -> PiiDetector:
+    import boto3
+    from botocore.config import Config
+
+    from harness.pii_aws import ComprehendPiiDetector
+
+    config = settings.comprehend
+    session = boto3.Session(profile_name=config.profile, region_name=config.region)
+    timeout = config.timeout_seconds
+    # Sin reintentos: el turno espera como mucho el tope y, si no, redacta con patrones.
+    client = session.client(
+        "comprehend",
+        config=Config(
+            connect_timeout=timeout,
+            read_timeout=timeout,
+            retries={"total_max_attempts": 1, "mode": "standard"},
+        ),
+    )
+    return ComprehendPiiDetector(client, min_score=config.min_score)
 
 
 def _azure_language_detector(settings: Settings) -> PiiDetector:

@@ -648,8 +648,9 @@ class GuardrailsSettings(BaseModel):
     # gcp: Model Armor (8.G1).
     shield: Literal["heuristic", "azure", "bedrock", "gcp"] = "heuristic"
     # presidio exige `uv sync --all-packages --extra pii`. gcp: Sensitive Data Protection (8.G2).
-    # azure: Azure Language (8.P1).
-    pii: Literal["regex", "presidio", "gcp", "azure"] = "regex"
+    # azure: Azure Language (8.P1). aws: Amazon Comprehend (8.P2). Los tres de nube se unen a los
+    # patrones con checksum (lo que el servicio no conoce, como el NIF/NIE en Comprehend).
+    pii: Literal["regex", "presidio", "gcp", "azure", "aws"] = "regex"
     # False = si el escudo no responde, se bloquea (falla cerrado).
     fail_open: bool = False
 
@@ -673,6 +674,21 @@ class AzureLanguageSettings(BaseModel):
     # por debajo lo cubren los patrones con checksum. Se calibra en la nube.
     min_score: float = Field(default=0.8, ge=0.0, le=1.0)
     # Si no responde a tiempo, el filtro redacta con patrones (`pii_fallback`).
+    timeout_seconds: float = Field(default=5.0, gt=0)
+
+
+class ComprehendSettings(BaseModel):
+    """Amazon Comprehend (`DetectPiiEntities`) como detector de PII del harness (8.P2).
+
+    Sin recursos: solo el permiso `comprehend:DetectPiiEntities` (`comprehend_pii_enabled` en
+    Terraform). 0,0001 $ por 100 caracteres con un mínimo de 300 por llamada; 5 M de caracteres
+    al mes gratis durante 12 meses."""
+
+    region: str = "eu-west-1"
+    profile: str | None = None
+    # Confianza mínima, como `AZURE_LANGUAGE__MIN_SCORE` (se calibra en la nube).
+    min_score: float = Field(default=0.8, ge=0.0, le=1.0)
+    # Conexión y lectura, sin reintentos: si no responde a tiempo, patrones (`pii_fallback`).
     timeout_seconds: float = Field(default=5.0, gt=0)
 
 
@@ -758,6 +774,7 @@ class Settings(BaseSettings):
     guardrails: GuardrailsSettings = GuardrailsSettings()
     content_safety: ContentSafetySettings = ContentSafetySettings()
     azure_language: AzureLanguageSettings = AzureLanguageSettings()
+    comprehend: ComprehendSettings = ComprehendSettings()
     bedrock_guardrail: BedrockGuardrailSettings = BedrockGuardrailSettings()
     gcp_model_armor: GcpModelArmorSettings = GcpModelArmorSettings()
     gcp_sensitive_data: GcpSensitiveDataSettings = GcpSensitiveDataSettings()
