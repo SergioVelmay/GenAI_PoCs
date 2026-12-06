@@ -9,10 +9,11 @@ Cómo encaja con `PromptStorePort` (SDK `agentplatform` 2.7, `client.prompts`):
 - Un prompt es un **Vertex Dataset** y cada versión, una versión del dataset. El `prompt_id` es el
   número del dataset: el nombre (`prompt_display_name`) se busca con un filtro en `list`.
 - `create_version` crea un prompt **nuevo** con su primera versión; `update(prompt_id)` le añade
-  otra. El número de versión que devuelve el adaptador es cuántas tiene: así `apply_publish`
-  comprueba que la del almacén coincide con la de Git, igual que con Langfuse.
+  otra. El número de versión que devuelve el adaptador es cuántas tiene.
 - Sin etiquetas ni metadatos libres: la versión de Git y el commit van en el nombre de la versión
-  (`git-v3-1a2b3c4`); el hash y el paquete, en el candado de Git.
+  (`git-v3-1a2b3c4`), que es lo que compara el plan; el hash y el paquete, en el candado de Git.
+  El SDK no lo expone en `Prompt`: `get_version` lo deja en el atributo privado
+  `_dataset_version` (un `DatasetVersion` con `display_name`).
 - Un prompt exige un modelo y un único turno: el texto va como turno de usuario y el modelo es el
   de chat de Gemini (solo referencia; en ejecución los prompts se leen del paquete).
 """
@@ -23,7 +24,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Protocol, Self
 
 from genaipocs_core.config import Settings
-from genaipocs_core.ports.prompts import PublishedPrompt
+from genaipocs_core.ports.prompts import PublishedPrompt, git_version_of, version_name
 
 
 class PromptsClient(Protocol):
@@ -38,10 +39,6 @@ class PromptsClient(Protocol):
     def create_version(self, *, prompt: Any, config: Any = None) -> Any: ...
 
     def update(self, *, prompt_id: str, prompt: Any, config: Any = None) -> Any: ...
-
-
-def version_name(git_version: object, commit: object) -> str:
-    return f"git-v{git_version}-{str(commit)[:7]}"
 
 
 class AgentPlatformPromptStore:
@@ -88,7 +85,9 @@ class AgentPlatformPromptStore:
         prompt = self._client.get_version(prompt_id=prompt_id, version_id=versions[-1])
         contents = prompt.prompt_data.contents
         text = "".join(part.text or "" for part in contents[0].parts) if contents else ""
-        return PublishedPrompt(name, len(versions), text)
+        dataset_version = getattr(prompt, "_dataset_version", None)
+        git_version = git_version_of(getattr(dataset_version, "display_name", None))
+        return PublishedPrompt(name, len(versions), text, git_version)
 
     def create(
         self,

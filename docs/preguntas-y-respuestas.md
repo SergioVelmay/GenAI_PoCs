@@ -1547,10 +1547,12 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    Un riesgo aceptado tiene que tener la mitigación probada, no supuesta.
 10. **¿Dónde viven tus prompts: en Git, en Langfuse o en la consola de Agent Platform?** En Git, con
    versión y candado. Langfuse y Agent Platform reciben una copia, publicada por el mismo puerto y
-   con la misma regla: la versión de Git es la del almacén y nunca se reescribe. En Agent Platform
-   cada prompt es un dataset con un número asignado por GCP, así que lo busco por nombre y uso el
-   número de versiones como versión. El agente lee el prompt del paquete, nunca del almacén: si el
-   almacén cae, el servicio no se entera.
+   con la misma regla: cada versión del almacén guarda la versión de Git de la que sale, y nunca
+   se reescribe. Al principio exigía que los dos números coincidieran, pero eso impide estrenar un
+   almacén cuando Git ya va por la v2, así que ahora el número del almacén va por su cuenta. En
+   Agent Platform cada prompt es un dataset con un número asignado por GCP, así que lo busco por
+   nombre y la versión de Git va en el nombre de la versión. El agente lee el prompt del paquete,
+   nunca del almacén: si el almacén cae, el servicio no se entera.
 11. **¿Por qué en GCP no basta con cambiar la URI de MLflow, como en Azure y AWS?** Porque Vertex AI
    Experiments no habla MLflow: tiene su propio modelo, sin *tags*, y cada run necesita un id único
    dentro del experimento. Como el caso de uso registra a través de `ExperimentTrackerPort`, ha

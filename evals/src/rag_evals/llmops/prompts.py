@@ -12,9 +12,11 @@ Reglas del candado (`prompts.lock.json`, revisado en cada PR como cualquier cód
 - Versión nueva sin el candado actualizado, prompt nuevo o borrado: error hasta ejecutar `lock`.
 - Versión que baja o que sube sin cambiar el texto: error.
 
-Publicación: la versión de Git ES la del almacén. Si la última publicada es la anterior, se crea
-la nueva (etiquetas `production` y `git-vN`); si ya está y el texto coincide, nada; si no
-cuadra (texto distinto o versiones desalineadas), se para: nunca se reescribe una versión.
+Publicación: cada versión del almacén guarda la versión de Git de la que sale (etiqueta o
+metadato `git-vN`); el número del almacén va por su cuenta. Si la última publicada sale de una
+versión de Git anterior, se crea la nueva; si sale de la misma y el texto coincide, nada; si no
+cuadra (texto distinto o el almacén por delante de Git), se para: nunca se reescribe una versión.
+Un almacén nuevo empieza por la versión actual de Git: las antiguas no se suben.
 """
 
 from __future__ import annotations
@@ -143,15 +145,18 @@ def plan_publish(entries: Sequence[Entry], store: PromptStorePort) -> list[Publi
         if prompt.fragment:
             continue  # Se publica resuelto dentro de quien lo incluye.
         latest = store.latest(prompt.name)
-        published = 0 if latest is None else latest.version
+        published = 0 if latest is None else latest.source_version
         if latest is not None and published == prompt.version:
             same = latest.text == prompt.text
             action, detail = ("up_to_date", "") if same else ("conflict", "otro texto publicado")
             steps.append(PublishStep(prompt.name, prompt.version, action, detail))
-        elif published == prompt.version - 1:
-            steps.append(PublishStep(prompt.name, prompt.version, "create"))
+        elif published < prompt.version:
+            # Puede saltar versiones (un almacén nuevo empieza por la actual): la historia, en Git.
+            skipped = published + 1 < prompt.version
+            detail = f"desde la v{published}" if skipped and published else ""
+            steps.append(PublishStep(prompt.name, prompt.version, "create", detail))
         else:
-            detail = f"El almacén va por la {published}; Git, por la {prompt.version}"
+            detail = f"El almacén va por la v{published} de Git; Git, por la {prompt.version}"
             steps.append(PublishStep(prompt.name, prompt.version, "conflict", detail))
     return steps
 
@@ -166,7 +171,7 @@ def apply_publish(
             continue
         entry = by_name[step.name]
         prompt = entry.prompt
-        created = store.create(
+        store.create(
             prompt.name,
             prompt.text,
             labels=["production", f"git-v{prompt.version}"],
@@ -179,10 +184,6 @@ def apply_publish(
             },
             commit_message=f"{prompt.name} v{prompt.version} ({commit[:7]}): {prompt.description}",
         )
-        if created != prompt.version:
-            raise SystemExit(
-                f"{prompt.name}: el almacén creó la {created}; Git dice {prompt.version}"
-            )
         created_count += 1
     return created_count
 

@@ -463,9 +463,18 @@ uv run python -m rag_evals.llmops.prompts publish --store gcp --apply    # publi
 `AgentPlatformPromptStore` implementa el mismo `PromptStorePort` que Langfuse, así que el plan y
 las reglas no cambian:
 - Git es la fuente.
-- La versión de Git **es** la del almacén.
+- Cada versión del almacén guarda la versión de Git de la que sale.
 - Nunca se reescribe una versión.
 - Con texto distinto y la misma versión, se para.
+
+> **Cambio del 06-12-2026** (`fix:` previo a la 12.P1). Hasta entonces la regla era «la versión de
+> Git **es** la del almacén». Al publicar los 22 prompts reales en el Bedrock del AWS Emulator
+> salieron 16 conflictos: van por la v2 en Git desde el renombrado del 15-11-2026 y un almacén
+> nuevo numera desde 1. Subir las v1 desde el historial no vale, porque llevan el nombre anterior
+> del cliente. Ahora el plan compara con la versión de Git guardada en cada versión del almacén
+> (`config.git_version` en Langfuse, el nombre `git-vN-<sha7>` en Agent Platform, metadatos en
+> Bedrock y Foundry). Un almacén nuevo empieza por la versión actual de Git. Las versiones que ya
+> estaban publicadas sin ese dato siguen valiendo, porque entonces los dos números coincidían.
 
 Lo que cambia es cómo se traduce a `client.prompts`:
 
@@ -474,6 +483,7 @@ Lo que cambia es cómo se traduce a `client.prompts`:
 | Prompt | Nombre | Vertex Dataset con `prompt_id` numérico; se busca por `display_name` |
 | Versión nueva | `create_prompt` (Langfuse la numera) | `create_version` la primera vez (crea el prompt); `update(prompt_id)` las siguientes |
 | Número de versión | El que devuelve Langfuse | Cuántas versiones tiene el dataset |
+| Versión de Git | `config.git_version` | El `version_display_name`, que `get_version` deja en el atributo privado `_dataset_version` |
 | Metadatos | Etiquetas `production` y `git-vN`; `config` con commit y sha256 | Sin etiquetas: `version_display_name` = `git-vN-<sha7>` |
 | Formato | Texto | Un turno de usuario y un modelo obligatorio (`GEMINI__CHAT_MODEL`, solo referencia) |
 
