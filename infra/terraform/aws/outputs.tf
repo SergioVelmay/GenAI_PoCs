@@ -89,6 +89,14 @@ output "observability" {
   } : null
 }
 
+output "comprehend_pii" {
+  description = "COMPREHEND__REGION y roles con el permiso (null si comprehend_pii_enabled = false)."
+  value = var.comprehend_pii_enabled ? {
+    region = var.region
+    roles  = sort(keys(local.comprehend_pii_roles))
+  } : null
+}
+
 output "bedrock_guardrail" {
   description = "BEDROCK_GUARDRAIL__GUARDRAIL_ID y __VERSION (null si está desactivado)."
   value = var.bedrock_guardrail_enabled ? {

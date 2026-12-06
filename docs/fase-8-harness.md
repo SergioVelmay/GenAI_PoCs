@@ -356,7 +356,8 @@ misma caída a patrones. Coste 0: todo con dobles; lo real va a
 | Subfase | Commit | Qué |
 |---|---|---|
 | 8.P1 | `3a60788` | Detector de PII con Azure Language (`GUARDRAILS__PII=azure`) |
-| 8.P2 | (este) | Detector de PII con Amazon Comprehend (`GUARDRAILS__PII=aws`) y suelo de patrones en los tres detectores de nube |
+| 8.P2 | `ac4315b` | Detector de PII con Amazon Comprehend (`GUARDRAILS__PII=aws`) y suelo de patrones en los tres detectores de nube |
+| 8.P3 | (este) | Terraform: `azure/language.tf` (F0) y `aws/comprehend.tf` (permiso en los roles del agente) |
 
 ### 10.1 Verificación previa (05-12-2026)
 
@@ -456,6 +457,34 @@ flowchart LR
   inicio, el más largo).
 - Si el servicio falla, `WithPatternFloor` deja subir el error y `pii_filter` redacta con
   patrones marcando `pii_fallback`: el turno sigue diciendo que el detector gestionado no estuvo.
+
+### 10.4 8.P3 · Terraform de Azure Language y Comprehend
+
+```powershell
+cd infra/terraform/azure ; terraform fmt -check -recursive ; terraform validate ; terraform test
+cd ../aws ; terraform fmt -check -recursive ; terraform validate ; terraform test
+```
+
+| Nube | Fichero y variable | Qué crea | Output → `.env` |
+|---|---|---|---|
+| Azure | `language.tf`, `language_enabled` (y `language_sku`, F0 o S) | Cuenta `TextAnalytics` `lang-<caf>` F0 con subdominio propio y **sin claves** (`local_auth_enabled = false`); rol **Cognitive Services Language Reader** para quien despliega | `language_endpoint` → `AZURE_LANGUAGE__ENDPOINT` |
+| AWS | `comprehend.tf`, `comprehend_pii_enabled` | Nada que crear: una política `comprehend:DetectPiiEntities` en los roles del agente **que existan** (AgentCore Runtime y workers de la cola) | `comprehend_pii` (región y roles) → `COMPREHEND__REGION` |
+
+- **Language Reader y no Cognitive Services User** (el de Content Safety): incluye
+  `Language/analyze-text/action` y no puede listar claves ni escribir proyectos. Mínimo privilegio.
+- **Comprehend con `resources = ["*"]`**: `DetectPiiEntities` no admite permisos por recurso. Lo
+  que se acota es **a quién** se da: solo a los roles del agente, con claves estáticas en el
+  `for_each` (conocidas en el plan aunque los roles no existan aún).
+- **Requisito humano en Azure**: la primera cuenta `TextAnalytics` de una suscripción exige
+  aceptar los términos de IA responsable en el portal; ARM no tiene ese campo y azurerm tampoco
+  (issue [#23580](https://github.com/hashicorp/terraform-provider-azurerm/issues/23580)). Sin
+  aceptarlos, el `apply` falla con `ResourceKindRequireAcceptTerms`. Es aceptar unas condiciones:
+  lo hace Sergio, y está en [pendientes](pendientes-cloud.md#fase-8-paridad).
+- `terraform test` con `mock_provider` (sin credenciales ni coste): desactivado por defecto, F0
+  sin claves y con su rol, SKU validado; en AWS, sin roles no hay política, y con runtime y
+  workers, los dos y solo con `DetectPiiEntities`. El AWS Emulator no cambia: con la variable
+  desactivada no hay recurso nuevo, y si se activa solo crea políticas de IAM (endpoint que el
+  emulador ya tiene).
 
 ## 11. Preguntas y respuestas
 

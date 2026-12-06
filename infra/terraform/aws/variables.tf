@@ -56,6 +56,12 @@ variable "bedrock_guardrail_enabled" {
   default     = false
 }
 
+variable "comprehend_pii_enabled" {
+  description = "Pasada 8.P3: permiso comprehend:DetectPiiEntities para los roles del agente (pago por uso, sin recurso)."
+  type        = bool
+  default     = false
+}
+
 variable "agentcore_container_uri" {
   description = "Imagen ARM64 del agente en ECR (fase 13). Vacío = sin Runtime."
   type        = string
