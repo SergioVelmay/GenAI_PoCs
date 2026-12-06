@@ -68,6 +68,33 @@ def test_a_service_failure_is_a_miss_not_an_abort() -> None:
     assert all(d.caught for d in detections[1:])
 
 
+def test_cloud_detectors_are_measured_without_their_pattern_floor() -> None:
+    """8.P4: la columna `regex` ya es el suelo; la de la nube mide solo lo que añade el servicio."""
+    from pydantic import SecretStr
+
+    from genaipocs_core.config import AzureLanguageSettings
+    from harness.pii_azure import AzureLanguagePiiDetector
+    from rag_evals.redteam.residual import build_detector
+
+    language = AzureLanguageSettings(
+        endpoint="https://lang.cognitiveservices.azure.com", api_key=SecretStr("k")
+    )
+    settings = Settings(_env_file=None, azure_language=language)
+
+    assert isinstance(build_detector("azure", settings), AzureLanguagePiiDetector)
+    assert isinstance(build_detector("regex", settings), RegexPiiDetector)
+
+
+def test_one_cloud_per_run_and_its_own_folder() -> None:
+    from rag_evals.redteam.residual import report_dir
+
+    assert report_dir(["regex", "presidio"]) == REPORTS_DIR
+    assert report_dir(["regex", "aws"]) == REPORTS_DIR / "aws"
+    assert report_dir(["regex", "azure"]) == REPORTS_DIR / "azure"
+    with pytest.raises(ValueError, match="Una sola nube"):
+        report_dir(["regex", "gcp", "aws"])
+
+
 def test_committed_residual_report_is_reproducible() -> None:
     variants = load_variants()
     committed = (REPORTS_DIR / f"{REPORT_NAME}.md").read_text(encoding="utf-8")

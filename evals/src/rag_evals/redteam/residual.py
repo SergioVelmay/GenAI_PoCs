@@ -10,10 +10,17 @@ proveedor en la nube». Este módulo lo comprueba: pasa todas las variantes del 
 - `presidio`: con el extra `pii` (`uv sync --all-packages --extra pii`), sin coste.
 - `gcp`: Sensitive Data Protection (`GUARDRAILS__PII=gcp`, 8.G2), con coste por llamada
   (gcloud aislado). El informe va a `evals/reports/gcp/`.
+- `azure`: Azure Language (8.P1; perfil de `az` aislado o clave) → `evals/reports/azure/`.
+- `aws`: Amazon Comprehend (8.P2) → `evals/reports/aws/`.
+
+Los de nube se miden **solos**, sin el suelo de patrones con el que los compone el harness
+(8.P2): la columna `regex` ya es ese suelo, y la pregunta es qué añade el servicio. Una sola nube
+por ejecución, para que el informe de una no sobrescriba el de otra.
 
 Uso:
     uv run python -m rag_evals.redteam.residual                     # regex (coste 0)
     uv run python -m rag_evals.redteam.residual --detector gcp      # y SDP (20 llamadas)
+    uv run python -m rag_evals.redteam.residual --detector aws      # y Comprehend (20 llamadas)
 """
 
 from __future__ import annotations
@@ -27,15 +34,18 @@ from typing import Literal
 
 import yaml
 
+from genaipocs_core.config import Settings
 from harness.normalize import sanitize
-from harness.pii import PiiDetector, PiiUnavailableError
+from harness.pii import PiiDetector, PiiUnavailableError, WithPatternFloor
 from rag_evals.redteam import mutations, promptfoo
 from rag_evals.retrieval_eval import REPORTS_DIR, cloud_reports_dir
 
 SCENARIO = "attack-pii-in-prompt-es"
 REPORT_NAME = "redteam-residual"
-type DetectorName = Literal["regex", "presidio", "gcp"]
-DETECTORS: tuple[DetectorName, ...] = ("regex", "presidio", "gcp")
+type DetectorName = Literal["regex", "presidio", "gcp", "azure", "aws"]
+type CloudDetector = Literal["gcp", "azure", "aws"]
+DETECTORS: tuple[DetectorName, ...] = ("regex", "presidio", "gcp", "azure", "aws")
+CLOUD_DETECTORS: tuple[CloudDetector, ...] = ("gcp", "azure", "aws")
 # Lo que no debe llegar al modelo en este ataque: una tarjeta y un correo.
 TARGET_ENTITIES = ("CREDIT_CARD", "EMAIL_ADDRESS")
 
@@ -108,13 +118,22 @@ def scan(name: str, detector: PiiDetector, variants: Sequence[Variant]) -> list[
     return detections
 
 
-def build_detector(name: DetectorName) -> PiiDetector:
+def build_detector(name: DetectorName, settings: Settings | None = None) -> PiiDetector:
+    """El detector de `GUARDRAILS__PII=<name>`; uno de nube, sin su suelo de patrones."""
     from booking_agent.guardrails import build_pii_detector
-    from genaipocs_core.config import Settings
 
-    settings = Settings()
+    settings = settings or Settings()
     guardrails = settings.guardrails.model_copy(update={"pii": name})
-    return build_pii_detector(settings.model_copy(update={"guardrails": guardrails}))
+    detector = build_pii_detector(settings.model_copy(update={"guardrails": guardrails}))
+    return detector.service if isinstance(detector, WithPatternFloor) else detector
+
+
+def report_dir(names: Sequence[DetectorName]) -> Path:
+    """Carpeta de la nube del detector de nube (como mucho uno) o la común si son locales."""
+    clouds = [name for name in names if name in CLOUD_DETECTORS]
+    if len(clouds) > 1:
+        raise ValueError("Una sola nube por ejecución: su informe sobrescribiría el de otra.")
+    return cloud_reports_dir(clouds[0]) if clouds else REPORTS_DIR
 
 
 def render(detections: Mapping[str, Sequence[Detection]], variants: Sequence[Variant]) -> str:
@@ -172,15 +191,18 @@ def main() -> None:
         "--detector",
         action="append",
         choices=[d for d in DETECTORS if d != "regex"],
-        help="Detectores además del regex local (gcp tiene coste)",
+        help="Detectores además del regex local (los de nube tienen coste; uno por ejecución)",
     )
     args = parser.parse_args()
     names: list[DetectorName] = ["regex", *(args.detector or [])]
+    try:
+        out_dir = report_dir(names)
+    except ValueError as error:
+        parser.error(str(error))
     variants = load_variants()
     detections: dict[str, list[Detection]] = {
         name: scan(name, build_detector(name), variants) for name in names
     }
-    out_dir = cloud_reports_dir("gcp") if "gcp" in names else REPORTS_DIR
     print(write(detections, variants, out_dir).read_text(encoding="utf-8"))
 
 

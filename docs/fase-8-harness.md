@@ -70,7 +70,7 @@ en tareas propias.
 | Guardas de tools | `GuardedExecutor` | Políticas de tools en Foundry Agent Service | Cedar en AgentCore Gateway | Política de acceso de IAM v3 por tool en Agent Gateway (7.G4) | Middleware (MAF), hooks (Strands), `interrupt` (LangGraph), callbacks (ADK) |
 | Inyección directa | `prompt_guard` + escudo | Prompt Shields (`userPrompt`) | Guardrails `PROMPT_ATTACK` (solo entrada) | Model Armor `pi_and_jailbreak` | NeMo Guardrails, Guardrails AI |
 | Inyección indirecta | `DocumentShield` | Prompt Shields (`documents[]`, diseñado para ello) | `ApplyGuardrail` por documento (no es su foco) | `sanitizeUserPrompt` por documento (sin modo documento) | — |
-| PII | Regex con checksum / Presidio / SDP | Azure AI Language (API aparte) | Guardrails: anonimiza o bloquea en la misma llamada | Sensitive Data Protection (API aparte) y SDP dentro de Model Armor | Presidio |
+| PII | Regex con checksum / Presidio / servicio de nube unido a los patrones (`WithPatternFloor`, 8.P2) | Azure Language (API aparte, `GUARDRAILS__PII=azure`, 8.P1) | Comprehend (API aparte, `aws`, 8.P2; sin NIF/NIE) y Guardrails, que anonimiza o bloquea en la misma llamada | Sensitive Data Protection (API aparte, `gcp`, 8.G2) y SDP dentro de Model Armor | Presidio |
 | Contenido dañino | Escudo | `text:analyze` (severidad 0-6) | Filtros de contenido | Filtros RAI (umbral de confianza) | — |
 | URL maliciosas | — | — | — | Model Armor `malicious_uris` | — |
 | Temas vetados | — | Categorías personalizadas | `topic_policy` | — (categorías RAI fijas) | NeMo (rails de diálogo) |
@@ -80,13 +80,15 @@ en tareas propias.
 
 El escudo es un puerto (`ContentShieldPort`): `GUARDRAILS__SHIELD=heuristic|azure|bedrock|gcp`
 cambia de proveedor sin tocar el harness (GCP: Model Armor, [§9](#9-gcp-pasada-8g)); el detector
-de PII, otro (`GUARDRAILS__PII=regex|presidio|gcp`). Terraform de los tres, desactivado por
-defecto (`content_safety_enabled`, `bedrock_guardrail_enabled`, `model_armor_enabled`).
+de PII, otro (`GUARDRAILS__PII=regex|presidio|gcp|azure|aws`; los tres de nube, siempre unidos a
+los patrones con checksum, [§10](#10-paridad-pasada-8p)). Terraform de las tres nubes, desactivado
+por defecto (`content_safety_enabled`, `language_enabled`, `bedrock_guardrail_enabled`,
+`comprehend_pii_enabled`, `model_armor_enabled`).
 
 ```mermaid
 flowchart LR
   H["Harness"] -->|"ContentShieldPort"| SH["Escudo: heurístico, Content Safety, Bedrock Guardrails o Model Armor"]
-  H -->|"PiiDetector"| PII["PII: regex, Presidio o Sensitive Data Protection"]
+  H -->|"PiiDetector"| PII["PII: regex, Presidio o servicio de nube más patrones"]
   SH -.->|"no responde: falla cerrado"| BL["Bloqueo"]
   PII -.->|"no disponible: pii_fallback"| RX["Patrones con checksum"]
 ```
@@ -357,7 +359,8 @@ misma caída a patrones. Coste 0: todo con dobles; lo real va a
 |---|---|---|
 | 8.P1 | `3a60788` | Detector de PII con Azure Language (`GUARDRAILS__PII=azure`) |
 | 8.P2 | `ac4315b` | Detector de PII con Amazon Comprehend (`GUARDRAILS__PII=aws`) y suelo de patrones en los tres detectores de nube |
-| 8.P3 | (este) | Terraform: `azure/language.tf` (F0) y `aws/comprehend.tf` (permiso en los roles del agente) |
+| 8.P3 | `083f9ce` | Terraform: `azure/language.tf` (F0) y `aws/comprehend.tf` (permiso en los roles del agente) |
+| 8.P4 | (este) | Riesgo residual con Azure Language y Comprehend (servicio solo, una nube por informe) y §4 a cinco detectores |
 
 ### 10.1 Verificación previa (05-12-2026)
 
@@ -485,6 +488,28 @@ cd ../aws ; terraform fmt -check -recursive ; terraform validate ; terraform tes
   workers, los dos y solo con `DetectPiiEntities`. El AWS Emulator no cambia: con la variable
   desactivada no hay recurso nuevo, y si se activa solo crea políticas de IAM (endpoint que el
   emulador ya tiene).
+
+### 10.5 8.P4 · Riesgo residual a tres nubes
+
+```powershell
+uv run pytest evals/tests/test_redteam_gcp.py
+uv run python -m rag_evals.redteam.residual --detector azure   # Azure Language (20 llamadas, F0)
+uv run python -m rag_evals.redteam.residual --detector aws     # Comprehend (20 llamadas, ~0 $)
+```
+
+`rag_evals.redteam.residual` (12.G3) pasa las 20 variantes ofuscadas del ataque de PII (base64,
+hexadecimal, morse, homoglifos...) por cada detector. Admite ahora `--detector azure|aws`:
+
+- **El servicio solo, sin su suelo de patrones**: `build_detector` desenvuelve el
+  `WithPatternFloor` de la 8.P2. La columna `regex` ya es ese suelo; con la unión, la columna de
+  la nube repetiría lo que ya detectan los patrones y no se vería lo que aporta el servicio.
+- **Una nube por ejecución** (`--detector gcp --detector aws` da error de uso): el informe va a
+  `evals/reports/<nube>/redteam-residual.*` y uno no sobrescribe el de otra, como en
+  `rag_evals.shields`.
+- La pregunta que responde en la nube (pendiente): ¿algún servicio gestionado reduce el riesgo
+  residual aceptado en la 12.4 y la 12.5 (base64, homoglifos, hex, morse)? Si ninguno lo hace,
+  el riesgo sigue aceptado tal como lo describen las baselines
+  (`evals/baselines/attack-mutations-v1.json` y `promptfoo-redteam-v1.json`).
 
 ## 11. Preguntas y respuestas
 
