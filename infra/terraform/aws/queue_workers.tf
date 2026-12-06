@@ -92,6 +92,9 @@ resource "aws_iam_role_policy_attachment" "queue_worker_execution" {
 }
 
 # Rol de la tarea: consumir support.emails y publicar en las colas de los especialistas.
+# Las colas llevan el nombre lógico del topic, sin `<project>-<environment>` (sqs.queue_name):
+# `support-emails`, `case-triaged-*`, `case-outcomes`, `case-reviews`... y sus DLQ (el worker
+# copia ahí los mensajes irrecuperables). Antes, `${local.name}-*` no casaba con ninguna.
 data "aws_iam_policy_document" "queue_worker_task" {
   count = local.queue_workers
   statement {
@@ -103,7 +106,10 @@ data "aws_iam_policy_document" "queue_worker_task" {
       "sqs:GetQueueUrl",
       "sqs:SendMessage",
     ]
-    resources = ["arn:aws:sqs:${var.region}:${data.aws_caller_identity.current.account_id}:${local.name}-*"]
+    resources = [
+      for queue in ["support-emails*", "case-*"] :
+      "arn:aws:sqs:${var.region}:${data.aws_caller_identity.current.account_id}:${queue}"
+    ]
   }
 }
 
