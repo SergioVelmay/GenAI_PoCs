@@ -270,6 +270,19 @@ class LangfuseSettings(BaseModel):
     secret_key: SecretStr = SecretStr("")
 
 
+class LlmopsSettings(BaseModel):
+    """MLflow gestionado para los A/B (12.P3; `experiment run --tracker sagemaker|azureml`).
+
+    Vacíos = esos trackers no se pueden usar (el local, `--tracker mlflow`, no los necesita)."""
+
+    # ARN de la MLflow App serverless de SageMaker (salida `sagemaker_mlflow_app_arn`):
+    # arn:aws:sagemaker:<región>:<cuenta>:mlflow-app/<id>. Credenciales de BEDROCK__PROFILE.
+    sagemaker_mlflow_arn: str = ""
+    # URI de MLflow del workspace de Azure ML (salida `azureml_mlflow_tracking_uri`, o
+    # `az ml workspace show --query mlflow_tracking_uri`): azureml://<región>.api.azureml.ms/...
+    azureml_mlflow_uri: str = ""
+
+
 class TelemetrySettings(BaseModel):
     """OpenTelemetry (fase 11). Por defecto no se exporta nada."""
 
@@ -779,6 +792,7 @@ class Settings(BaseSettings):
     gcp_model_armor: GcpModelArmorSettings = GcpModelArmorSettings()
     gcp_sensitive_data: GcpSensitiveDataSettings = GcpSensitiveDataSettings()
     langfuse: LangfuseSettings = LangfuseSettings()
+    llmops: LlmopsSettings = LlmopsSettings()
     telemetry: TelemetrySettings = TelemetrySettings()
     scale_redis: ScaleRedisSettings = ScaleRedisSettings()
     rate_limit: RateLimitSettings = RateLimitSettings()

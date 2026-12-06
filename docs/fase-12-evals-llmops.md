@@ -500,8 +500,9 @@ uv run pytest packages/genaipocs_core/tests/test_experiment_tracker_vertex.py
 
 **Experimentos.** `VertexExperimentTracker` es el tercer adaptador de `ExperimentTrackerPort`,
 junto a JSONL y MLflow, así que el experimento y la decisión no cambian. Vertex AI Experiments **no
-habla MLflow**: en Azure y AWS basta con cambiar la URI de MLflow, pero en GCP hace falta un
-adaptador propio. Cómo se traduce el run:
+habla MLflow**. En Azure y AWS basta con el mismo tracker de MLflow con otra URI y otras
+credenciales ([12.P3](#84-12p3--mlflow-gestionado-en-sagemaker-y-azure-ml)), pero en GCP hace falta
+un adaptador propio. Cómo se traduce el run:
 
 | Concepto | MLflow | Vertex AI Experiments |
 |---|---|---|
@@ -545,7 +546,8 @@ Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
 | Subfase | Commit | Qué |
 |---|---|---|
 | 12.P1 | `f75a0e8` | Prompts en Bedrock Prompt Management (`publish --store aws`), probado con los 22 prompts reales en el AWS Emulator. Antes, `b8676fb` (`fix:`): cada versión del almacén guarda su versión de Git |
-| 12.P2 | (este commit) | Prompts en Foundry como *prompt agents* versionados (`publish --store azure`), con un doble sobre los modelos reales del SDK y un `Protocol` que mypy contrasta con `azure-ai-projects` 2.4 |
+| 12.P2 | `50ce153` | Prompts en Foundry como *prompt agents* versionados (`publish --store azure`), con un doble sobre los modelos reales del SDK y un `Protocol` que mypy contrasta con `azure-ai-projects` 2.4 |
+| 12.P3 | (este commit) | MLflow gestionado con el mismo tracker: `--tracker sagemaker` (MLflow App serverless, SigV4) y `--tracker azureml` (sin plugin, token de Entra ID); probado con MLflow real contra un servidor REST local |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -637,6 +639,56 @@ Hay tres decisiones:
 Un test publica los 22 prompts reales en el doble, con los nombres y metadatos dentro de los
 límites de Foundry. Una segunda pasada da 22 `up_to_date`. Lo real (que el servicio guarda las
 instrucciones byte a byte y acepta `{{prompt}}`), en [pendientes](pendientes-cloud.md#fase-12-paridad).
+
+### 8.4 12.P3 · MLflow gestionado en SageMaker y Azure ML
+
+```powershell
+uv sync --all-packages --extra llmops
+uv run --no-sync python -m rag_evals.llmops.experiment run evals/experiments/harness-on-vs-off.yaml --tracker sagemaker
+uv run --no-sync python -m rag_evals.llmops.experiment run evals/experiments/harness-on-vs-off.yaml --tracker azureml
+uv run --no-sync pytest packages/genaipocs_core/tests/test_experiment_tracker_mlflow_cloud.py
+```
+
+En la 12.7 y la 12.G5 se dijo que en Azure y AWS «basta con cambiar la URI de MLflow». Es casi
+cierto: el
+run, el experimento y la decisión no cambian, pero cada nube autentica a su manera. El mismo
+`MlflowExperimentTracker` recibe ahora la URI, un contexto de autenticación que envuelve las
+llamadas y si los artefactos se suben o van como parámetro:
+
+| | Local (12.7) | SageMaker (MLflow App) | Azure ML (workspace) | Vertex (12.G5) |
+|---|---|---|---|---|
+| URI | `sqlite:///.mlflow/mlflow.db` | El ARN de la App (`LLMOPS__SAGEMAKER_MLFLOW_ARN`) | `https://<región>.api.azureml.ms/mlflow/v2.0/<workspace>`, calculada de la `azureml://` (`LLMOPS__AZUREML_MLFLOW_URI`) | No es MLflow: adaptador propio |
+| Autenticación | Ninguna | Plugin `sagemaker-mlflow`: SigV4 con la sesión de `BEDROCK__PROFILE` (`use_session`, solo mientras se registra) | Token de Entra ID para ARM en `MLFLOW_TRACKING_TOKEN`, pedido en cada registro y retirado al acabar | ADC |
+| Artefactos (el informe) | Se suben | Se suben (S3 de la App, con URL prefirmada) | Ruta relativa como parámetro `artifacts` | Ruta relativa como parámetro |
+| Coste | 0 | La App serverless no tiene coste adicional; S3, céntimos | El workspace no cobra en reposo; almacenamiento y Key Vault, céntimos | Metadatos, ~0 |
+
+Las decisiones, con su porqué:
+- **La MLflow App serverless, no el *tracking server*.** AWS la recomienda desde diciembre de 2025:
+  escala a cero y no cobra por horas. El *tracking server* clásico (0,60 $/h el pequeño) habría
+  sido el recurso más caro de la pasada para guardar unos metadatos.
+- **Azure ML sin el plugin `azureml-mlflow`.** Fija `azure-storage-blob<=12.27.1` (el repo usa
+  la 12.31) y `mlflow-skinny<=3.18`. Antes de prescindir de él se leyó su código, sin instalarlo:
+  su `AzureMLRestStore` es el `RestStore` estándar de MLflow con dos cambios. Usa la base
+  `host + /mlflow/v2.0 + /subscriptions/.../workspaces/<ws>` y un token Bearer con el ámbito de
+  ARM (`https://management.azure.com/.default`). Se replica eso, y solo se pierde la subida de
+  artefactos (`azureml://`), como en Vertex.
+- **Credenciales solo durante el registro.** `MLFLOW_TRACKING_TOKEN` es una variable de
+  entorno, es decir, estado global del proceso. Se pone al empezar el registro, con un token
+  recién pedido (dura una hora), y se restaura al acabar. En SageMaker, `use_session` limita la
+  sesión al bloque con una `ContextVar`. Ninguna credencial queda viva cuando acaba el
+  experimento.
+
+Hay dos niveles de prueba:
+- **En la CI, con un doble del módulo `mlflow`** (la CI no instala el extra). Se comprueba la URI,
+  un token nuevo por registro, los artefactos como parámetro y que no queda ningún token al
+  acabar.
+- **Con el extra `llmops`, con MLflow y el plugin de verdad** contra un servidor HTTP local que
+  imita la API REST de MLflow y guarda cada petición:
+  - En Azure ML, todas las rutas son `/mlflow/v2.0/<workspace>/api/2.0/mlflow/...` con
+    `Authorization: Bearer`, que es lo mismo que haría el plugin.
+  - En SageMaker, cada petición va firmada con SigV4 (`.../eu-west-1/sagemaker/aws4_request`) y
+    lleva la cabecera `x-sm-mlflow-app-arn`. El endpoint se redirige al servidor local con
+    `SAGEMAKER_MLFLOW_CUSTOM_ENDPOINT`.
 
 ## 9. Preguntas y respuestas
 

@@ -471,3 +471,9 @@ def test_agent_memory_is_local_by_default_and_rejects_unknown_backends(
     monkeypatch.setenv("AGENT_MEMORY__BACKEND", "cosmos")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_managed_mlflow_is_off_by_default() -> None:
+    """12.P3: sin el ARN de la MLflow App ni la URI del workspace, solo el MLflow local."""
+    llmops = Settings(_env_file=None).llmops
+    assert (llmops.sagemaker_mlflow_arn, llmops.azureml_mlflow_uri) == ("", "")

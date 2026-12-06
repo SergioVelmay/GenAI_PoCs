@@ -1,8 +1,10 @@
 """Experimentos A/B offline (fase 12.7): variantes sobre los mismos casos, comparación pareada,
-decisión del dominio y registro en JSONL, MLflow o Vertex AI Experiments.
+decisión del dominio y registro en JSONL, MLflow (local o gestionado) o Vertex AI Experiments.
 
     uv run python -m rag_evals.llmops.experiment run evals/experiments/harness-on-vs-off.yaml
     uv run python -m rag_evals.llmops.experiment run <yaml> --tracker mlflow    # extra llmops
+    uv run python -m rag_evals.llmops.experiment run <yaml> --tracker sagemaker # MLflow App (12.P3)
+    uv run python -m rag_evals.llmops.experiment run <yaml> --tracker azureml   # Azure ML (12.P3)
     uv run python -m rag_evals.llmops.experiment run <yaml> --tracker vertex    # GCP (12.G5)
     uv run python -m rag_evals.llmops.experiment run <yaml> --mode llm --budget-usd 0.40
     uv run python -m rag_evals.llmops.experiment assign <yaml> cus_0000001      # A/B online
@@ -333,6 +335,14 @@ def build_tracker(kind: str) -> ExperimentTrackerPort:
         from genaipocs_core.config import Settings
 
         return VertexExperimentTracker.from_settings(Settings())
+    if kind in ("sagemaker", "azureml"):
+        from genaipocs_core.adapters.experiment_trackers import MlflowExperimentTracker
+        from genaipocs_core.config import Settings
+
+        # MLflow gestionado (12.P3): el mismo tracker, otra URI y otras credenciales.
+        if kind == "sagemaker":
+            return MlflowExperimentTracker.for_sagemaker(Settings())
+        return MlflowExperimentTracker.for_azureml(Settings())
     if kind == "mlflow":
         from genaipocs_core.adapters.experiment_trackers import MlflowExperimentTracker
 
@@ -363,7 +373,11 @@ def main() -> None:
     run.add_argument("spec", type=Path)
     run.add_argument("--mode", choices=["scripted", "llm"], default="scripted")
     run.add_argument("--budget-usd", type=Decimal)
-    run.add_argument("--tracker", choices=["jsonl", "mlflow", "vertex", "none"], default="jsonl")
+    run.add_argument(
+        "--tracker",
+        choices=["jsonl", "mlflow", "sagemaker", "azureml", "vertex", "none"],
+        default="jsonl",
+    )
     run.add_argument("--out", type=Path, default=REPORTS_DIR / "experiments")
     assign = commands.add_parser("assign", help="Variante de una unidad en la A/B online")
     assign.add_argument("spec", type=Path)

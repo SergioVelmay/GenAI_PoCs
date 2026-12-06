@@ -7069,6 +7069,7 @@ evals = [
 ]
 llmops = [
     { name = "mlflow" },
+    { name = "sagemaker-mlflow" },
 ]
 redteam = [
     { name = "pyrit" },
@@ -7087,6 +7088,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "ragas", marker = "extra == 'evals'", specifier = ">=0.4.3" },
     { name = "retrieval", editable = "services/retrieval" },
+    { name = "sagemaker-mlflow", marker = "extra == 'llmops'", specifier = ">=0.7,<0.8" },
 ]
 provides-extras = ["evals", "redteam", "llmops"]
 
@@ -7558,6 +7560,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/8e/3f/73ccf82579412b4a71c4ca673f10b5f1f888d7cf5af7fe24f27d30307be4/safetensors-0.8.0-cp310-abi3-win32.whl", hash = "sha256:2ddf52eac562eda224f99acfa7889d02968c1fd59a5b011ae7d8137c37e9c02d", size = 342401, upload-time = "2026-06-09T07:52:28.895Z" },
     { url = "https://files.pythonhosted.org/packages/1b/6d/3fba214c1e5e0f69991677ec3bc17023f0421776975e1de0c682dca475e2/safetensors-0.8.0-cp310-abi3-win_amd64.whl", hash = "sha256:096ec1a98435df7beb08853bb5aa9081a84f23d0adc67ed1a0a10550f608373f", size = 355540, upload-time = "2026-06-09T07:52:27.832Z" },
     { url = "https://files.pythonhosted.org/packages/8d/fc/7eedc3510d97878876e32774eebbeb61c43f148a96e915c84229a3e967aa/safetensors-0.8.0-cp310-abi3-win_arm64.whl", hash = "sha256:f7838e5135a406ad3e02efdcb8cf2e5397d368b0154537c4fec682dbc544d452", size = 340500, upload-time = "2026-06-09T07:52:26.745Z" },
+]
+
+[[package]]
+name = "sagemaker-mlflow"
+version = "0.7.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "boto3" },
+    { name = "mlflow-skinny" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/82/f9/ab5de73e406e854ce0b8afa9a48ff99a3908bd753e2e5adbec5f608f0253/sagemaker_mlflow-0.7.0.tar.gz", hash = "sha256:d8c17fd50eca1cf2916437f91089a3a41898f4bc38905fe2f270c26bff281525", size = 33066, upload-time = "2026-11-29T18:51:52.432Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7f/06/25404306d4d12a0c3d97f3d66a631ef63132ff75b97210b2cb84b82b61f3/sagemaker_mlflow-0.7.0-py3-none-any.whl", hash = "sha256:795036d844e9cd574da5c96b69fa82486c5349bb0ab9f86fd03de0a03eef7ecb", size = 42310, upload-time = "2026-11-29T18:51:51.484Z" },
 ]
 
 [[package]]
