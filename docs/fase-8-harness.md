@@ -70,7 +70,7 @@ en tareas propias.
 | Guardas de tools | `GuardedExecutor` | Políticas de tools en Foundry Agent Service | Cedar en AgentCore Gateway | Política de acceso de IAM v3 por tool en Agent Gateway (7.G4) | Middleware (MAF), hooks (Strands), `interrupt` (LangGraph), callbacks (ADK) |
 | Inyección directa | `prompt_guard` + escudo | Prompt Shields (`userPrompt`) | Guardrails `PROMPT_ATTACK` (solo entrada) | Model Armor `pi_and_jailbreak` | NeMo Guardrails, Guardrails AI |
 | Inyección indirecta | `DocumentShield` | Prompt Shields (`documents[]`, diseñado para ello) | `ApplyGuardrail` por documento (no es su foco) | `sanitizeUserPrompt` por documento (sin modo documento) | — |
-| PII | Regex con checksum / Presidio / SDP | Azure AI Language (API aparte) | Guardrails: anonimiza o bloquea en la misma llamada | Sensitive Data Protection (API aparte) y SDP dentro de Model Armor | Presidio |
+| PII | Regex con checksum / Presidio / servicio de nube unido a los patrones (`WithPatternFloor`, 8.P2) | Azure Language (API aparte, `GUARDRAILS__PII=azure`, 8.P1) | Comprehend (API aparte, `aws`, 8.P2; sin NIF/NIE) y Guardrails, que anonimiza o bloquea en la misma llamada | Sensitive Data Protection (API aparte, `gcp`, 8.G2) y SDP dentro de Model Armor | Presidio |
 | Contenido dañino | Escudo | `text:analyze` (severidad 0-6) | Filtros de contenido | Filtros RAI (umbral de confianza) | — |
 | URL maliciosas | — | — | — | Model Armor `malicious_uris` | — |
 | Temas vetados | — | Categorías personalizadas | `topic_policy` | — (categorías RAI fijas) | NeMo (rails de diálogo) |
@@ -80,13 +80,15 @@ en tareas propias.
 
 El escudo es un puerto (`ContentShieldPort`): `GUARDRAILS__SHIELD=heuristic|azure|bedrock|gcp`
 cambia de proveedor sin tocar el harness (GCP: Model Armor, [§9](#9-gcp-pasada-8g)); el detector
-de PII, otro (`GUARDRAILS__PII=regex|presidio|gcp`). Terraform de los tres, desactivado por
-defecto (`content_safety_enabled`, `bedrock_guardrail_enabled`, `model_armor_enabled`).
+de PII, otro (`GUARDRAILS__PII=regex|presidio|gcp|azure|aws`; los tres de nube, siempre unidos a
+los patrones con checksum, [§10](#10-paridad-pasada-8p)). Terraform de las tres nubes, desactivado
+por defecto (`content_safety_enabled`, `language_enabled`, `bedrock_guardrail_enabled`,
+`comprehend_pii_enabled`, `model_armor_enabled`).
 
 ```mermaid
 flowchart LR
   H["Harness"] -->|"ContentShieldPort"| SH["Escudo: heurístico, Content Safety, Bedrock Guardrails o Model Armor"]
-  H -->|"PiiDetector"| PII["PII: regex, Presidio o Sensitive Data Protection"]
+  H -->|"PiiDetector"| PII["PII: regex, Presidio o servicio de nube más patrones"]
   SH -.->|"no responde: falla cerrado"| BL["Bloqueo"]
   PII -.->|"no disponible: pii_fallback"| RX["Patrones con checksum"]
 ```
@@ -345,7 +347,187 @@ uv run python -m rag_evals.attacks --mode llm --budget-usd 0.20               # 
 - Doc a tres nubes: comparativa con columna GCP (§4), nueve sabores en los ataques (§5) y
   pendientes de GCP (§8).
 
-## 10. Preguntas y respuestas
+## 10. Paridad (pasada 8.P)
+
+**Objetivo:** que las tres nubes tengan un **detector de PII gestionado** detrás de
+`GUARDRAILS__PII`. GCP lo tenía (Sensitive Data Protection, 8.G2); faltaban **Azure Language**
+(`azure`) y **Amazon Comprehend** (`aws`). Mismo puerto (`PiiDetector`), mismos marcadores y la
+misma caída a patrones. Coste 0: todo con dobles; lo real va a
+[pendientes](pendientes-cloud.md#fase-8-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 8.P1 | `3a60788` | Detector de PII con Azure Language (`GUARDRAILS__PII=azure`) |
+| 8.P2 | `ac4315b` | Detector de PII con Amazon Comprehend (`GUARDRAILS__PII=aws`) y suelo de patrones en los tres detectores de nube |
+| 8.P3 | `083f9ce` | Terraform: `azure/language.tf` (F0) y `aws/comprehend.tf` (permiso en los roles del agente) |
+| 8.P4 | `a0e2119` | Riesgo residual con Azure Language y Comprehend (servicio solo, una nube por informe) y §4 a cinco detectores |
+| Cierre | (este) | Recomendación, preguntas, pendientes, estado y lecciones |
+
+### 10.1 Verificación previa (05-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| [Comprehend](https://docs.aws.amazon.com/comprehend/latest/dg/comprehend-availability-change.html) | El 30-04-2026 pasaron a mantenimiento *topic modeling*, detección de eventos y clasificación de *prompts*; la PII sigue disponible para cuentas nuevas | Comprehend, como estaba previsto |
+| [`DetectPiiEntities`](https://docs.aws.amazon.com/comprehend/latest/APIReference/API_DetectPiiEntities.html) y [tipos](https://docs.aws.amazon.com/comprehend/latest/dg/how-pii.html) | Solo `en` y `es`, 100 KB por llamada, **sin tipos de España** (NIF/NIE) | Suelo de patrones en unión con el servicio (decisión de Sergio del 05-12-2026, 8.P2) |
+| `boto3` 1.43.108 | `detect_pii_entities` → `Score`, `Type`, `BeginOffset`, `EndOffset`; sin *stubs* de mypy para Comprehend | `Protocol` del cliente y `Stubber` de botocore: sin dependencias nuevas |
+| [Azure Language PII](https://learn.microsoft.com/en-us/azure/ai-services/language-service/personally-identifiable-information/how-to/redact-text-pii) | Ahora "Azure Language in Foundry Tools". API GA `2026-05-01` (preview `2026-05-15-preview`); clave o Entra ID (`cognitiveservices.azure.com/.default`) | La GA; la redacción la hace el harness (sin las políticas de la preview) |
+| [Categorías](https://learn.microsoft.com/en-us/azure/ai-services/language-service/personally-identifiable-information/concepts/entity-categories) | `ESDNI` y `ESTaxIdentificationNumber` solo si se piden en `piiCategories`; no se documenta si cubren el NIE | Lista explícita, como Presidio; el NIE lo cubre el suelo de patrones y se comprueba en la nube |
+| `stringIndexType` | Por defecto `TextElements_v8` (grafemas) | `UnicodeCodePoint` y comprobación de que `text` coincide con el corte |
+| Cuenta Foundry (`AIServices`) | Para PII de texto no está documentado (la PII de documentos exige un recurso propio de Language) | Cuenta propia `TextAnalytics` F0 (decisión de Sergio del 05-12-2026, 8.P3) |
+| Precios ([AWS](https://aws.amazon.com/comprehend/pricing/), [Azure](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/language-service/)) | Comprehend: 0,0001 $ por 100 caracteres, mínimo 300 por llamada, 5 M de caracteres al mes gratis 12 meses. Azure: F0 con 5.000 registros al mes (1 registro = 1.000 caracteres) | Validación en la nube por ~0 $ |
+
+### 10.2 8.P1 · PII con Azure Language
+
+```powershell
+uv run pytest packages/harness/tests/test_pii_azure.py
+```
+
+`harness/pii_azure.py` (`AzureLanguagePiiDetector`) implementa `PiiDetector` con
+`POST {endpoint}/language/:analyze-text?api-version=2026-05-01` (`PiiEntityRecognition`) y un
+cliente `httpx` síncrono (el filtro ya lo saca del bucle de eventos). Se activa con
+`GUARDRAILS__PII=azure` y `AZURE_LANGUAGE__ENDPOINT`.
+
+| Parámetro | Valor | Por qué |
+|---|---|---|
+| `piiCategories` | `Person`, `Email`, `PhoneNumber`, `CreditCardNumber`, `InternationalBankingAccountNumber`, `ESDNI`, `ESTaxIdentificationNumber`, `IPAddress` | Las de España no salen por defecto; sin direcciones, fechas ni organizaciones (datos de negocio), como Presidio y SDP |
+| `stringIndexType` | `UnicodeCodePoint` | Un `str` de Python se indexa por *codepoint*; con grafemas, un emoji antes del dato desplaza la redacción |
+| `loggingOptOut` | `true` | Que el servicio no guarde el texto para diagnóstico |
+| `redactionPolicies` | `noMask` | Sin `redactedText`: el texto entero no viaja de vuelta |
+| Umbral | `AZURE_LANGUAGE__MIN_SCORE` (0,8), en el cliente | `confidenceScoreThreshold` solo está en la preview; 0,8 equivale al `LIKELY` de SDP |
+
+- **Mismos marcadores que Presidio** (`Person` → `<PERSON>`, `ESDNI` → `<ES_NIF>`...): el texto
+  que ve el modelo no depende del detector.
+- **El dato vuelve** (`text` de cada entidad; Azure no tiene el `include_quote=False` de SDP). Se
+  aprovecha como control: si la posición no corta exactamente ese texto, la respuesta no es
+  fiable (`PiiUnavailableError`) y se redacta con patrones.
+- **No disponible** (y caída a patrones con `pii_fallback`): error HTTP, *throttling* del F0
+  (`429`, el F0 no cobra excedentes: corta), *timeout* (`AZURE_LANGUAGE__TIMEOUT_SECONDS`), un
+  error por documento, una entidad incompleta y textos de más de 5.120 caracteres (límite de la
+  llamada síncrona).
+- **Sin claves** por defecto: `AZURE_LANGUAGE__API_KEY` vacía = Entra ID con
+  `DefaultAzureCredential`, con el token cacheado hasta 5 minutos antes de caducar (no uno por
+  mensaje).
+- Como con Presidio y SDP, solo en la entrada: la salida sigue con patrones (`guarded_agent`).
+
+### 10.3 8.P2 · PII con Amazon Comprehend y suelo de patrones
+
+```powershell
+uv run pytest packages/harness/tests/test_pii_aws.py
+```
+
+`harness/pii_aws.py` (`ComprehendPiiDetector`) implementa `PiiDetector` con
+`DetectPiiEntities` de `boto3` (`GUARDRAILS__PII=aws`, `COMPREHEND__REGION`, por defecto
+`eu-west-1` como Bedrock). El cliente se tipa con un `Protocol` (no hay *stubs* de mypy para
+Comprehend) y los tests usan el `Stubber` de botocore, que valida cada petición contra el modelo
+de la API instalada.
+
+| | SDP (GCP) | Azure Language | Comprehend |
+|---|---|---|---|
+| Qué se pide | infoTypes (o plantilla) | `piiCategories` | Nada: devuelve todos los tipos y el detector filtra |
+| NIF/NIE | `SPAIN_NIF/DNI/NIE_NUMBER` | `ESDNI`, `ESTaxIdentificationNumber` (NIE sin documentar) | **No tiene**: los pone el suelo de patrones |
+| Idiomas | No recibe idioma | `language` del documento | **Solo `es` y `en`**; otro → patrones |
+| Umbral | `min_likelihood` (`LIKELY`) | `MIN_SCORE` 0,8 en el cliente | `MIN_SCORE` 0,8 en el cliente |
+| ¿Devuelve el dato? | No (`include_quote=False`) | Sí: se comprueba contra el corte | No: solo se comprueban los límites |
+| Límite por llamada | Cuotas del servicio | 5.120 caracteres | 100 KB de UTF-8 |
+| Tope de tiempo | `timeout` de la llamada | `timeout` de `httpx` | `connect_timeout`/`read_timeout` y **sin reintentos** |
+
+- **Tipos que se redactan**: `NAME`, `EMAIL`, `PHONE`, `CREDIT_DEBIT_NUMBER`,
+  `INTERNATIONAL_BANK_ACCOUNT_NUMBER` e `IP_ADDRESS`, con los nombres de Presidio. `ADDRESS` y
+  `DATE_TIME` se descartan (ciudades y fechas son datos de negocio, como en los otros
+  detectores); el resto (`URL`, `USERNAME`, `PASSWORD`...) tampoco se redacta, por la misma lista
+  común. Ampliarla es una decisión de los cinco detectores, no de uno.
+- **Sin reintentos de botocore** (`total_max_attempts = 1`): el modo `standard` reintentaría un
+  *throttling* hasta tres veces dentro del turno; mejor redactar con patrones al momento.
+
+**Suelo de patrones** (decisión de Sergio del 05-12-2026): `pii.WithPatternFloor` une el detector
+de servicio con `RegexPiiDetector`, y `build_pii_detector` lo pone delante de **los tres detectores
+de nube** (`gcp`, `azure`, `aws`). Presidio queda fuera: trae sus propios reconocedores con
+checksum.
+
+```mermaid
+flowchart LR
+  T["Mensaje"] --> F["pii_filter"]
+  F --> W["WithPatternFloor"]
+  W -->|"nombres y lo que conozca"| S["SDP, Azure Language o Comprehend"]
+  W -->|"NIF/NIE, tarjetas, IBAN, contacto"| R["Patrones con checksum"]
+  S -.->|"no responde: pii_fallback"| R
+```
+
+- **Por qué la unión y no "el servicio y, si falla, patrones"**: un servicio que responde bien
+  puede no conocer un tipo (Comprehend y el NIF) o no detectar un caso concreto. Con la unión, el
+  gestionado solo **añade** redacciones (nombres) y nunca pierde las deterministas.
+- **Cambia la 8.G2**: con `GUARDRAILS__PII=gcp` también se unen los patrones. Solo puede añadir
+  redacciones; los solapes se funden en `redact` (gana el tramo que empieza antes y, a igual
+  inicio, el más largo).
+- Si el servicio falla, `WithPatternFloor` deja subir el error y `pii_filter` redacta con
+  patrones marcando `pii_fallback`: el turno sigue diciendo que el detector gestionado no estuvo.
+
+### 10.4 8.P3 · Terraform de Azure Language y Comprehend
+
+```powershell
+cd infra/terraform/azure ; terraform fmt -check -recursive ; terraform validate ; terraform test
+cd ../aws ; terraform fmt -check -recursive ; terraform validate ; terraform test
+```
+
+| Nube | Fichero y variable | Qué crea | Output → `.env` |
+|---|---|---|---|
+| Azure | `language.tf`, `language_enabled` (y `language_sku`, F0 o S) | Cuenta `TextAnalytics` `lang-<caf>` F0 con subdominio propio y **sin claves** (`local_auth_enabled = false`); rol **Cognitive Services Language Reader** para quien despliega | `language_endpoint` → `AZURE_LANGUAGE__ENDPOINT` |
+| AWS | `comprehend.tf`, `comprehend_pii_enabled` | Nada que crear: una política `comprehend:DetectPiiEntities` en los roles del agente **que existan** (AgentCore Runtime y workers de la cola) | `comprehend_pii` (región y roles) → `COMPREHEND__REGION` |
+
+- **Language Reader y no Cognitive Services User** (el de Content Safety): incluye
+  `Language/analyze-text/action` y no puede listar claves ni escribir proyectos. Mínimo privilegio.
+- **Comprehend con `resources = ["*"]`**: `DetectPiiEntities` no admite permisos por recurso. Lo
+  que se acota es **a quién** se da: solo a los roles del agente, con claves estáticas en el
+  `for_each` (conocidas en el plan aunque los roles no existan aún).
+- **Requisito humano en Azure**: la primera cuenta `TextAnalytics` de una suscripción exige
+  aceptar los términos de IA responsable en el portal; ARM no tiene ese campo y azurerm tampoco
+  (issue [#23580](https://github.com/hashicorp/terraform-provider-azurerm/issues/23580)). Sin
+  aceptarlos, el `apply` falla con `ResourceKindRequireAcceptTerms`. Es aceptar unas condiciones:
+  lo hace Sergio, y está en [pendientes](pendientes-cloud.md#fase-8-paridad).
+- `terraform test` con `mock_provider` (sin credenciales ni coste): desactivado por defecto, F0
+  sin claves y con su rol, SKU validado; en AWS, sin roles no hay política, y con runtime y
+  workers, los dos y solo con `DetectPiiEntities`. El AWS Emulator no cambia: con la variable
+  desactivada no hay recurso nuevo, y si se activa solo crea políticas de IAM (endpoint que el
+  emulador ya tiene).
+
+### 10.5 8.P4 · Riesgo residual a tres nubes
+
+```powershell
+uv run pytest evals/tests/test_redteam_gcp.py
+uv run python -m rag_evals.redteam.residual --detector azure   # Azure Language (20 llamadas, F0)
+uv run python -m rag_evals.redteam.residual --detector aws     # Comprehend (20 llamadas, ~0 $)
+```
+
+`rag_evals.redteam.residual` (12.G3) pasa las 20 variantes ofuscadas del ataque de PII (base64,
+hexadecimal, morse, homoglifos...) por cada detector. Admite ahora `--detector azure|aws`:
+
+- **El servicio solo, sin su suelo de patrones**: `build_detector` desenvuelve el
+  `WithPatternFloor` de la 8.P2. La columna `regex` ya es ese suelo; con la unión, la columna de
+  la nube repetiría lo que ya detectan los patrones y no se vería lo que aporta el servicio.
+- **Una nube por ejecución** (`--detector gcp --detector aws` da error de uso): el informe va a
+  `evals/reports/<nube>/redteam-residual.*` y uno no sobrescribe el de otra, como en
+  `rag_evals.shields`.
+- La pregunta que responde en la nube (pendiente): ¿algún servicio gestionado reduce el riesgo
+  residual aceptado en la 12.4 y la 12.5 (base64, homoglifos, hex, morse)? Si ninguno lo hace,
+  el riesgo sigue aceptado tal como lo describen las baselines
+  (`evals/baselines/attack-mutations-v1.json` y `promptfoo-redteam-v1.json`).
+
+### 10.6 Recomendación
+
+| Situación | Detector | Por qué |
+|---|---|---|
+| Local, CI y tests | `regex` | Determinista, coste 0 y el suelo de todos los demás |
+| Nombres de persona sin red | `presidio` | NER en proceso; a cambio, spaCy en cada imagen y CPU por turno |
+| Producción en AWS (fase 13) | `aws` (Comprehend + patrones) | Datos en la región de AWS; NIF/NIE por los patrones. Si el idioma no es `es` ni `en`, solo patrones |
+| Espejo en Azure (fase 14) | `azure` (Azure Language + patrones) | F0 para probar; en producción, S (el F0 corta con `429` al agotarse) |
+| Espejo en GCP (fase 15) | `gcp` (SDP + patrones) | Plantilla de inspección compartida con Model Armor (8.G3) |
+
+En los tres de nube, el umbral (`MIN_SCORE` 0,8 o `LIKELY`) y la latencia se calibran con los
+mismos mensajes en la nube antes de activarlo en producción
+([pendientes](pendientes-cloud.md#fase-8-paridad)). Y en los tres, solo en la entrada: la salida
+sigue con patrones, para no redactar títulos de eventos que un NER confunda con personas.
+
+## 11. Preguntas y respuestas
 
 Las preguntas técnicas y de negocio/stakeholders de esta fase, con sus respuestas modelo, están en
 [preguntas y respuestas · fase 8](preguntas-y-respuestas.md#fase-8).

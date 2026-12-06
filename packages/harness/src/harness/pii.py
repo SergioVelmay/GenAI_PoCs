@@ -2,7 +2,9 @@
 
 `PiiDetector` es un puerto: `RegexPiiDetector` (determinista, sin dependencias, con validación
 de checksum en NIF/NIE y tarjetas), `PresidioPiiDetector` (NER de spaCy para nombres, en el extra
-`pii`) o `SensitiveDataProtectionPiiDetector` (servicio de GCP, 8.G2). Se redacta con
+`pii`) o uno de servicio: `SensitiveDataProtectionPiiDetector` (GCP, 8.G2),
+`AzureLanguagePiiDetector` (Azure Language, 8.P1) o `ComprehendPiiDetector` (AWS, 8.P2), los
+tres unidos a los patrones con `WithPatternFloor`. Se redacta con
 marcadores tipados (`<EMAIL_ADDRESS>`) para que el texto siga teniendo sentido para el modelo
 sin contener el dato.
 """
@@ -121,6 +123,23 @@ class RegexPiiDetector:
             if _NIF_LETTERS[number % 23] == match.group(3).upper():
                 spans.append(PiiSpan("ES_NIE", match.start(), match.end()))
         return spans
+
+
+class WithPatternFloor:
+    """Unión de un detector de servicio y los patrones con checksum (pasada 8.P2).
+
+    Ningún servicio cubre todo lo que cubren los patrones: Comprehend no tiene NIF/NIE y en Azure
+    Language el NIE no está documentado. Con la unión, el detector gestionado solo puede añadir
+    redacciones (nombres) y nunca perder las deterministas. Si el servicio no responde, el error
+    sube tal cual: `pii_filter` redacta con patrones y lo marca con `pii_fallback`."""
+
+    def __init__(self, service: PiiDetector) -> None:
+        self.service = service
+        self._patterns = RegexPiiDetector()
+
+    def analyze(self, text: str, language: str) -> list[PiiSpan]:
+        spans = self.service.analyze(text, language)
+        return [*spans, *self._patterns.analyze(text, language)]
 
 
 def redact(text: str, spans: Sequence[PiiSpan]) -> str:

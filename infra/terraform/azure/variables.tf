@@ -299,6 +299,23 @@ variable "content_safety_sku" {
   default     = "F0"
 }
 
+variable "language_enabled" {
+  description = "Pasada 8.P3: crea Azure Language (TextAnalytics) para el detector de PII del harness."
+  type        = bool
+  default     = false
+}
+
+variable "language_sku" {
+  description = "F0 (5.000 registros de texto al mes, sin excedentes: corta con 429) o S (pago por uso)."
+  type        = string
+  default     = "F0"
+
+  validation {
+    condition     = contains(["F0", "S"], var.language_sku)
+    error_message = "language_sku debe ser F0 o S."
+  }
+}
+
 variable "queue_workers_enabled" {
   description = "Fase 10.6: workers de casos en Container Apps con autoescalado KEDA por la cola support.emails."
   type        = bool

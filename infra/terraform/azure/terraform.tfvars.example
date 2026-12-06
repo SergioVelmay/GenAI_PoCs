@@ -29,6 +29,9 @@ foundry_memory_enabled = false
 
 # Fase 8.4: Content Safety F0 (gratuito, cuota mensual limitada; 1 por suscripción).
 content_safety_enabled = true
+# Pasada 8.P: Azure Language F0 para el detector de PII (5.000 registros al mes; 1 por suscripción).
+# Antes del primer apply, aceptar los términos de IA responsable en el portal (pendientes-cloud.md).
+language_enabled = false
 
 # Fase 6.4: APIM como MCP gateway (~50 $/mes). Requiere los servidores MCP en HTTPS (fase 14).
 apim_enabled = false

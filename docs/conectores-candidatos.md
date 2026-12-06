@@ -19,8 +19,9 @@ el código es solo en comentarios de equivalencias (`infra/terraform/gcp/workflo
 - **APIM** existe como **MCP gateway** (fase 6.4, `apim_enabled`), no como AI gateway delante de
   Azure OpenAI.
 - **AWS** detecta PII dentro del escudo (Bedrock Guardrails, `sensitive_information_policy_config`
-  en `infra/terraform/aws/guardrails.tf`), pero no como detector de `GUARDRAILS__PII`, que hoy
-  admite `regex`, `presidio` y `gcp` (Sensitive Data Protection).
+  en `infra/terraform/aws/guardrails.tf`), pero no como detector de `GUARDRAILS__PII`, que
+  admitía `regex`, `presidio` y `gcp` (Sensitive Data Protection). Desde la 8.P, también `azure`
+  (Azure Language) y `aws` (Comprehend).
 - **Eventarc** solo se usa como disparador del workflow de revisión humana (9.G5).
 - **GCP** ya usa el *layout parser* dentro de Agent Search (4.G), pero no un parser gestionado
   antes del troceo propio.
@@ -44,7 +45,7 @@ Una nube lo tiene implementado y las otras no.
 | 5.P | Carril A de evals en Azure (Foundry Evaluation) y GCP (Gen AI Evaluation Service) | **Bedrock Evaluations** (AWS). Antes asignado a la fase 13: se adelanta aquí (**hecho** en la 5.P, 28-11-2026: [fase 5 · 10](fase-5-evals.md#10-paridad-pasada-5p)) | Juez y evals de `rag_evals` | M |
 | 6.P | Registro de servidores MCP en GCP (Agent Registry, 6.G) | **API Center** (Azure) y **AWS Agent Registry** (GA el 31-08-2026; comprobado al iniciar la 6.P). **Hecho** en la 6.P (29-11-2026: [fase 6 · 10](fase-6-tools-mcp.md#10-paridad-pasada-6p)) | Terraform + registros desde los contratos | S |
 | 7.P | Memoria gestionada en AWS (AgentCore Memory) y GCP (Memory Bank) | **Memoria de Foundry** (Azure, preview). **Hecho** en la 7.P (30-11-2026: [fase 7 · 11](fase-7-agentes.md#11-paridad-pasada-7p)), con escritura directa y una fábrica de memoria para las tres nubes | Memoria del agente (`adapters/agentcore_memory.py`, `adapters/memory_bank.py`) | S–M |
-| 8.P | PII gestionado en GCP (Sensitive Data Protection) | **Azure AI Language (PII)** y **Amazon Comprehend (PII)** en `GUARDRAILS__PII` | Detector de PII (`harness/pii.py`) | S c/u |
+| 8.P | PII gestionado en GCP (Sensitive Data Protection) | **Azure AI Language (PII)** y **Amazon Comprehend (PII)** en `GUARDRAILS__PII`. **Hecho** en la 8.P (06-12-2026: [fase 8 · 10](fase-8-harness.md#10-paridad-pasada-8p)), con el suelo de patrones unido a los tres detectores de nube | Detector de PII (`harness/pii.py`) | S c/u |
 | 9.P | Espera humana con plazo en GCP (Workflows con `await_callback`, 9.G5) | **Step Functions** (`.waitForTaskToken` + `TimeoutSeconds`) y **Durable Functions** (`WaitForExternalEvent` + temporizador). Estaba en "Ideas aparcadas" | `ReviewHandler`, `CaseReviewService` (ya comunes) | M c/u |
 | 12.P | Prompts versionados en Langfuse y Agent Platform (12.G4) | **Prompts de Foundry** y **Bedrock Prompt Management** | `PromptStorePort` | S c/u |
 | 12.P | Experimentos en MLflow local y Vertex AI Experiments | **MLflow gestionado de SageMaker y de Azure ML** (hoy solo se menciona que cambia la URI) | `ExperimentTrackerPort` | S–M |

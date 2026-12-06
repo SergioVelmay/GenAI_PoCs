@@ -54,6 +54,7 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Memoria a largo plazo con escritura directa (7.P) | Memoria de Foundry (preview: `create_memory`/`update_memory`, *scope*, TTL al crear) | AgentCore Memory (`BatchCreateMemoryRecords` en un *namespace*) | Memory Bank (`memories.create` con *scope*) |
 | Identidad del agente desplegado | Identidad gestionada | Rol de IAM del AgentCore Runtime | Agent Identity (principal SPIFFE por agente) + política de acceso de IAM v3 por tool |
 | Guardrails | Content Safety, Prompt Shields | Bedrock Guardrails | Model Armor, Sensitive Data Protection, *safety settings* de Gemini |
+| Detección de PII (API aparte) | Azure Language (PII de texto) | Comprehend (`DetectPiiEntities`) | Sensitive Data Protection (`inspect_content`) |
 | Gateway de APIs/MCP | API Management (AI Gateway) | API Gateway, AgentCore Gateway | Apigee (proxy MCP con `ParsePayload`), Agent Gateway + Agent Registry (salida gobernada; Cloud Run en Limited Preview) |
 | Registro de servidores MCP (6.P) | API Center (`kind = mcp`, endpoint `v0.1/servers`; catálogo privado de Foundry en preview) | AWS Agent Registry (GA; registros `mcpServer` con aprobación) | Agent Registry (toolspec; obligatorio para Agent Gateway) |
 | Política por tool y por argumento (6.P) | APIM: expresión C# sobre el JSON-RPC | AgentCore Policy (Cedar, deny por defecto, `LOG_ONLY`/`ENFORCE`) | IAM v3 por tool en Agent Gateway; Apigee (`ExtractVariables` + condición); Semantic Governance Policies (juez LLM, preview) |
@@ -1001,6 +1002,24 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    primero en modo solo inspección con registros, para medir falsos positivos y coste en tokens
    antes de bloquear; los registros del texto evaluado los dejo apagados en la plantilla del
    harness porque llevan PII.
+10. **¿Qué detector de PII gestionado usarías en AWS y qué le falta para un marketplace con clientes
+    en España?** Amazon Comprehend (`DetectPiiEntities`), detrás del mismo puerto que SDP y Azure
+    Language. Le faltan dos cosas: solo admite español e inglés y no tiene tipos de España
+    (NIF/NIE). Por eso nunca va solo: el harness une el servicio con los patrones con checksum
+    (`WithPatternFloor`), de modo que el gestionado solo **añade** redacciones (nombres) y nunca
+    pierde las deterministas. En Azure, el equivalente es Azure Language (`ESDNI`,
+    `ESTaxIdentificationNumber`, pidiéndolas explícitamente); en GCP, Sensitive Data Protection.
+11. **Los tres servicios devuelven posiciones del dato. ¿Dónde está la trampa? (Azure)** En qué
+    cuentan. Un `str` de Python se indexa por *codepoint*; Azure Language cuenta por defecto en
+    grafemas (`TextElements_v8`) y un emoji antes del dato desplazaría la redacción, así que pido
+    `stringIndexType=UnicodeCodePoint` y, como Azure devuelve el texto detectado, compruebo que el
+    corte coincide: si no, la respuesta no es fiable y redacto con patrones. SDP da
+    `codepoint_range`; en Comprehend (AWS) lo confirmo en la nube con un emoji delante del dato.
+12. **¿Por qué el detector de Comprehend no reintenta? (AWS)** Porque está en el camino de cada turno.
+    El modo `standard` de botocore reintentaría un *throttling* hasta tres veces y el usuario
+    esperaría segundos; con un solo intento y un tope de tiempo, si el servicio no responde, se
+    redacta con patrones al momento y el turno lo marca con `pii_fallback`. Lo que se pierde en ese
+    turno son los nombres, y queda medido.
 
 ### Negocio y stakeholders
 
@@ -1026,6 +1045,18 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    que cada mensaje corto cuenta como 1 KB) y falsos positivos (en un marketplace de eventos, un
    nombre de artista no es un dato personal del cliente). Lo decidiría con una prueba sobre
    mensajes reales anonimizados frente a la regex y Presidio, no por catálogo.
+6. **Dirección pregunta por qué hay tres detectores de PII distintos, uno por nube, si "hacen lo
+   mismo".** Porque cada despliegue (AWS en producción, Azure y GCP en espejo) debe procesar los
+   datos personales en su propia nube y región, sin mandar texto de clientes a otra para
+   redactarlo: es residencia de datos, no gusto técnico. El coste es mínimo (Comprehend cobra
+   0,0003 $ por mensaje corto y Azure Language tiene 5.000 registros al mes gratis) y el riesgo de
+   tener tres está acotado: un solo puerto, los mismos marcadores y el mismo suelo de patrones en
+   los tres, con las mismas pruebas de ataque.
+7. **Legal pregunta si usar Azure Language exige algo más que desplegarlo.** Sí: la primera cuenta
+   de Language de la suscripción pide aceptar los términos de IA responsable de Microsoft en el
+   portal, y eso no se puede automatizar con Terraform. Es una decisión de una persona con
+   autoridad para aceptar condiciones, así que la apunto como tarea humana previa al despliegue,
+   igual que una licencia, y no como un paso técnico más.
 
 <a id="checkpoint-8-9"></a>
 
