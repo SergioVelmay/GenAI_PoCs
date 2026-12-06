@@ -93,7 +93,33 @@ def build_pii_detector(settings: Settings) -> PiiDetector:
             inspect_template=template,
             timeout_seconds=sdp.timeout_seconds,
         )
+    if settings.guardrails.pii == "azure":
+        return _azure_language_detector(settings)
     return RegexPiiDetector()
+
+
+def _azure_language_detector(settings: Settings) -> PiiDetector:
+    import httpx
+
+    from harness.pii_azure import AzureLanguagePiiDetector, api_key_auth, entra_id_auth
+
+    config = settings.azure_language
+    if not config.endpoint:
+        raise ValueError("Falta AZURE_LANGUAGE__ENDPOINT.")
+    if config.api_key:
+        auth = api_key_auth(config.api_key.get_secret_value())
+    else:
+        from azure.identity import DefaultAzureCredential
+
+        auth = entra_id_auth(DefaultAzureCredential())
+    # Un cliente para toda la vida del proceso (conexiones reutilizadas), como el de SDP.
+    return AzureLanguagePiiDetector(
+        httpx.Client(),
+        endpoint=config.endpoint,
+        auth=auth,
+        min_score=config.min_score,
+        timeout_seconds=config.timeout_seconds,
+    )
 
 
 @asynccontextmanager

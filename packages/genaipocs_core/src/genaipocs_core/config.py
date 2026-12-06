@@ -648,7 +648,8 @@ class GuardrailsSettings(BaseModel):
     # gcp: Model Armor (8.G1).
     shield: Literal["heuristic", "azure", "bedrock", "gcp"] = "heuristic"
     # presidio exige `uv sync --all-packages --extra pii`. gcp: Sensitive Data Protection (8.G2).
-    pii: Literal["regex", "presidio", "gcp"] = "regex"
+    # azure: Azure Language (8.P1).
+    pii: Literal["regex", "presidio", "gcp", "azure"] = "regex"
     # False = si el escudo no responde, se bloquea (falla cerrado).
     fail_open: bool = False
 
@@ -657,6 +658,22 @@ class ContentSafetySettings(BaseModel):
     endpoint: str = ""  # https://<recurso>.cognitiveservices.azure.com
     # None => Entra ID (rol "Cognitive Services User"), sin claves.
     api_key: SecretStr | None = None
+
+
+class AzureLanguageSettings(BaseModel):
+    """Azure Language (PII de texto) como detector de PII del harness (8.P1).
+
+    Cuenta `TextAnalytics` de `language.tf` (F0: 5.000 registros de texto al mes gratis; un
+    registro = 1.000 caracteres)."""
+
+    endpoint: str = ""  # https://<recurso>.cognitiveservices.azure.com
+    # None => Entra ID (rol "Cognitive Services Language Reader"), sin claves.
+    api_key: SecretStr | None = None
+    # Confianza mínima de una entidad. 0,8 equivale al LIKELY de SDP; lo estructurado que quede
+    # por debajo lo cubren los patrones con checksum. Se calibra en la nube.
+    min_score: float = Field(default=0.8, ge=0.0, le=1.0)
+    # Si no responde a tiempo, el filtro redacta con patrones (`pii_fallback`).
+    timeout_seconds: float = Field(default=5.0, gt=0)
 
 
 class BedrockGuardrailSettings(BaseModel):
@@ -740,6 +757,7 @@ class Settings(BaseSettings):
     a2a: A2ASettings = A2ASettings()
     guardrails: GuardrailsSettings = GuardrailsSettings()
     content_safety: ContentSafetySettings = ContentSafetySettings()
+    azure_language: AzureLanguageSettings = AzureLanguageSettings()
     bedrock_guardrail: BedrockGuardrailSettings = BedrockGuardrailSettings()
     gcp_model_armor: GcpModelArmorSettings = GcpModelArmorSettings()
     gcp_sensitive_data: GcpSensitiveDataSettings = GcpSensitiveDataSettings()

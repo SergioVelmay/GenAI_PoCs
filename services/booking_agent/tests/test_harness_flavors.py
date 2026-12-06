@@ -273,6 +273,27 @@ def test_gcp_pii_detector_requires_the_project() -> None:
         build_pii_detector(settings)
 
 
+def test_azure_pii_detector_requires_the_endpoint_and_takes_the_key_if_set() -> None:
+    from pydantic import SecretStr
+
+    from booking_agent.guardrails import build_pii_detector
+    from genaipocs_core.config import AzureLanguageSettings, GuardrailsSettings, Settings
+    from harness.pii_azure import AzureLanguagePiiDetector
+
+    guardrails = GuardrailsSettings(pii="azure")
+    settings = Settings(
+        _env_file=None, guardrails=guardrails, azure_language=AzureLanguageSettings()
+    )
+    with pytest.raises(ValueError, match="AZURE_LANGUAGE__ENDPOINT"):
+        build_pii_detector(settings)
+
+    language = AzureLanguageSettings(
+        endpoint="https://lang.cognitiveservices.azure.com", api_key=SecretStr("k")
+    )
+    settings = Settings(_env_file=None, guardrails=guardrails, azure_language=language)
+    assert isinstance(build_pii_detector(settings), AzureLanguagePiiDetector)
+
+
 # ------------------------------------------------------------------------------------------------
 # Fase 11.G3: los spans propios de los frameworks, con el proveedor global de OTel.
 #

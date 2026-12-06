@@ -338,6 +338,15 @@ los 24 textos son unos pocos miles).
 - [ ] **Floor setting de Gemini** (8.G3, tokens de Model Armor por cada llamada a Gemini): `model_armor_floor_setting_enabled = true` en `INSPECT_ONLY`, unas llamadas con `LLM_PROVIDER=gcp` (una con un jailbreak) y leer los registros en Cloud Logging. Comprobar: si se aplica a Gemini en el endpoint `global` (la integración por plantilla no lo admite), el formato del registro, el coste en tokens y qué queda en el proyecto tras `destroy` (si la *floor setting* sigue activa, desactivarla con `gcloud model-armor floorsettings update`).
 - [ ] **Sensitive Data Protection frente a regex y Presidio** (8.G2, céntimos o 0 dentro de 1 GB): con `GUARDRAILS__PII=gcp`, los casos de PII de `attack-scenarios-v1` y de las mutaciones de la 12.4, más mensajes con nombres de artistas y de eventos. Comprobar: qué detecta `PERSON_NAME` en español con `LIKELY` y con `POSSIBLE` (falsos positivos en títulos), que `codepoint_range` coincide con el texto con tildes y emojis, la latencia de `inspect_content` en `europe-west4` con y sin `PERSON_NAME` (¿cabe en cada turno?), que `roles/dlp.user` basta y el coste real por mensaje corto (mínimo de 1 KB). Capturar una respuesta real para los dobles de `test_pii_gcp.py`.
 
+<a id="fase-8-paridad"></a>
+
+### Paridad (pasada 8.P)
+
+Detectores de PII gestionados en Azure y AWS ([doc](fase-8-harness.md#10-paridad-pasada-8p)).
+Coste estimado: 0 dentro de las cuotas gratuitas (F0 de Azure Language: 5.000 registros al mes).
+
+- [ ] **Azure Language frente a regex, Presidio y SDP** (8.P1; requiere la cuenta de la 8.P3 y `AZURE_LANGUAGE__ENDPOINT`): con `GUARDRAILS__PII=azure`, los mismos casos que SDP (PII de `attack-scenarios-v1`, mutaciones de la 12.4, nombres de artistas y de eventos). Comprobar: que la API GA `2026-05-01` acepta `stringIndexType=UnicodeCodePoint` y `redactionPolicies` con `noMask` (si da `400`, quitarlo y anotarlo), que `offset`/`length` cuadran con `text` con tildes y emojis, si `ESDNI` o `ESTaxIdentificationNumber` detectan el NIE, qué puntuación da `Person` a nombres de artistas (calibrar `AZURE_LANGUAGE__MIN_SCORE`), la latencia en `swedencentral`, que `Cognitive Services Language Reader` basta con Entra ID y qué pasa al agotar el F0 (`429` → `pii_fallback`). Capturar una respuesta real para los dobles de `test_pii_azure.py`.
+
 ## Fase 9 · Multi-agente ([doc](fase-9-multiagente.md))
 
 - [ ] Eval multi-agente con modelo real: `uv run python -m rag_evals.multiagent --mode llm --budget-usd 0.20` (precisión del triaje del modelo, que en modo guionizado no se mide). Ampliar el dataset con emails sintéticos reales (`data/synthetic/support_emails.jsonl` trae `expected_intent`).

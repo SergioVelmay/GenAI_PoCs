@@ -391,6 +391,29 @@ def test_bedrock_eval_needs_terraform_outputs_and_rejects_a_bad_threshold(
         Settings(_env_file=None)
 
 
+def test_pii_detector_is_local_by_default_and_azure_language_needs_its_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """8.P1: Azure Language solo por configuración; sin clave, Entra ID."""
+    for name in [n for n in os.environ if n.upper().startswith(("GUARDRAILS__", "AZURE_LANG"))]:
+        monkeypatch.delenv(name)
+    settings = Settings(_env_file=None)
+    assert settings.guardrails.pii == "regex"
+    language = settings.azure_language
+    assert (language.endpoint, language.api_key) == ("", None)
+    assert (language.min_score, language.timeout_seconds) == (0.8, 5.0)
+
+    monkeypatch.setenv("GUARDRAILS__PII", "azure")
+    monkeypatch.setenv("AZURE_LANGUAGE__ENDPOINT", "https://lang.cognitiveservices.azure.com")
+    settings = Settings(_env_file=None)
+    assert settings.guardrails.pii == "azure"
+    assert settings.azure_language.endpoint.startswith("https://lang.")
+
+    monkeypatch.setenv("AZURE_LANGUAGE__MIN_SCORE", "1.5")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_gcp_agent_platform_is_local_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """7.G3: sin motores, memoria en el proceso y el sabor `agentplatform` con su emulador."""
     platform = Settings(_env_file=None).gcp_agent_platform

@@ -345,7 +345,65 @@ uv run python -m rag_evals.attacks --mode llm --budget-usd 0.20               # 
 - Doc a tres nubes: comparativa con columna GCP (§4), nueve sabores en los ataques (§5) y
   pendientes de GCP (§8).
 
-## 10. Preguntas y respuestas
+## 10. Paridad (pasada 8.P)
+
+**Objetivo:** que las tres nubes tengan un **detector de PII gestionado** detrás de
+`GUARDRAILS__PII`. GCP lo tenía (Sensitive Data Protection, 8.G2); faltaban **Azure Language**
+(`azure`) y **Amazon Comprehend** (`aws`). Mismo puerto (`PiiDetector`), mismos marcadores y la
+misma caída a patrones. Coste 0: todo con dobles; lo real va a
+[pendientes](pendientes-cloud.md#fase-8-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 8.P1 | (este) | Detector de PII con Azure Language (`GUARDRAILS__PII=azure`) |
+
+### 10.1 Verificación previa (05-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| [Comprehend](https://docs.aws.amazon.com/comprehend/latest/dg/comprehend-availability-change.html) | El 30-04-2026 pasaron a mantenimiento *topic modeling*, detección de eventos y clasificación de *prompts*; la PII sigue disponible para cuentas nuevas | Comprehend, como estaba previsto |
+| [`DetectPiiEntities`](https://docs.aws.amazon.com/comprehend/latest/APIReference/API_DetectPiiEntities.html) y [tipos](https://docs.aws.amazon.com/comprehend/latest/dg/how-pii.html) | Solo `en` y `es`, 100 KB por llamada, **sin tipos de España** (NIF/NIE) | Suelo de patrones en unión con el servicio (decisión de Sergio del 05-12-2026, 8.P2) |
+| `boto3` 1.43.108 | `detect_pii_entities` → `Score`, `Type`, `BeginOffset`, `EndOffset`; sin *stubs* de mypy para Comprehend | `Protocol` del cliente y `Stubber` de botocore: sin dependencias nuevas |
+| [Azure Language PII](https://learn.microsoft.com/en-us/azure/ai-services/language-service/personally-identifiable-information/how-to/redact-text-pii) | Ahora "Azure Language in Foundry Tools". API GA `2026-05-01` (preview `2026-05-15-preview`); clave o Entra ID (`cognitiveservices.azure.com/.default`) | La GA; la redacción la hace el harness (sin las políticas de la preview) |
+| [Categorías](https://learn.microsoft.com/en-us/azure/ai-services/language-service/personally-identifiable-information/concepts/entity-categories) | `ESDNI` y `ESTaxIdentificationNumber` solo si se piden en `piiCategories`; no se documenta si cubren el NIE | Lista explícita, como Presidio; el NIE lo cubre el suelo de patrones y se comprueba en la nube |
+| `stringIndexType` | Por defecto `TextElements_v8` (grafemas) | `UnicodeCodePoint` y comprobación de que `text` coincide con el corte |
+| Cuenta Foundry (`AIServices`) | Para PII de texto no está documentado (la PII de documentos exige un recurso propio de Language) | Cuenta propia `TextAnalytics` F0 (decisión de Sergio del 05-12-2026, 8.P3) |
+| Precios ([AWS](https://aws.amazon.com/comprehend/pricing/), [Azure](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/language-service/)) | Comprehend: 0,0001 $ por 100 caracteres, mínimo 300 por llamada, 5 M de caracteres al mes gratis 12 meses. Azure: F0 con 5.000 registros al mes (1 registro = 1.000 caracteres) | Validación en la nube por ~0 $ |
+
+### 10.2 8.P1 · PII con Azure Language
+
+```powershell
+uv run pytest packages/harness/tests/test_pii_azure.py
+```
+
+`harness/pii_azure.py` (`AzureLanguagePiiDetector`) implementa `PiiDetector` con
+`POST {endpoint}/language/:analyze-text?api-version=2026-05-01` (`PiiEntityRecognition`) y un
+cliente `httpx` síncrono (el filtro ya lo saca del bucle de eventos). Se activa con
+`GUARDRAILS__PII=azure` y `AZURE_LANGUAGE__ENDPOINT`.
+
+| Parámetro | Valor | Por qué |
+|---|---|---|
+| `piiCategories` | `Person`, `Email`, `PhoneNumber`, `CreditCardNumber`, `InternationalBankingAccountNumber`, `ESDNI`, `ESTaxIdentificationNumber`, `IPAddress` | Las de España no salen por defecto; sin direcciones, fechas ni organizaciones (datos de negocio), como Presidio y SDP |
+| `stringIndexType` | `UnicodeCodePoint` | Un `str` de Python se indexa por *codepoint*; con grafemas, un emoji antes del dato desplaza la redacción |
+| `loggingOptOut` | `true` | Que el servicio no guarde el texto para diagnóstico |
+| `redactionPolicies` | `noMask` | Sin `redactedText`: el texto entero no viaja de vuelta |
+| Umbral | `AZURE_LANGUAGE__MIN_SCORE` (0,8), en el cliente | `confidenceScoreThreshold` solo está en la preview; 0,8 equivale al `LIKELY` de SDP |
+
+- **Mismos marcadores que Presidio** (`Person` → `<PERSON>`, `ESDNI` → `<ES_NIF>`...): el texto
+  que ve el modelo no depende del detector.
+- **El dato vuelve** (`text` de cada entidad; Azure no tiene el `include_quote=False` de SDP). Se
+  aprovecha como control: si la posición no corta exactamente ese texto, la respuesta no es
+  fiable (`PiiUnavailableError`) y se redacta con patrones.
+- **No disponible** (y caída a patrones con `pii_fallback`): error HTTP, *throttling* del F0
+  (`429`, el F0 no cobra excedentes: corta), *timeout* (`AZURE_LANGUAGE__TIMEOUT_SECONDS`), un
+  error por documento, una entidad incompleta y textos de más de 5.120 caracteres (límite de la
+  llamada síncrona).
+- **Sin claves** por defecto: `AZURE_LANGUAGE__API_KEY` vacía = Entra ID con
+  `DefaultAzureCredential`, con el token cacheado hasta 5 minutos antes de caducar (no uno por
+  mensaje).
+- Como con Presidio y SDP, solo en la entrada: la salida sigue con patrones (`guarded_agent`).
+
+## 11. Preguntas y respuestas
 
 Las preguntas técnicas y de negocio/stakeholders de esta fase, con sus respuestas modelo, están en
 [preguntas y respuestas · fase 8](preguntas-y-respuestas.md#fase-8).

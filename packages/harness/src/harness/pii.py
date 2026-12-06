@@ -2,7 +2,8 @@
 
 `PiiDetector` es un puerto: `RegexPiiDetector` (determinista, sin dependencias, con validación
 de checksum en NIF/NIE y tarjetas), `PresidioPiiDetector` (NER de spaCy para nombres, en el extra
-`pii`) o `SensitiveDataProtectionPiiDetector` (servicio de GCP, 8.G2). Se redacta con
+`pii`), `SensitiveDataProtectionPiiDetector` (servicio de GCP, 8.G2) o
+`AzureLanguagePiiDetector` (Azure Language, 8.P1). Se redacta con
 marcadores tipados (`<EMAIL_ADDRESS>`) para que el texto siga teniendo sentido para el modelo
 sin contener el dato.
 """
