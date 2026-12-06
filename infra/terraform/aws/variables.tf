@@ -292,3 +292,22 @@ variable "bedrock_evals_retention_days" {
     error_message = "Al menos un día: el job tiene que poder leer el dataset y escribir el resultado."
   }
 }
+
+# ---------- Pasada 9.P1: espera humana con SLA (case_review.tf) ----------
+
+variable "case_review_enabled" {
+  description = "Colas de revisión, máquina de estados de Step Functions y Pipe desde case-outcomes (~0 $ en reposo)."
+  type        = bool
+  default     = false
+}
+
+variable "review_sla_seconds" {
+  description = "Plazo para decidir un caso pendiente; al vencer, el dominio lo escala (12 h, como en GCP)."
+  type        = number
+  default     = 43200
+
+  validation {
+    condition     = var.review_sla_seconds >= 60 && var.review_sla_seconds <= 2592000
+    error_message = "Entre 1 minuto y 30 días (el mismo rango que en GCP; Step Functions admite hasta un año)."
+  }
+}

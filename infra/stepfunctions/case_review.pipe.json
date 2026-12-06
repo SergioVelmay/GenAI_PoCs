@@ -1,0 +1,8 @@
+{
+  "filter": {
+    "body": {
+      "status": ["pending_approval"]
+    }
+  },
+  "input_template": "{\"case_id\": <$.body.case_id>, \"specialist\": <$.body.specialist>, \"status\": <$.body.status>}"
+}

@@ -244,7 +244,7 @@ Hallazgos que dejaron test de regresión:
 | Pieza | Azure | AWS | GCP | Nuestro código (B) | Framework (C) |
 |---|---|---|---|---|---|
 | Orquestación gestionada (A) | Foundry Agent Service (workflows, tool A2A) | AgentCore Runtime (A2A), Bedrock Agents (*multi-agent collaboration*) | Agent Runtime (A2A), Agent Gateway agente↔agente | Cola + `CaseStore` (coreografía) | LangGraph `StateGraph`; MAF `WorkflowBuilder`; ADK `Workflow` de grafo |
-| Revisión humana | Durable Functions / Logic Apps (idea, no implementada) | Step Functions (`.waitForTaskToken`; idea, no implementada) | **Workflows** (`await_callback` con SLA, 9.G5) | `CaseReviewService` + `ReviewHandler` | `interrupt` / `request_info` / `RequestInput` |
+| Revisión humana | Durable Functions (`WaitForExternalEvent` + temporizador, 9.P2) | **Step Functions** (`.waitForTaskToken` + `TimeoutSeconds`, [9.P1](#8-paridad-pasada-9p)) | **Workflows** (`await_callback` con SLA, 9.G5) | `CaseReviewService` + `ReviewHandler` | `interrupt` / `request_info` / `RequestInput` |
 | Estado y checkpoints | Cosmos DB, PostgreSQL Flexible | DynamoDB, Aurora | Sessions de Agent Platform, Cloud SQL / AlloyDB | `support_cases` (PostgreSQL) | `AsyncPostgresSaver` / `CheckpointStorage` / `DatabaseSessionService` |
 | Agente↔agente | A2A sobre Container Apps | A2A sobre AgentCore o ECS | A2A sobre **Cloud Run** (9.G4) o Agent Runtime | `a2a-sdk` | MAF `agent-framework-a2a` (beta), ADK `RemoteA2aAgent` |
 | Colas | Service Bus (*duplicate detection*) | SQS FIFO (deduplicación), SNS, EventBridge | **Pub/Sub** (*exactly-once*: solo reentregas), Eventarc | `MessageBusPort` (RabbitMQ local) | — |
@@ -514,14 +514,99 @@ flowchart LR
   `case_reviewers` (grupos o la cuenta de la consola). `case.reviews` se suma a los temas del
   orquestador en `pubsub.tf`, con DLQ y exactly-once. APIs nuevas: `run`, `workflows`, `eventarc`.
 - Equivalentes: Step Functions con `.waitForTaskToken` y `TimeoutSeconds` (AWS) y Durable
-  Functions con `WaitForExternalEvent` y un temporizador (Azure). En las dos nubes no está
-  implementado (solo en la comparativa): queda como idea, no como pendiente.
+  Functions con `WaitForExternalEvent` y un temporizador (Azure). Se implementan en la
+  [pasada de paridad](#8-paridad-pasada-9p) (9.P).
 - Tests: 6 del rol `review` (decisión, SLA, decisión tardía, decisión justo antes, duplicado,
   DLQ), 4 de contrato del YAML, 2 de `ApprovalService.expire` y 2 `run` de `terraform test`.
 - Límite: quién decide lo declara el cuerpo del callback (`reviewer`), protegido por IAM
   (`workflows.callbacks.send`); en la fase 15, la consola de operaciones detrás de IAP pondrá la
   identidad verificada.
 
-## 8. Preguntas y respuestas
+## 8. Paridad (pasada 9.P)
+
+**Objetivo:** que las tres nubes tengan la **espera humana con plazo** de la
+[9.G5](#9g5--workflows-espera-humana-con-sla): un orquestador duradero gestionado que avisa a
+operaciones, espera la decisión o el SLA y lo reenvía a `case.reviews`, donde decide el dominio
+(`ReviewHandler` → `CaseReviewService`, sin cambios). GCP lo tenía con Workflows; faltaban **Step
+Functions** (AWS) y **Durable Functions** (Azure). Coste 0: AWS se ejecuta de verdad en el AWS
+Emulator; lo real va a [pendientes](pendientes-cloud.md#fase-9-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 9.P1 | (este) | Step Functions con `.waitForTaskToken` + EventBridge Pipes, Terraform y E2E en el AWS Emulator; antes, `f71f1f6` (`fix:` de los permisos SQS de los workers de ECS) |
+
+### 8.1 Verificación previa (06-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| [`.waitForTaskToken`](https://docs.aws.amazon.com/step-functions/latest/dg/connect-to-resource.html) | Solo en flujos **Standard**; espera hasta 1 año; `TimeoutSeconds` vencido → `States.Timeout` | Standard con `Catch` de `States.Timeout` → `sla_expired` |
+| [Step Functions Local](https://docs.aws.amazon.com/step-functions/latest/dg/sfn-local.html) | "Unsupported"; AWS recomienda TestState (en la nube) | No se usa: el AWS Emulator del repo ejecuta la máquina |
+| AWS Emulator 1.0.569 (sonda) | Ejecuta máquinas Standard con JSONata, token, `SendTaskSuccess` y `TaskTimedOut`; Pipes con filtro; **aplica IAM** (sin política, `sqs:SendMessage` da 403) | E2E local de AWS que también valida los roles |
+| [Pipes → Step Functions](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-input-transformation.html) | Entrega un **array aunque el lote sea de 1**; la plantilla se aplica por registro; el cuerpo de SQS se parsea solo | La máquina lee `$states.input[0]` |
+| [Permisos de Step Functions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsstepfunctions.html) | `SendTaskSuccess` **no admite recurso** (solo `*`) | La llave es el token; la política del revisor solo da `SendTaskSuccess` (sin `SendTaskFailure`) |
+| Provider `aws` 6.67 | `aws_sfn_state_machine` y `aws_pipes_pipe` | Todo en Terraform |
+| Lambda durable functions ([callback](https://docs.aws.amazon.com/durable-execution/sdk-reference/operations/callback/)) | `wait_for_callback` con timeout; SDK 3.1.0 | Equivalente en código de Durable Functions; solo se menciona (decisión de Sergio) |
+
+### 8.2 9.P1 · Step Functions con token y SLA
+
+```powershell
+uv run pytest services/orchestrator/tests/test_case_review_state_machine.py   # contrato, sin nube
+docker compose --profile aws up -d
+uv run pytest -m integration services/orchestrator/tests/test_case_review_sfn_emulator.py
+cd infra/terraform/aws ; terraform test ; terraform test -test-directory=tests-emulator
+```
+
+```mermaid
+flowchart LR
+  OUT[["case-outcomes"]] -->|"Pipe: solo pendientes, solo ids"| SM["Step Functions<br/>case-review"]
+  SM -->|"aviso + token"| REQ[["case-review_requests"]]
+  REQ --> OPS["Operaciones"]
+  OPS -->|"SendTaskSuccess"| SM
+  SM -->|"decisión o sla_expired"| REV[["case-reviews"]]
+  REV --> RH["Rol review<br/>(dominio)"]
+```
+
+| Pieza | Dónde |
+|---|---|
+| Máquina de estados (ASL con JSONata, plantilla de Terraform) | `infra/stepfunctions/case_review.asl.json` |
+| Filtro y plantilla del Pipe (una sola fuente para Terraform y el test) | `infra/stepfunctions/case_review.pipe.json` |
+| Colas con DLQ, máquina, Pipe, roles y política del revisor (`case_review_enabled`) | `infra/terraform/aws/case_review.tf` |
+| Tema de los avisos (`CASE_REVIEW_REQUESTS`, `CaseTopics.review_requests`) | `orchestrator/async_flow.py` |
+
+- **Mismo contrato que Workflows**: avisa con `case_id`, especialista, plazo y cómo devolver la
+  decisión (aquí, el token de la tarea); publica en `case.reviews` `{"kind": "decision", ...}` o
+  `{"kind": "sla_expired", ...}`. Solo `States.Timeout` se convierte en `sla_expired`; cualquier
+  otro error hace fallar la ejecución, no se disfraza de plazo vencido.
+- **Diferencias con GCP** (y por qué):
+
+| Tema | GCP (Workflows) | AWS (Step Functions) |
+|---|---|---|
+| Arranque | Eventarc arranca **siempre**; el workflow termina en el primer paso si no está pendiente | El **filtro del Pipe** solo arranca los pendientes (lo filtrado no se cobra); la máquina lo repite por si alguien la arranca a mano |
+| Qué entra en el historial | El resultado entero (con el borrador) | **Solo ids y estado** (plantilla del Pipe): el borrador no llega a la ejecución |
+| Cómo se decide | POST a la URL del callback (IAM: `workflows.callbacks.send`) | `SendTaskSuccess` con el token (IAM: `states:SendTaskSuccess` sobre `*`) |
+| Qué se reenvía | El cuerpo tal cual | Solo `reviewer`, `approve` y `note` (lo que falte, `null` → DLQ); `kind` y `case_id` los pone la máquina: **un revisor no puede redirigir su decisión a otro caso** (lo prueba el E2E) |
+| Duplicados | Un `case.outcomes` repetido abre dos esperas | Igual: el nombre de la ejecución lo pone Pipes. El dominio absorbe la segunda decisión |
+
+- **Terraform** (`case_review.tf`): tres colas con su DLQ (`case-outcomes`, `case-review_requests`,
+  `case-reviews`, con el nombre de `sqs.queue_name`), máquina **Standard** con logs solo de errores
+  y **sin datos de la ejecución** (ni ids ni tokens), Pipe con `batch_size = 1` y
+  `FIRE_AND_FORGET`, roles con confianza limitada a esta máquina y este Pipe (`aws:SourceArn`) y
+  una política `case-reviewer` para la consola de operaciones (se adjunta en la fase 13). El
+  `review_sla_seconds` tiene el mismo rango que en GCP (1 min a 30 días).
+- **Tests**: 5 de contrato (estado pendiente, SLA, mensajes, el borrador fuera, variables y colas
+  de Terraform), 6 `run` con `mock_provider` (incluido un SLA fuera de rango), un `run` con
+  `apply` real en el emulador y **3 E2E en el emulador** con el adaptador SQS de producción:
+  decisión con token → caso `resolved` y reembolso ejecutado; decisión mal formada → DLQ, caso
+  pendiente y ejecución terminada sin error; SLA de 2 s → `escalated` con la aprobación `expired`,
+  y un resultado ya resuelto no abre espera. Van en el job `aws-emulator` de la CI.
+- **Dos huecos del emulador** encontrados (en AWS funcionan; ver
+  [lecciones](lecciones-aprendidas.md)): pierde las **variables** (`Assign`) al reanudar un
+  `.waitForTaskToken` y su JSONata no tiene `$type`. La máquina pasa el caso por la entrada y la
+  salida de cada estado (el estilo clásico, válido en los dos) y no usa `$type`.
+- **Hallazgo de paso** (`fix:` aparte): el rol de los workers de ECS (10.6) daba permiso sobre
+  `genaipocs-dev-*`, y las colas se llaman `support-emails` y `case-*`: en AWS habrían recibido
+  AccessDenied. Test de regresión en `tests/queue_workers.tftest.hcl`.
+
+## 9. Preguntas y respuestas
 
 Preguntas técnicas y de negocio: [preguntas-y-respuestas.md](preguntas-y-respuestas.md#fase-9).

@@ -375,6 +375,15 @@ pocos casos; Cloud Run escala a cero y se paga por petición; Gemini, céntimos 
 - [ ] **Workflows con callback y SLA** (9.G5, ~0 $): `case_review_workflow_enabled = true`, `review_sla_seconds = 120` y `case_reviewers` con tu usuario o grupo; un caso de reembolso hasta `pending_approval`. Comprobar: el formato real del evento de Eventarc (`event.data.message.data`), que llega el aviso a `case.review_requests.ops`, un POST al `callback_url` con `{reviewer, approve, note}` y token (`gcloud auth print-access-token`) → `case.reviews` → caso `resolved`; y otro caso sin decidir → `sla_expired` → `escalated` con la aprobación `expired`. Ver que los resultados no pendientes terminan en el primer paso (pasos facturados).
 - [ ] **Carril A en GCP**: especialistas desplegados en Agent Runtime con protocolo A2A y Agent Gateway en el tráfico agente↔agente, con el mismo dataset.
 
+<a id="fase-9-paridad"></a>
+
+### Paridad (pasada 9.P)
+
+Coste estimado: ~0 $. Step Functions Standard, por transición (4.000 gratis al mes; ~5 por caso
+pendiente); Pipes, ~0,40 $ por millón de peticiones (las filtradas no se cobran); SQS, por petición.
+
+- [ ] **Step Functions con token y SLA** (9.P1, ~0 $): `case_review_enabled = true` y `review_sla_seconds = 120` en `infra/terraform/aws`; un caso de reembolso hasta `pending_approval` con `ORCHESTRATOR__BROKER=sqs` (el relay publica en `case-outcomes`). Comprobar lo que el AWS Emulator no garantiza: que Pipes entrega un **array** a la máquina (la doc lo dice; el emulador también), que las **variables** (`Assign`) sí sobreviven a la espera en AWS (el emulador las pierde: si es así, se podría volver a ellas), que solo los pendientes arrancan ejecución (métricas del Pipe) y que el historial no lleva el borrador. Decidir con `aws stepfunctions send-task-success --task-token ... --task-output '{"reviewer": "ops-ana", "approve": true}'` con un rol que solo tenga la política `case-reviewer` → caso `resolved`; otro caso sin decidir → `escalated` con la aprobación `expired`. Ver que los logs de errores no llevan datos de la ejecución.
+
 ## Fase 10 · Escala ([doc](fase-10-escala.md))
 
 - [ ] Calibrar el umbral de la caché semántica con embeddings reales: `uv run python -m rag_evals.semantic_cache --embeddings azure --budget-usd 0.01` (~0,00003 $). Añadir el umbral resultante a `CALIBRATED_THRESHOLDS` (`azure`); hasta entonces, con embeddings de Azure la caché no se activa. Repetir con Titan (`bedrock`).
