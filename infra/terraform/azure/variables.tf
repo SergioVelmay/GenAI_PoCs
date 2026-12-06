@@ -359,3 +359,23 @@ variable "llm_daily_budget_usd" {
   type        = number
   default     = 20
 }
+
+# ---------- Pasada 9.P3: espera humana con SLA (case_review.tf) ----------
+
+variable "case_review_enabled" {
+  description = "Colas de revisión y Durable Functions en Flex Consumption desde case.outcomes (~0 € en reposo)."
+  type        = bool
+  default     = false
+}
+
+variable "review_sla_seconds" {
+  description = "Plazo para decidir un caso pendiente; al vencer, el dominio lo escala (12 h, como en AWS y GCP)."
+  type        = number
+  default     = 43200
+
+  validation {
+    # El mínimo de 60 s lo exige también la app (review_functions.orchestration.case_to_review).
+    condition     = var.review_sla_seconds >= 60 && var.review_sla_seconds <= 2592000
+    error_message = "Entre 1 minuto y 30 días (el mismo rango que en AWS y GCP)."
+  }
+}

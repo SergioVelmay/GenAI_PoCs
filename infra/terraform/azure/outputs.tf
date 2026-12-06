@@ -82,3 +82,16 @@ output "model_router_deployment" {
   description = "AZURE_OPENAI__ROUTER_DEPLOYMENT (pasada 2.P); null si el router no está desplegado."
   value       = var.foundry_enabled && var.model_router_enabled ? var.model_router.name : null
 }
+
+output "case_review" {
+  description = "Pasada 9.P3: Function App de la espera, URL de decisión (con clave de función), colas y plazo."
+  value = var.case_review_enabled ? {
+    function_app       = azurerm_function_app_flex_consumption.review[0].name
+    decide_url         = "https://${azurerm_function_app_flex_consumption.review[0].default_hostname}/api/reviews/{case_id}"
+    identity_client_id = azurerm_user_assigned_identity.review[0].client_id
+    storage_account    = azurerm_storage_account.review[0].name
+    task_hub           = local.review_task_hub
+    queues             = { for key, queue in azurerm_servicebus_queue.case_review : key => queue.name }
+    sla_seconds        = var.review_sla_seconds
+  } : null
+}

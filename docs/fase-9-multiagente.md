@@ -534,7 +534,8 @@ Emulator; lo real va a [pendientes](pendientes-cloud.md#fase-9-paridad).
 | Subfase | Commit | Qué |
 |---|---|---|
 | 9.P1 | `4fa59c6` | Step Functions con `.waitForTaskToken` + EventBridge Pipes, Terraform y E2E en el AWS Emulator; antes, `f71f1f6` (`fix:` de los permisos SQS de los workers de ECS) |
-| 9.P2 | (este) | Durable Functions en Python (`services/review_functions`): disparador de `case.outcomes`, orquestador con evento y temporizador, actividades y HTTP de decisión; probado sin host |
+| 9.P2 | `fdcf8df` | Durable Functions en Python (`services/review_functions`): disparador de `case.outcomes`, orquestador con evento y temporizador, actividades y HTTP de decisión; probado sin host |
+| 9.P3 | (este) | Terraform de Azure (`case_review.tf`): colas, Flex Consumption, almacenamiento sin claves, identidad asignada por el usuario y RBAC por cola; contrato app ↔ Terraform |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -659,6 +660,43 @@ flowchart LR
 - **Diferencia con AWS y GCP**: aquí el orquestador es **código** (Python), no una definición
   declarativa (ASL o YAML). Más flexible y probado con pytest, pero con las reglas del *replay*
   (nada de `datetime.now()`, E/S ni aleatorios en el orquestador).
+
+### 8.4 9.P3 · Terraform de Azure: Flex Consumption sin claves
+
+```powershell
+cd infra/terraform/azure ; terraform fmt -check -recursive ; terraform validate ; terraform test
+uv run pytest services/review_functions/tests/test_infra_contract.py
+```
+
+`case_review_enabled = true` (desactivado por defecto; `review_sla_seconds`, como en AWS) crea en
+`infra/terraform/azure/case_review.tf`:
+
+| Recurso | Nombre (CAF) | Por qué así |
+|---|---|---|
+| 3 colas de Service Bus (Basic) | `case.outcomes`, `case.review_requests`, `case.reviews` | Los nombres de los temas del dominio (el adaptador de Service Bus no los traduce, a diferencia del de SQS). Los avisos viven 30 días, el plazo máximo |
+| Identidad **asignada por el usuario** | `id-rev-genaipocs-dev-swc-001` | Existe antes que la app: los roles están dados cuando el host arranca. Con la del sistema, la app nace sin permisos y falla al leer su paquete hasta que se propagan |
+| Cuenta de almacenamiento propia, **sin claves** | `stfngenaipocsdevswc001` | Paquete de despliegue (contenedor `app-package`) y estado de Durable (task hub `CaseReview`: colas, tablas y blobs). Separada de la del carril A |
+| Plan Flex Consumption (`FC1`) + Function App | `asp-rev-...`, `func-rev-genaipocs-dev-swc-001` | Python 3.12, 512 MB, techo de 10 instancias, sin *always ready*: escala a cero. HTTPS y sin credenciales básicas de despliegue |
+| Roles | — | En la cuenta: Blob Data Owner (el host), Queue y Table Data Contributor (Durable). En Service Bus: Data Receiver **solo** en `case.outcomes` y Data Sender **solo** en sus dos colas. Con observabilidad, Monitoring Metrics Publisher en Application Insights |
+
+- **Con identidad, el proveedor no escribe `AzureWebJobsStorage`** (azurerm 4.81 solo la rellena
+  con `storage_access_key`): la conexión va en los ajustes `AzureWebJobsStorage__accountName`,
+  `__credential = managedidentity` y `__clientId` (Durable no admite `managedIdentityResourceId`).
+  Igual para Service Bus con el prefijo `SERVICEBUS` de `function_app.py`.
+- **Sin Data Owner en Service Bus**: el escalado de Functions lo usa para contar los mensajes con
+  la API de administración; sin él, estima con *peek* (suficiente para este volumen) y la identidad
+  no puede gestionar el namespace. En la 10.6 KEDA sí lo necesitaba, acotado a su cola.
+- **Contrato app ↔ Terraform** (`test_infra_contract.py`): cada ajuste que lee la app
+  (`REVIEW_SLA_SECONDS`, la conexión, el task hub de `host.json`), las colas de sus enlaces y la
+  versión de Python existen en `case_review.tf` con el mismo nombre. Un error tipográfico solo se
+  vería al desplegar.
+- **Coste en reposo ~0 €**: Flex Consumption cobra por ejecución y GB-s (con cuota gratuita
+  mensual) y no tiene mínimo sin *always ready*; Durable sobre Azure Storage paga transacciones de
+  colas y tablas (céntimos al mes por el sondeo con espera exponencial); Service Bus Basic, por
+  operación.
+- Comparado con AWS y GCP, aquí hay más piezas (plan, app, almacenamiento, identidad) porque
+  Durable es **código que hospedas**; Step Functions y Workflows son servicios de orquestación sin
+  cómputo propio. A cambio, el mismo patrón sirve para cualquier orquestación en Python.
 
 ## 9. Preguntas y respuestas
 

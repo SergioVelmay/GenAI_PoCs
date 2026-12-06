@@ -28,6 +28,8 @@ description: "Terraform para AWS, Azure y GCP: validación sin coste y recursos 
   - Coste real: Cost Management (Cost analysis, agrupado por *Meter* y día) / Cost Explorer; los datos tardan 8–24 h. El medidor de la aplicación sirve para cortar, no para informar.
 - Entra ID: si se pueden registrar apps se comprueba con `az rest` contra Graph (`authorizationPolicy.allowedToCreateApps`); las App Registrations van como código (`azuread`) en la fase 14, nunca a mano en el tenant.
 - Identidades sin secretos (Managed Identity / IAM Roles; OIDC en CI). Nada de claves en variables ni outputs no sensibles.
+- Azure Functions con identidad (9.P3, `case_review.tf`): identidad **asignada por el usuario** (los roles existen antes que la app), almacenamiento con `shared_access_key_enabled = false` y conexiones como ajustes `<PREFIJO>__accountName`/`__fullyQualifiedNamespace` + `__credential = managedidentity` + `__clientId` (con identidad, azurerm no escribe `AzureWebJobsStorage`). Un ajuste que lea la app se añade a la vez en Terraform: lo comprueba `services/review_functions/tests/test_infra_contract.py`.
+- En `terraform test`, comparar listas con `tolist([...])`: `sort(x) == ["a"]` compara lista con tupla y da `false`.
 - Lo que azurerm no gestiona se aprovisiona con scripts idempotentes con dry-run por defecto (`scripts/provision_*.py [--apply]`).
 - Recursos de vista previa en Azure con `azapi` y versión de API explícita.
 - **GCP** (desde la 0.G2): proveedores `google` y `google-beta` (`~> 8.10`; los recursos en preview, con `provider = google-beta`), región `europe-west4`. El proyecto se crea a mano (cuenta de facturación de prueba) y Terraform gestiona lo de dentro.
