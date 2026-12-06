@@ -1,6 +1,7 @@
 ---
 paths:
   - "services/orchestrator/**"
+  - "services/review_functions/**"
   - "packages/genaipocs_core/src/genaipocs_core/domain/orchestration.py"
   - "packages/genaipocs_core/src/genaipocs_core/application/orchestration/**"
   - "packages/genaipocs_core/src/genaipocs_core/ports/cases.py"

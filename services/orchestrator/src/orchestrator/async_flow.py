@@ -54,6 +54,9 @@ SUPPORT_EMAILS = "support.emails"
 CASE_OUTCOMES = "case.outcomes"
 # 9.G5: decisiones de revisión que llegan por evento (Workflows con callback y SLA).
 CASE_REVIEWS = "case.reviews"
+# Avisos a operaciones (case_id, especialista, plazo y cómo devolver la decisión: URL del
+# callback en GCP, token de la tarea en AWS). Los publica el orquestador de la nube, no el worker.
+CASE_REVIEW_REQUESTS = "case.review_requests"
 REVIEW_DECISION = "decision"
 REVIEW_SLA_EXPIRED = "sla_expired"
 # Código del guardrail que deja un caso escalado por SLA vencido.
@@ -83,6 +86,10 @@ class CaseTopics:
     @property
     def reviews(self) -> str:
         return f"{self.prefix}{CASE_REVIEWS}"
+
+    @property
+    def review_requests(self) -> str:
+        return f"{self.prefix}{CASE_REVIEW_REQUESTS}"
 
     def triaged(self, specialist: Specialist) -> str:
         return f"{self.prefix}{triaged_topic(specialist)}"

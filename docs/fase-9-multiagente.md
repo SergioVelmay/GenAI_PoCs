@@ -244,7 +244,7 @@ Hallazgos que dejaron test de regresión:
 | Pieza | Azure | AWS | GCP | Nuestro código (B) | Framework (C) |
 |---|---|---|---|---|---|
 | Orquestación gestionada (A) | Foundry Agent Service (workflows, tool A2A) | AgentCore Runtime (A2A), Bedrock Agents (*multi-agent collaboration*) | Agent Runtime (A2A), Agent Gateway agente↔agente | Cola + `CaseStore` (coreografía) | LangGraph `StateGraph`; MAF `WorkflowBuilder`; ADK `Workflow` de grafo |
-| Revisión humana | Durable Functions / Logic Apps (idea, no implementada) | Step Functions (`.waitForTaskToken`; idea, no implementada) | **Workflows** (`await_callback` con SLA, 9.G5) | `CaseReviewService` + `ReviewHandler` | `interrupt` / `request_info` / `RequestInput` |
+| Revisión humana | Durable Functions (`WaitForExternalEvent` + temporizador, 9.P2) | **Step Functions** (`.waitForTaskToken` + `TimeoutSeconds`, [9.P1](#8-paridad-pasada-9p)) | **Workflows** (`await_callback` con SLA, 9.G5) | `CaseReviewService` + `ReviewHandler` | `interrupt` / `request_info` / `RequestInput` |
 | Estado y checkpoints | Cosmos DB, PostgreSQL Flexible | DynamoDB, Aurora | Sessions de Agent Platform, Cloud SQL / AlloyDB | `support_cases` (PostgreSQL) | `AsyncPostgresSaver` / `CheckpointStorage` / `DatabaseSessionService` |
 | Agente↔agente | A2A sobre Container Apps | A2A sobre AgentCore o ECS | A2A sobre **Cloud Run** (9.G4) o Agent Runtime | `a2a-sdk` | MAF `agent-framework-a2a` (beta), ADK `RemoteA2aAgent` |
 | Colas | Service Bus (*duplicate detection*) | SQS FIFO (deduplicación), SNS, EventBridge | **Pub/Sub** (*exactly-once*: solo reentregas), Eventarc | `MessageBusPort` (RabbitMQ local) | — |
@@ -514,14 +514,256 @@ flowchart LR
   `case_reviewers` (grupos o la cuenta de la consola). `case.reviews` se suma a los temas del
   orquestador en `pubsub.tf`, con DLQ y exactly-once. APIs nuevas: `run`, `workflows`, `eventarc`.
 - Equivalentes: Step Functions con `.waitForTaskToken` y `TimeoutSeconds` (AWS) y Durable
-  Functions con `WaitForExternalEvent` y un temporizador (Azure). En las dos nubes no está
-  implementado (solo en la comparativa): queda como idea, no como pendiente.
+  Functions con `WaitForExternalEvent` y un temporizador (Azure). Se implementan en la
+  [pasada de paridad](#8-paridad-pasada-9p) (9.P).
 - Tests: 6 del rol `review` (decisión, SLA, decisión tardía, decisión justo antes, duplicado,
   DLQ), 4 de contrato del YAML, 2 de `ApprovalService.expire` y 2 `run` de `terraform test`.
 - Límite: quién decide lo declara el cuerpo del callback (`reviewer`), protegido por IAM
   (`workflows.callbacks.send`); en la fase 15, la consola de operaciones detrás de IAP pondrá la
   identidad verificada.
 
-## 8. Preguntas y respuestas
+## 8. Paridad (pasada 9.P)
+
+**Objetivo:** que las tres nubes tengan la **espera humana con plazo** de la
+[9.G5](#9g5--workflows-espera-humana-con-sla): un orquestador duradero gestionado que avisa a
+operaciones, espera la decisión o el SLA y lo reenvía a `case.reviews`, donde decide el dominio
+(`ReviewHandler` → `CaseReviewService`, sin cambios). GCP lo tenía con Workflows; faltaban **Step
+Functions** (AWS) y **Durable Functions** (Azure). Coste 0: AWS se ejecuta de verdad en el AWS
+Emulator; lo real va a [pendientes](pendientes-cloud.md#fase-9-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 9.P1 | `4fa59c6` | Step Functions con `.waitForTaskToken` + EventBridge Pipes, Terraform y E2E en el AWS Emulator; antes, `f71f1f6` (`fix:` de los permisos SQS de los workers de ECS) |
+| 9.P2 | `fdcf8df` | Durable Functions en Python (`services/review_functions`): disparador de `case.outcomes`, orquestador con evento y temporizador, actividades y HTTP de decisión; probado sin host |
+| 9.P3 | `d691076` | Terraform de Azure (`case_review.tf`): colas, Flex Consumption, almacenamiento sin claves, identidad asignada por el usuario y RBAC por cola; contrato app ↔ Terraform |
+| 9.P4 | `86157cc` | Consola de operaciones en las tres nubes: `ReviewCallbackPort` (callback de Workflows, `SendTaskSuccess`, `decide` de Durable) y `orchestrator.cases decide --notice` |
+
+### 8.1 Verificación previa (06-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| [`.waitForTaskToken`](https://docs.aws.amazon.com/step-functions/latest/dg/connect-to-resource.html) | Solo en flujos **Standard**; espera hasta 1 año; `TimeoutSeconds` vencido → `States.Timeout` | Standard con `Catch` de `States.Timeout` → `sla_expired` |
+| [Step Functions Local](https://docs.aws.amazon.com/step-functions/latest/dg/sfn-local.html) | "Unsupported"; AWS recomienda TestState (en la nube) | No se usa: el AWS Emulator del repo ejecuta la máquina |
+| AWS Emulator 1.0.569 (sonda) | Ejecuta máquinas Standard con JSONata, token, `SendTaskSuccess` y `TaskTimedOut`; Pipes con filtro; **aplica IAM** (sin política, `sqs:SendMessage` da 403) | E2E local de AWS que también valida los roles |
+| [Pipes → Step Functions](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-input-transformation.html) | Entrega un **array aunque el lote sea de 1**; la plantilla se aplica por registro; el cuerpo de SQS se parsea solo | La máquina lee `$states.input[0]` |
+| [Permisos de Step Functions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsstepfunctions.html) | `SendTaskSuccess` **no admite recurso** (solo `*`) | La llave es el token; la política del revisor solo da `SendTaskSuccess` (sin `SendTaskFailure`) |
+| Provider `aws` 6.67 | `aws_sfn_state_machine` y `aws_pipes_pipe` | Todo en Terraform |
+| Lambda durable functions ([callback](https://docs.aws.amazon.com/durable-execution/sdk-reference/operations/callback/)) | `wait_for_callback` con timeout; SDK 3.1.0 | Equivalente en código de Durable Functions; solo se menciona (decisión de Sergio) |
+| `azure-functions` 2.x / `azure-functions-durable` 1.7 | La 2.x exige Python 3.13; el monorepo está en 3.12 | `azure-functions` 1.x; Durable en Python v2 (`DFApp`) |
+| [Durable con identidad](https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-configure-managed-identity) | Azure Storage con `AzureWebJobsStorage__accountName` + `credential` + `clientId` (no `managedIdentityResourceId`); roles de blob, cola y tabla | Identidad asignada por el usuario; backend Azure Storage (sin Durable Task Scheduler) |
+| Provider `azurerm` 4.81 (`azurerm_function_app_flex_consumption`) | Con identidad no escribe `AzureWebJobsStorage` | Los ajustes de la conexión van en `app_settings` |
+| [Escalado del disparador de Service Bus](https://learn.microsoft.com/azure/azure-functions/functions-bindings-service-bus-trigger) | Data Owner para contar mensajes exactos; sin él, estima con *peek* sin error | Solo Data Receiver en `case.outcomes` (volumen bajo) |
+| [Callbacks de Workflows](https://docs.cloud.google.com/workflows/docs/creating-callback-endpoints) | 404 si la ejecución terminó; 429 si ya recibió otra; 200 y descarte si sigue viva | La consola los traduce a "ya no espera" (9.P4) |
+
+### 8.2 9.P1 · Step Functions con token y SLA
+
+```powershell
+uv run pytest services/orchestrator/tests/test_case_review_state_machine.py   # contrato, sin nube
+docker compose --profile aws up -d
+uv run pytest -m integration services/orchestrator/tests/test_case_review_sfn_emulator.py
+cd infra/terraform/aws ; terraform test ; terraform test -test-directory=tests-emulator
+```
+
+```mermaid
+flowchart LR
+  OUT[["case-outcomes"]] -->|"Pipe: solo pendientes, solo ids"| SM["Step Functions<br/>case-review"]
+  SM -->|"aviso + token"| REQ[["case-review_requests"]]
+  REQ --> OPS["Operaciones"]
+  OPS -->|"SendTaskSuccess"| SM
+  SM -->|"decisión o sla_expired"| REV[["case-reviews"]]
+  REV --> RH["Rol review<br/>(dominio)"]
+```
+
+| Pieza | Dónde |
+|---|---|
+| Máquina de estados (ASL con JSONata, plantilla de Terraform) | `infra/stepfunctions/case_review.asl.json` |
+| Filtro y plantilla del Pipe (una sola fuente para Terraform y el test) | `infra/stepfunctions/case_review.pipe.json` |
+| Colas con DLQ, máquina, Pipe, roles y política del revisor (`case_review_enabled`) | `infra/terraform/aws/case_review.tf` |
+| Tema de los avisos (`CASE_REVIEW_REQUESTS`, `CaseTopics.review_requests`) | `orchestrator/async_flow.py` |
+
+- **Mismo contrato que Workflows**: avisa con `case_id`, especialista, plazo y cómo devolver la
+  decisión (aquí, el token de la tarea); publica en `case.reviews` `{"kind": "decision", ...}` o
+  `{"kind": "sla_expired", ...}`. Solo `States.Timeout` se convierte en `sla_expired`; cualquier
+  otro error hace fallar la ejecución, no se disfraza de plazo vencido.
+- **Diferencias con GCP** (y por qué):
+
+| Tema | GCP (Workflows) | AWS (Step Functions) |
+|---|---|---|
+| Arranque | Eventarc arranca **siempre**; el workflow termina en el primer paso si no está pendiente | El **filtro del Pipe** solo arranca los pendientes (lo filtrado no se cobra); la máquina lo repite por si alguien la arranca a mano |
+| Qué entra en el historial | El resultado entero (con el borrador) | **Solo ids y estado** (plantilla del Pipe): el borrador no llega a la ejecución |
+| Cómo se decide | POST a la URL del callback (IAM: `workflows.callbacks.send`) | `SendTaskSuccess` con el token (IAM: `states:SendTaskSuccess` sobre `*`) |
+| Qué se reenvía | El cuerpo tal cual | Solo `reviewer`, `approve` y `note` (lo que falte, `null` → DLQ); `kind` y `case_id` los pone la máquina: **un revisor no puede redirigir su decisión a otro caso** (lo prueba el E2E) |
+| Duplicados | Un `case.outcomes` repetido abre dos esperas | Igual: el nombre de la ejecución lo pone Pipes. El dominio absorbe la segunda decisión |
+
+- **Terraform** (`case_review.tf`): tres colas con su DLQ (`case-outcomes`, `case-review_requests`,
+  `case-reviews`, con el nombre de `sqs.queue_name`), máquina **Standard** con logs solo de errores
+  y **sin datos de la ejecución** (ni ids ni tokens), Pipe con `batch_size = 1` y
+  `FIRE_AND_FORGET`, roles con confianza limitada a esta máquina y este Pipe (`aws:SourceArn`) y
+  una política `case-reviewer` para la consola de operaciones (se adjunta en la fase 13). El
+  `review_sla_seconds` tiene el mismo rango que en GCP (1 min a 30 días).
+- **Tests**: 5 de contrato (estado pendiente, SLA, mensajes, el borrador fuera, variables y colas
+  de Terraform), 6 `run` con `mock_provider` (incluido un SLA fuera de rango), un `run` con
+  `apply` real en el emulador y **3 E2E en el emulador** con el adaptador SQS de producción:
+  decisión con token → caso `resolved` y reembolso ejecutado; decisión mal formada → DLQ, caso
+  pendiente y ejecución terminada sin error; SLA de 2 s → `escalated` con la aprobación `expired`,
+  y un resultado ya resuelto no abre espera. Van en el job `aws-emulator` de la CI.
+- **Dos huecos del emulador** encontrados (en AWS funcionan; ver
+  [lecciones](lecciones-aprendidas.md)): pierde las **variables** (`Assign`) al reanudar un
+  `.waitForTaskToken` y su JSONata no tiene `$type`. La máquina pasa el caso por la entrada y la
+  salida de cada estado (el estilo clásico, válido en los dos) y no usa `$type`.
+- **Hallazgo de paso** (`fix:` aparte): el rol de los workers de ECS (10.6) daba permiso sobre
+  `genaipocs-dev-*`, y las colas se llaman `support-emails` y `case-*`: en AWS habrían recibido
+  AccessDenied. Test de regresión en `tests/queue_workers.tftest.hcl`.
+
+### 8.3 9.P2 · Durable Functions: evento contra temporizador
+
+```powershell
+uv run pytest services/review_functions services/orchestrator/tests/test_case_review_durable.py
+```
+
+```mermaid
+flowchart LR
+  OUT[["case.outcomes"]] -->|"disparador: solo pendientes"| ORQ["Orquestación<br/>case_review"]
+  ORQ -->|"actividad: aviso"| REQ[["case.review_requests"]]
+  REQ --> OPS["Operaciones"]
+  OPS -->|"POST /api/reviews/{case}"| HTTP["decide<br/>(raise_event)"]
+  HTTP --> ORQ
+  ORQ -->|"actividad: decisión o sla_expired"| REV[["case.reviews"]]
+  REV --> RH["Rol review<br/>(dominio)"]
+```
+
+| Pieza | Dónde |
+|---|---|
+| Orquestador, mensajes e id de instancia (Python puro, tipado con `Protocol`) | `services/review_functions/src/review_functions/orchestration.py` |
+| Disparador (`start_review`) y HTTP de decisión (`send_decision`) sin el host | `review_functions/handlers.py` |
+| Cableado de la app (modelo v2: disparadores, enlaces de salida a Service Bus) | `services/review_functions/function_app.py`, `host.json` |
+| Contexto simulado que hace de *runtime* de Durable | `review_functions/testing.py` |
+
+- **Un servicio aparte y pequeño**: `review-functions` solo depende de `azure-functions` (1.x: la
+  2.x exige Python 3.13 y el monorepo está en 3.12) y `azure-functions-durable` 1.7, no del core
+  ni del orquestador. Duplica los nombres del contrato y `test_case_review_durable.py` comprueba
+  que coinciden y que el dominio aplica lo que publica (decisión → `resolved` con reembolso; plazo
+  → `escalated` con la aprobación `expired`; decisión mal formada → DLQ).
+- **El orquestador** (`case_review`) es un generador determinista: la hora sale de
+  `current_utc_datetime` (se repite igual en cada *replay*) y todo efecto va en una actividad.
+  Compite `wait_for_external_event("ReviewDecision")` contra `create_timer(plazo)` con
+  `task_any`; si gana la decisión, **cancela el temporizador** (si no, la instancia sigue viva
+  hasta que vence). Reenvía solo `reviewer`, `approve` y `note` y pone `kind` y `case_id`, como
+  Step Functions.
+- **Idempotencia**: el id de la instancia es el `case_id` (o un hash estable si no cabe en los 100
+  caracteres de Durable o lleva `/ \ # ?`). El disparador comprueba antes el estado:
+  `start_new` con el id de una instancia **terminada la reiniciaría** (Durable solo protege por
+  defecto las que están en marcha), así que una copia de `case.outcomes` no hace nada.
+- **Cómo decide operaciones**: el aviso lleva la instancia y el nombre del evento, **no la URL de
+  `raiseEvent` del sistema** (lleva la clave del sistema en `code=`: sería un secreto en una cola).
+  `decide` (HTTP con clave de función; Entra ID delante en la fase 14) entrega la decisión con
+  `raise_event`: 404 si no hay espera y 409 si ya terminó (una decisión tardía no reabre nada).
+- **Sin host en local**: el *runtime* de Durable lo hace `run_case_review`, que devuelve al
+  generador el resultado de cada tarea (aviso, evento o temporizador). El registro de la app se
+  comprueba cargando `function_app.py` (nombres de función que llama el orquestador, colas,
+  conexión con identidad `SERVICEBUS__fullyQualifiedNamespace`, ruta y nivel de autorización).
+  Ejecutarlo de verdad exige Core Tools o la nube: va a pendientes.
+- **Diferencia con AWS y GCP**: aquí el orquestador es **código** (Python), no una definición
+  declarativa (ASL o YAML). Más flexible y probado con pytest, pero con las reglas del *replay*
+  (nada de `datetime.now()`, E/S ni aleatorios en el orquestador).
+
+### 8.4 9.P3 · Terraform de Azure: Flex Consumption sin claves
+
+```powershell
+cd infra/terraform/azure ; terraform fmt -check -recursive ; terraform validate ; terraform test
+uv run pytest services/review_functions/tests/test_infra_contract.py
+```
+
+`case_review_enabled = true` (desactivado por defecto; `review_sla_seconds`, como en AWS) crea en
+`infra/terraform/azure/case_review.tf`:
+
+| Recurso | Nombre (CAF) | Por qué así |
+|---|---|---|
+| 3 colas de Service Bus (Basic) | `case.outcomes`, `case.review_requests`, `case.reviews` | Los nombres de los temas del dominio (el adaptador de Service Bus no los traduce, a diferencia del de SQS). Los avisos viven 30 días, el plazo máximo |
+| Identidad **asignada por el usuario** | `id-rev-genaipocs-dev-swc-001` | Existe antes que la app: los roles están dados cuando el host arranca. Con la del sistema, la app nace sin permisos y falla al leer su paquete hasta que se propagan |
+| Cuenta de almacenamiento propia, **sin claves** | `stfngenaipocsdevswc001` | Paquete de despliegue (contenedor `app-package`) y estado de Durable (task hub `CaseReview`: colas, tablas y blobs). Separada de la del carril A |
+| Plan Flex Consumption (`FC1`) + Function App | `asp-rev-...`, `func-rev-genaipocs-dev-swc-001` | Python 3.12, 512 MB, techo de 10 instancias, sin *always ready*: escala a cero. HTTPS y sin credenciales básicas de despliegue |
+| Roles | — | En la cuenta: Blob Data Owner (el host), Queue y Table Data Contributor (Durable). En Service Bus: Data Receiver **solo** en `case.outcomes` y Data Sender **solo** en sus dos colas. Con observabilidad, Monitoring Metrics Publisher en Application Insights |
+
+- **Con identidad, el proveedor no escribe `AzureWebJobsStorage`** (azurerm 4.81 solo la rellena
+  con `storage_access_key`): la conexión va en los ajustes `AzureWebJobsStorage__accountName`,
+  `__credential = managedidentity` y `__clientId` (Durable no admite `managedIdentityResourceId`).
+  Igual para Service Bus con el prefijo `SERVICEBUS` de `function_app.py`.
+- **Sin Data Owner en Service Bus**: el escalado de Functions lo usa para contar los mensajes con
+  la API de administración; sin él, estima con *peek* (suficiente para este volumen) y la identidad
+  no puede gestionar el namespace. En la 10.6 KEDA sí lo necesitaba, acotado a su cola.
+- **Contrato app ↔ Terraform** (`test_infra_contract.py`): cada ajuste que lee la app
+  (`REVIEW_SLA_SECONDS`, la conexión, el task hub de `host.json`), las colas de sus enlaces y la
+  versión de Python existen en `case_review.tf` con el mismo nombre. Un error tipográfico solo se
+  vería al desplegar.
+- **Coste en reposo ~0 €**: Flex Consumption cobra por ejecución y GB-s (con cuota gratuita
+  mensual) y no tiene mínimo sin *always ready*; Durable sobre Azure Storage paga transacciones de
+  colas y tablas (céntimos al mes por el sondeo con espera exponencial); Service Bus Basic, por
+  operación.
+- Comparado con AWS y GCP, aquí hay más piezas (plan, app, almacenamiento, identidad) porque
+  Durable es **código que hospedas**; Step Functions y Workflows son servicios de orquestación sin
+  cómputo propio. A cambio, el mismo patrón sirve para cualquier orquestación en Python.
+
+### 8.5 9.P4 · Consola de operaciones: una decisión, tres esperas
+
+```powershell
+uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
+uv run python -m orchestrator.cases decide --notice - --reject --reviewer ops-ana --note "Fuera de plazo" < aviso.json
+uv run pytest services/orchestrator/tests/test_review_callbacks.py
+docker compose --profile aws up -d ; uv run pytest -m integration services/orchestrator/tests/test_case_review_sfn_emulator.py
+```
+
+Operaciones recibe el aviso de `case.review_requests` (sin el borrador) y decide con el mismo
+comando en cualquier nube. `ReviewCallbackPort` (`orchestrator/review_callbacks.py`) reconoce la
+nube por la **forma del aviso** y la entrega con su mecanismo:
+
+| Nube | El aviso lleva | Entrega | "Ya no espera" |
+|---|---|---|---|
+| GCP (9.G5) | `callback_url` | POST con token de acceso de ADC (`workflows.callbacks.send`, rol Workflows Invoker) | 404 (la ejecución terminó) o 429 (ya recibió otra decisión) |
+| AWS (9.P1) | `task_token` | `SendTaskSuccess` (política `case-reviewer`) | `TaskTimedOut`, `TaskDoesNotExist`, `InvalidToken` |
+| Azure (9.P2) | `instance_id` + `event_name` | POST a `decide` con la clave de función (`x-functions-key`) | 404 (sin espera) o 409 (terminada) |
+
+- **Igualar los errores** es el valor del puerto: "entregada" o "ya no espera" en las tres nubes.
+  La consola no valida la decisión (lo hace el dominio cuando vuelve por `case.reviews`) ni
+  reintenta: una decisión tardía no reabre un caso escalado. Un 403 o un error de red sí se
+  propagan (permisos o caída, no estado del caso).
+- **Ningún secreto va a un destino que venga de la cola.** El aviso viaja por una cola y quien lo
+  pega en la consola puede haberlo alterado: el token de Google solo sale hacia
+  `https://workflowexecutions.googleapis.com/...` (se comprueba al leer el aviso y otra vez antes
+  de enviar) y la clave de función de Azure va a la URL de la configuración
+  (`ORCHESTRATOR__REVIEW_AZURE_DECIDE_URL`, output de Terraform), nunca a una del aviso, con el
+  `case_id` escapado. En AWS el token **es** la llave: no hay nada más que proteger que la cola.
+- **GCP admite una segunda llamada con 200** si el workflow sigue vivo (la guarda y la descarta al
+  terminar): la consola diría "entregada" a una decisión que no cuenta. No cambia nada (el dominio
+  es idempotente), pero es la razón de mirar el estado del caso y no solo la respuesta.
+- **Pruebas**: GCP y Azure con `httpx.MockTransport` (cabeceras, cuerpo, URL escapada, que un
+  callback falsificado no recibe el token), AWS con el `Stubber` de botocore y, de punta a punta,
+  en el AWS Emulator: la consola rechaza un caso real (→ `escalated`, aprobación `rejected`) y una
+  segunda persona que decide tarde con el mismo aviso recibe "ya no está abierta".
+- Variables nuevas `ORCHESTRATOR__REVIEW_*` (región y endpoint de AWS, URL y clave de Azure,
+  tiempo máximo). En la imagen del orquestador no hay `boto3`: la consola se ejecuta desde el
+  monorepo (la interfaz web de operaciones queda fuera del alcance).
+
+### 8.6 Cierre de la pasada 9.P
+
+| Nube | Orquestador duradero | Cómo arranca | Cómo decide operaciones | Prueba local |
+|---|---|---|---|---|
+| GCP (9.G5) | Workflows (`await_callback` + `timeout`) | Eventarc desde `case.outcomes` | POST al callback (Workflows Invoker) | Contrato del YAML |
+| AWS (9.P1) | Step Functions Standard (`.waitForTaskToken` + `TimeoutSeconds`) | EventBridge Pipe con filtro | `SendTaskSuccess` (política `case-reviewer`) | **E2E en el AWS Emulator** (4) |
+| Azure (9.P2–P3) | Durable Functions (evento contra temporizador) en Flex Consumption | Disparador de Service Bus | POST a `decide` (clave de función) | Contexto simulado + contrato con Terraform |
+
+- **Lo común no ha cambiado**: `ReviewHandler` y `CaseReviewService` aplican igual la decisión o
+  el plazo vencido en las tres; las nubes solo aportan el reloj duradero y el relé. Ninguna decide
+  (regla 6) y ningún historial lleva el borrador.
+- **Recomendación para Genaipocs (AWS en producción)**: Step Functions Standard. Sin cómputo que
+  mantener, coste por transición (~5 por caso pendiente, dentro de la cuota gratuita en volumen
+  bajo), historial auditable y el Pipe filtra los casos que no necesitan revisión antes de
+  cobrar. Durable Functions compensa en Azure si el equipo ya tiene Functions; Lambda durable
+  functions sería la opción "en código" de AWS (solo mencionada).
+- **Aplazado** (coste o nube): validar las tres esperas reales y la consola con identidades de
+  mínimo privilegio ([pendientes](pendientes-cloud.md#fase-9-paridad)). **Fuera de alcance**: la
+  interfaz web de operaciones (la consola es la CLI) y Entra ID delante de `decide` (fase 14).
+
+## 9. Preguntas y respuestas
 
 Preguntas técnicas y de negocio: [preguntas-y-respuestas.md](preguntas-y-respuestas.md#fase-9).

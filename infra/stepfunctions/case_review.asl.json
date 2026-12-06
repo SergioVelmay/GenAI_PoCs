@@ -1,0 +1,82 @@
+{
+  "Comment": "Fase 9.P1: espera humana con SLA de los casos pendientes de aprobación (equivalente de infra/workflows/case_review.yaml). No decide nada: avisa, espera el token o el plazo y reenvía a case.reviews. Plantilla de Terraform (templatefile): requests_queue_url, reviews_queue_url y sla_seconds. El caso viaja en la entrada y la salida de cada estado, no en variables (Assign): el AWS Emulator las pierde al reanudar un .waitForTaskToken.",
+  "QueryLanguage": "JSONata",
+  "StartAt": "ReadOutcome",
+  "States": {
+    "ReadOutcome": {
+      "Comment": "EventBridge Pipes entrega un array aunque el lote sea de 1; en JSONata, [0] de un objeto suelto es el propio objeto.",
+      "Type": "Pass",
+      "Output": "{% $states.input[0] %}",
+      "Next": "OnlyPendingCases"
+    },
+    "OnlyPendingCases": {
+      "Comment": "El filtro del Pipe ya descarta el resto; se repite aquí por si alguien arranca la ejecución a mano.",
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Condition": "{% $states.input.status = 'pending_approval' %}",
+          "Next": "WaitForDecision"
+        }
+      ],
+      "Default": "NotForReview"
+    },
+    "NotForReview": {
+      "Type": "Succeed"
+    },
+    "WaitForDecision": {
+      "Comment": "Avisa a operaciones con el token y espera SendTaskSuccess. Al vencer el plazo, States.Timeout. Sin borrador ni datos del cliente: solo ids.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+      "Arguments": {
+        "QueueUrl": "${requests_queue_url}",
+        "MessageBody": {
+          "case_id": "{% $states.input.case_id %}",
+          "specialist": "{% $states.input.specialist %}",
+          "task_token": "{% $states.context.Task.Token %}",
+          "sla_seconds": "{% ${sla_seconds} %}",
+          "correlation_id": "{% $states.input.case_id %}"
+        }
+      },
+      "TimeoutSeconds": "{% ${sla_seconds} %}",
+      "Output": "{% {'outcome': $states.input, 'decision': $states.result} %}",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.Timeout"],
+          "Output": "{% {'outcome': $states.input} %}",
+          "Next": "SlaExpired"
+        }
+      ],
+      "Next": "PublishDecision"
+    },
+    "PublishDecision": {
+      "Comment": "Solo reviewer, approve y note, sin validar (valida el dominio: lo que falte llega como null y va a la DLQ). kind y case_id los pone la máquina: un revisor no puede redirigir su decisión a otro caso.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage",
+      "Arguments": {
+        "QueueUrl": "${reviews_queue_url}",
+        "MessageBody": {
+          "kind": "decision",
+          "case_id": "{% $states.input.outcome.case_id %}",
+          "reviewer": "{% $exists($states.input.decision.reviewer) ? $states.input.decision.reviewer : null %}",
+          "approve": "{% $exists($states.input.decision.approve) ? $states.input.decision.approve : null %}",
+          "note": "{% $exists($states.input.decision.note) ? $states.input.decision.note : '' %}",
+          "correlation_id": "{% $states.input.outcome.case_id %}"
+        }
+      },
+      "End": true
+    },
+    "SlaExpired": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage",
+      "Arguments": {
+        "QueueUrl": "${reviews_queue_url}",
+        "MessageBody": {
+          "kind": "sla_expired",
+          "case_id": "{% $states.input.outcome.case_id %}",
+          "correlation_id": "{% $states.input.outcome.case_id %}"
+        }
+      },
+      "End": true
+    }
+  }
+}

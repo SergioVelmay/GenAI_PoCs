@@ -66,7 +66,7 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Autoescalado por cola | KEDA en Container Apps / AKS | ECS *target tracking* sobre SQS, KEDA en EKS | Worker pools de Cloud Run + CREMA (KEDA como servicio; escalador `prometheus`: el `gcp-pubsub` está obsoleto). El backlog solo está en Cloud Monitoring (1-3 min de retraso) |
 | Pruebas de carga | Azure Load Testing (JMeter, Locust) | *Distributed Load Testing on AWS*, Locust en ECS | Locust en un Cloud Run job con `--processes` (sin servicio propio; sin red entre instancias) o en GKE Autopilot |
 | Multi-agente gestionado | Foundry Agent Service (workflows, tool A2A) | AgentCore Runtime (protocolo A2A), Bedrock Agents (*multi-agent collaboration*) | Agent Runtime con A2A, multi-agente de ADK |
-| Flujo durable con espera humana | Durable Functions, Logic Apps | Step Functions (*wait for callback*) | Workflows (*callbacks*) |
+| Flujo durable con espera humana (9.G5, 9.P) | Durable Functions (`wait_for_external_event` contra `create_timer`), Logic Apps | Step Functions Standard (`.waitForTaskToken` + `TimeoutSeconds`; arranque con EventBridge Pipes) | Workflows (`await_callback` con `timeout`; arranque con Eventarc) |
 | Cómputo | Functions, Container Apps, AKS | Lambda, ECS Fargate / App Runner, EKS | Cloud Run functions, Cloud Run, GKE |
 | Base de datos | PostgreSQL Flexible Server | RDS / Aurora PostgreSQL | Cloud SQL para PostgreSQL, AlloyDB |
 | Analítica | Fabric / Synapse | Redshift, Athena | BigQuery |
@@ -1152,6 +1152,31 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    Google, su *custom audience* y que el `email` verificado esté en su lista. El token va en
    `Authorization`, porque en `X-Serverless-Authorization` llega sin firma. En AWS sería Cognito
    client credentials con scope o IAM SigV4; en Azure, Managed Identity con app roles.
+10. **¿Cómo implementas en AWS la espera de una decisión humana con plazo?** Step Functions
+    Standard con una tarea `sqs:sendMessage.waitForTaskToken`: manda el aviso con el token a una
+    cola y se queda parada (hasta un año) sin pagar por esperar; `TimeoutSeconds` es el SLA y su
+    `States.Timeout` se captura para publicar `sla_expired`. La arranca un EventBridge Pipe desde
+    `case-outcomes` con un filtro `pending_approval` (lo filtrado no se cobra) y solo pasa ids: el
+    borrador no entra en el historial. Ojo: Pipes entrega un **array** aunque el lote sea de 1, y
+    `SendTaskSuccess` no admite recurso en IAM: la llave es el token.
+11. **¿Qué cambia al hacerlo con Durable Functions? (Azure)** Que el orquestador es **código**: un
+    generador que compite `wait_for_external_event` contra `create_timer` con `task_any` y cancela
+    el temporizador si gana la decisión. Se repite (*replay*) en cada evento, así que nada de
+    `datetime.now()` ni E/S dentro: la hora sale del contexto y los efectos van en actividades. Y
+    la idempotencia es tuya: el id de instancia es el caso y miro el estado antes de arrancar,
+    porque `start_new` sobre una instancia terminada la **reinicia**.
+12. **¿Cómo despliegas una Function App sin una sola clave? (Azure)** Flex Consumption con una
+    identidad **asignada por el usuario** (existe antes que la app, así que sus roles están dados
+    cuando arranca el host), almacenamiento con `shared_access_key_enabled = false` y las
+    conexiones como ajustes `AzureWebJobsStorage__accountName`/`__credential`/`__clientId` y lo
+    mismo para Service Bus. Trampa: con identidad, el proveedor de Terraform no escribe
+    `AzureWebJobsStorage`, y Durable no acepta `managedIdentityResourceId`, solo `clientId`.
+13. **El aviso a operaciones viaja por una cola. ¿Qué riesgo ves en la consola que contesta?** Que
+    quien pega el aviso lo haya alterado y la consola mande una credencial a donde diga el aviso.
+    En GCP el token de Google solo sale hacia `workflowexecutions.googleapis.com`; en Azure la
+    clave de función va a la URL de la configuración (output de Terraform), nunca a una del aviso;
+    en AWS el token de la tarea **es** la llave y no se añade nada. Y los errores se igualan:
+    "entregada" o "ya no espera" (404/429, `TaskTimedOut`, 404/409) en las tres nubes.
 
 ### Negocio y stakeholders
 
@@ -1176,6 +1201,19 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    reembolso y escala el caso a una persona con prioridad. A operaciones le enseñaría "casos
    pendientes más antiguos que el SLA" (objetivo: 0) y el tiempo hasta la decisión. Workflows no
    decide nada: es un temporizador; si el SLA cambia por cliente o importe, cambia el dominio.
+6. **¿Por qué tres orquestadores de la misma espera, uno por nube?** Porque cada despliegue
+   (AWS en producción, Azure y GCP en espejo) debe esperar con su servicio gestionado, sin
+   depender de otra nube para un reembolso pendiente. Lo caro de mantener, que es la regla de
+   negocio (qué pasa al decidir o al vencer el plazo), está una sola vez en el dominio; cada nube
+   aporta solo el reloj y el relé, y operaciones usa el mismo comando en las tres. Coste en
+   reposo ~0 en las tres: ni Step Functions, ni Workflows, ni Flex Consumption cobran por
+   esperar.
+7. **¿Cuál elegirías para Genaipocs y qué le dirías a finanzas?** Step Functions Standard en AWS:
+   no hay cómputo que mantener, cobra por transición (unas cinco por caso pendiente, dentro de
+   la cuota gratuita a este volumen) y el Pipe no cobra por los casos que no necesitan revisión.
+   A finanzas le diría que el coste relevante no es la espera, sino el reembolso que se ejecuta
+   tarde o sin revisar: el SLA (12 h) y el escalado automático al vencer son el control, y el KPI
+   es "casos pendientes por encima del SLA" (objetivo: 0).
 
 <a id="fase-10"></a>
 

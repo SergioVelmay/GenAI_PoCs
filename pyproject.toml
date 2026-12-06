@@ -32,6 +32,7 @@ support-agent = { workspace = true }
 booking-agent = { workspace = true }
 orchestrator = { workspace = true }
 edge-api = { workspace = true }
+review-functions = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -68,6 +69,7 @@ known-first-party = [
     "orchestrator",
     "rag_evals",
     "retrieval",
+    "review_functions",
     "support_agent",
     "ticketing_api",
 ]
@@ -97,6 +99,9 @@ files = [
     "services/orchestrator/tests",
     "services/edge_api/src",
     "services/edge_api/tests",
+    "services/review_functions/src",
+    "services/review_functions/tests",
+    "services/review_functions/function_app.py",
     "evals/src",
     "evals/tests",
     "scripts",
@@ -110,6 +115,16 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["rank_bm25"]
 ignore_missing_imports = true
+
+# Durable Functions para Python (9.P2) no publica py.typed y sus decoradores no están tipados: la
+# app solo los usa en function_app.py (cableado); la lógica, en review_functions, sí está tipada.
+[[tool.mypy.overrides]]
+module = ["azure.durable_functions", "azure.durable_functions.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["function_app"]
+disallow_untyped_decorators = false
 
 # La capa de alto nivel de Pub/Sub (`google.cloud.pubsub_v1`: lotes, streaming pull, emulador por
 # PUBSUB_EMULATOR_HOST) no publica py.typed, pero su código sí está anotado: mypy lo analiza en

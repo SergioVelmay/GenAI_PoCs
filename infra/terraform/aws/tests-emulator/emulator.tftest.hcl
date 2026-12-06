@@ -50,10 +50,12 @@ provider "aws" {
     ecs                    = "https://127.0.0.1:9297"
     iam                    = "https://127.0.0.1:9297"
     logs                   = "https://127.0.0.1:9297"
+    pipes                  = "https://127.0.0.1:9297"
     s3                     = "https://127.0.0.1:9297"
     s3control              = "https://127.0.0.1:9297"
     s3vectors              = "https://127.0.0.1:9297"
     secretsmanager         = "https://127.0.0.1:9297"
+    sfn                    = "https://127.0.0.1:9297"
     sns                    = "https://127.0.0.1:9297"
     sqs                    = "https://127.0.0.1:9297"
     sts                    = "https://127.0.0.1:9297"
@@ -70,6 +72,31 @@ run "base" {
   assert {
     condition     = aws_sqs_queue.knowledge.name == "knowledge-documents"
     error_message = "La cola de indexación lleva el nombre lógico del topic."
+  }
+}
+
+# 9.P1: espera humana con SLA. El emulador aplica IAM a la máquina y al Pipe, así que este apply
+# también comprueba que los roles se crean antes de usarse (la ejecución se prueba en
+# services/orchestrator/tests/test_case_review_sfn_emulator.py).
+run "case_review" {
+  variables {
+    case_review_enabled = true
+    review_sla_seconds  = 600
+  }
+
+  assert {
+    condition     = output.case_review.state_machine_arn == "arn:aws:states:eu-west-1:000000000000:stateMachine:genaipocs-dev-case-review"
+    error_message = "La máquina lleva el nombre que fija la confianza de su rol (aws:SourceArn)."
+  }
+
+  assert {
+    condition     = aws_pipes_pipe.case_outcomes[0].source == aws_sqs_queue.case_review["outcomes"].arn
+    error_message = "El Pipe lee de case-outcomes."
+  }
+
+  assert {
+    condition     = endswith(output.case_review.queues.reviews, "/case-reviews")
+    error_message = "El resultado va a la cola que consume el rol review del worker."
   }
 }
 

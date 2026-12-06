@@ -104,3 +104,14 @@ output "bedrock_guardrail" {
     version      = aws_bedrock_guardrail_version.harness[0].version
   } : null
 }
+
+output "case_review" {
+  description = "Espera humana con SLA (9.P1): máquina de estados, colas y política para la consola de operaciones."
+  value = var.case_review_enabled ? {
+    state_machine_arn   = aws_sfn_state_machine.case_review[0].arn
+    pipe_name           = aws_pipes_pipe.case_outcomes[0].name
+    queues              = { for key, queue in aws_sqs_queue.case_review : key => queue.url }
+    reviewer_policy_arn = aws_iam_policy.case_reviewer[0].arn
+    sla_seconds         = var.review_sla_seconds
+  } : null
+}
