@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,3 +35,13 @@ class OrchestratorSettings(BaseSettings):
     # minuto. Cada muestra es una llamada al juez (coste): apagado por defecto.
     online_eval_rate: float = Field(default=0.0, ge=0, le=1)
     online_eval_per_minute: int = Field(default=10, ge=1)
+    # Consola de operaciones (9.P4): devolver la decisión a la espera con SLA de cada nube.
+    # AWS: SendTaskSuccess con las credenciales del entorno (rol con la política case-reviewer);
+    # el endpoint, solo para el AWS Emulator.
+    review_aws_region: str = "eu-west-1"
+    review_aws_endpoint_url: str | None = None
+    # Azure: output case_review.decide_url de Terraform ({case_id} se sustituye) y la clave de
+    # función (secreto: en local, en .env; en la nube, Key Vault o Entra ID en la fase 14).
+    review_azure_decide_url: str = ""
+    review_azure_function_key: SecretStr | None = None
+    review_timeout_s: float = Field(default=10.0, gt=0)

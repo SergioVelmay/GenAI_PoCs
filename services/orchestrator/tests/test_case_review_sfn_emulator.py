@@ -39,6 +39,14 @@ from orchestrator.async_flow import (
     ReviewHandler,
     subscribe_workers,
 )
+from orchestrator.cases import deliver_decision
+from orchestrator.review import ReviewDecision
+from orchestrator.review_callbacks import (
+    Delivery,
+    ReviewNotice,
+    StepFunctionsCallback,
+    notice_from_payload,
+)
 from orchestrator.specialists import build_approval_service, build_specialists
 from orchestrator.testing import ORDER, LocalWorld, local_world, support_email
 
@@ -269,6 +277,52 @@ async def test_emulator_decision_with_task_token_resolves_the_case(
         assert order.status is OrderStatus.REFUNDED
         [execution] = stack.executions()
         assert execution["status"] in {"RUNNING", "SUCCEEDED"}
+    finally:
+        await world.sqs_bus.close()
+
+
+async def test_emulator_console_decides_once_and_a_late_decision_finds_no_wait(
+    stack_factory: Callable[[int], ReviewStack],
+) -> None:
+    """9.P4: la consola de operaciones (`orchestrator.cases decide`) con el aviso real."""
+    stack = stack_factory(300)
+    world = await _pending_case(stack)
+    try:
+        await _publish_outcome(world, stack)
+
+        async def notice() -> ReviewNotice | None:
+            response = await asyncio.to_thread(
+                stack.sqs.receive_message, QueueUrl=stack.urls["review_requests"], WaitTimeSeconds=1
+            )
+            messages = response.get("Messages", [])
+            return notice_from_payload(json.loads(messages[0]["Body"])) if messages else None
+
+        aviso = await _wait_for(notice, "aviso a operaciones")
+        assert aviso.cloud == "aws" and aviso.case_id == CASE
+        console = StepFunctionsCallback(stack.sfn)
+        reject = ReviewDecision("ops-ana", approve=False, note="Fuera de la política.")
+
+        message = await deliver_decision(aviso, reject, console)
+
+        assert message == f"{CASE}: rechazo entregado a la espera de aws."
+
+        async def escalated() -> bool:
+            return await _status(world) is CaseStatus.ESCALATED
+
+        await _wait_for(escalated, "caso escalado por el rechazo")
+        [approval] = await world.local.approvals.list_requests()
+        assert approval.status is ApprovalStatus.REJECTED and approval.reviewer == "ops-ana"
+
+        async def finished() -> bool:
+            [execution] = stack.executions()
+            return bool(execution["status"] != "RUNNING")
+
+        await _wait_for(finished, "fin de la ejecución")
+        # Otra persona decide tarde con el mismo aviso: la espera ya no existe.
+        late = ReviewDecision("ops-luis", approve=True)
+        assert await console.deliver(aviso, late) is Delivery.NOT_WAITING
+        with pytest.raises(SystemExit, match="ya no está abierta"):
+            await deliver_decision(aviso, late, console)
     finally:
         await world.sqs_bus.close()
 

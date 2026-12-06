@@ -535,7 +535,8 @@ Emulator; lo real va a [pendientes](pendientes-cloud.md#fase-9-paridad).
 |---|---|---|
 | 9.P1 | `4fa59c6` | Step Functions con `.waitForTaskToken` + EventBridge Pipes, Terraform y E2E en el AWS Emulator; antes, `f71f1f6` (`fix:` de los permisos SQS de los workers de ECS) |
 | 9.P2 | `fdcf8df` | Durable Functions en Python (`services/review_functions`): disparador de `case.outcomes`, orquestador con evento y temporizador, actividades y HTTP de decisión; probado sin host |
-| 9.P3 | (este) | Terraform de Azure (`case_review.tf`): colas, Flex Consumption, almacenamiento sin claves, identidad asignada por el usuario y RBAC por cola; contrato app ↔ Terraform |
+| 9.P3 | `d691076` | Terraform de Azure (`case_review.tf`): colas, Flex Consumption, almacenamiento sin claves, identidad asignada por el usuario y RBAC por cola; contrato app ↔ Terraform |
+| 9.P4 | (este) | Consola de operaciones en las tres nubes: `ReviewCallbackPort` (callback de Workflows, `SendTaskSuccess`, `decide` de Durable) y `orchestrator.cases decide --notice` |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -697,6 +698,46 @@ uv run pytest services/review_functions/tests/test_infra_contract.py
 - Comparado con AWS y GCP, aquí hay más piezas (plan, app, almacenamiento, identidad) porque
   Durable es **código que hospedas**; Step Functions y Workflows son servicios de orquestación sin
   cómputo propio. A cambio, el mismo patrón sirve para cualquier orquestación en Python.
+
+### 8.5 9.P4 · Consola de operaciones: una decisión, tres esperas
+
+```powershell
+uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
+uv run python -m orchestrator.cases decide --notice - --reject --reviewer ops-ana --note "Fuera de plazo" < aviso.json
+uv run pytest services/orchestrator/tests/test_review_callbacks.py
+docker compose --profile aws up -d ; uv run pytest -m integration services/orchestrator/tests/test_case_review_sfn_emulator.py
+```
+
+Operaciones recibe el aviso de `case.review_requests` (sin el borrador) y decide con el mismo
+comando en cualquier nube. `ReviewCallbackPort` (`orchestrator/review_callbacks.py`) reconoce la
+nube por la **forma del aviso** y la entrega con su mecanismo:
+
+| Nube | El aviso lleva | Entrega | "Ya no espera" |
+|---|---|---|---|
+| GCP (9.G5) | `callback_url` | POST con token de acceso de ADC (`workflows.callbacks.send`, rol Workflows Invoker) | 404 (la ejecución terminó) o 429 (ya recibió otra decisión) |
+| AWS (9.P1) | `task_token` | `SendTaskSuccess` (política `case-reviewer`) | `TaskTimedOut`, `TaskDoesNotExist`, `InvalidToken` |
+| Azure (9.P2) | `instance_id` + `event_name` | POST a `decide` con la clave de función (`x-functions-key`) | 404 (sin espera) o 409 (terminada) |
+
+- **Igualar los errores** es el valor del puerto: "entregada" o "ya no espera" en las tres nubes.
+  La consola no valida la decisión (lo hace el dominio cuando vuelve por `case.reviews`) ni
+  reintenta: una decisión tardía no reabre un caso escalado. Un 403 o un error de red sí se
+  propagan (permisos o caída, no estado del caso).
+- **Ningún secreto va a un destino que venga de la cola.** El aviso viaja por una cola y quien lo
+  pega en la consola puede haberlo alterado: el token de Google solo sale hacia
+  `https://workflowexecutions.googleapis.com/...` (se comprueba al leer el aviso y otra vez antes
+  de enviar) y la clave de función de Azure va a la URL de la configuración
+  (`ORCHESTRATOR__REVIEW_AZURE_DECIDE_URL`, output de Terraform), nunca a una del aviso, con el
+  `case_id` escapado. En AWS el token **es** la llave: no hay nada más que proteger que la cola.
+- **GCP admite una segunda llamada con 200** si el workflow sigue vivo (la guarda y la descarta al
+  terminar): la consola diría "entregada" a una decisión que no cuenta. No cambia nada (el dominio
+  es idempotente), pero es la razón de mirar el estado del caso y no solo la respuesta.
+- **Pruebas**: GCP y Azure con `httpx.MockTransport` (cabeceras, cuerpo, URL escapada, que un
+  callback falsificado no recibe el token), AWS con el `Stubber` de botocore y, de punta a punta,
+  en el AWS Emulator: la consola rechaza un caso real (→ `escalated`, aprobación `rejected`) y una
+  segunda persona que decide tarde con el mismo aviso recibe "ya no está abierta".
+- Variables nuevas `ORCHESTRATOR__REVIEW_*` (región y endpoint de AWS, URL y clave de Azure,
+  tiempo máximo). En la imagen del orquestador no hay `boto3`: la consola se ejecuta desde el
+  monorepo (la interfaz web de operaciones queda fuera del alcance).
 
 ## 9. Preguntas y respuestas
 
