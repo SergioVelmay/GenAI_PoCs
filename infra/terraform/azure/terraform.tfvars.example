@@ -75,3 +75,9 @@ online_eval_enabled = false
 vector_db_enabled              = false
 vector_db_client_cidr          = "" # Tu IP pública /32
 vector_db_admin_principal_name = "" # Tu UPN (correo de Entra ID)
+
+# Pasada 4.P5: Cosmos DB for NoSQL serverless (pago por RU), solo Entra ID, con el contenedor de
+# CosmosRetrieval. Output cosmos.
+cosmos_enabled           = false
+cosmos_client_cidr       = "" # Tu IP pública /32
+cosmos_full_text_preview = true # Full-text en español (preview)

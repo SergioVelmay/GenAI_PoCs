@@ -448,3 +448,39 @@ variable "vector_db_admin_principal_name" {
   type        = string
   default     = ""
 }
+
+variable "cosmos_enabled" {
+  description = "Pasada 4.P5: Cosmos DB for NoSQL serverless (pago por RU, sin coste fijo) solo con Entra ID, con el contenedor de CosmosRetrieval. Efímero."
+  type        = bool
+  default     = false
+}
+
+variable "cosmos_client_cidr" {
+  description = "Pasada 4.P5: tu IP pública con máscara (203.0.113.7/32), la única en el ip_range_filter de la cuenta mientras no haya red privada (fase 14)."
+  type        = string
+  default     = ""
+}
+
+variable "cosmos_full_text_preview" {
+  description = "Pasada 4.P5: capability EnableNoSQLFullTextSearchPreviewFeatures (full-text en es-ES, preview). Sin ella, solo el inglés es GA."
+  type        = bool
+  default     = true
+}
+
+variable "cosmos_database" {
+  description = "Pasada 4.P5: base de datos (COSMOS__DATABASE)."
+  type        = string
+  default     = "genaipocs"
+}
+
+variable "cosmos_container" {
+  description = "Pasada 4.P5: contenedor de los chunks (COSMOS__CONTAINER)."
+  type        = string
+  default     = "knowledge"
+}
+
+variable "cosmos_data_principal_ids" {
+  description = "Pasada 4.P5: object ids de Entra ID que, además de quien despliega, leen y escriben ítems (identidades de las aplicaciones en la fase 14)."
+  type        = list(string)
+  default     = []
+}

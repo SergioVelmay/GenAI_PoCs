@@ -75,6 +75,15 @@ output "vector_db" {
   } : null
 }
 
+output "cosmos" {
+  description = "COSMOS__* de la cuenta con Entra ID (COSMOS__EMULATOR=false) (null si cosmos_enabled = false)."
+  value = var.cosmos_enabled ? {
+    endpoint  = azurerm_cosmosdb_account.knowledge[0].endpoint
+    database  = azurerm_cosmosdb_sql_database.genaipocs[0].name
+    container = azapi_resource.cosmos_container[0].name
+  } : null
+}
+
 output "appinsights_connection_string" {
   description = "Valor para APPLICATIONINSIGHTS_CONNECTION_STRING del collector (null si observability_enabled = false). Con ingesta solo por Entra ID, no da permiso de escritura por sí sola."
   value       = var.observability_enabled ? azurerm_application_insights.main[0].connection_string : null

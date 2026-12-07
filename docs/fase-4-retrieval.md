@@ -830,7 +830,8 @@ cambian. Coste 0: Docker y dobles; lo real va a [pendientes](pendientes-cloud.md
 | 4.P1 | `03ec47f` | `PgRetrieval`: léxico (`tsvector`), vector (HNSW) e híbrida (RRF) en una consulta SQL, ACL y padres; `RETRIEVAL__BACKEND=pgvector` |
 | 4.P2 | `b6234f7` | Índice ANN de cada nube (HNSW, DiskANN, ScaNN: DDL y parámetros de sesión, `provision_vector_index.py`) y PostgreSQL sin contraseña (Entra ID, IAM de RDS, IAM de AlloyDB) |
 | 4.P3 | `b7c92ac` | Terraform de Aurora serverless, Flexible Server y AlloyDB (`vector_db_enabled`, desactivado), solo IAM y TLS, acceso para una IP; Aurora probada en el AWS Emulator |
-| 4.P4 | (este) | Cosmos DB for NoSQL: `CosmosVectorStore` (ingesta) y `CosmosRetrieval` (vector DiskANN, BM25 y RRF en el servidor), emulador vNext fijado con candado de EULA |
+| 4.P4 | `a038512` | Cosmos DB for NoSQL: `CosmosVectorStore` (ingesta) y `CosmosRetrieval` (vector DiskANN, BM25 y RRF en el servidor), emulador vNext fijado con candado de EULA |
+| 4.P5 | (este) | Terraform de Cosmos DB (`cosmos_enabled`, desactivado): cuenta serverless solo con Entra ID, contenedor con `azapi` y las políticas de Python, rol de datos y full-text en español (preview) |
 
 ```mermaid
 flowchart LR
@@ -851,6 +852,7 @@ flowchart LR
 | Índice ANN | `adapters/postgres/vector_index.py`, `scripts/provision_vector_index.py` | DDL y parámetros de sesión de HNSW, DiskANN y ScaNN (`POSTGRES__VECTOR_INDEX`) |
 | Conexión sin contraseña | `adapters/postgres/auth.py`, `database.py`, `migrations/env.py` | Token de la nube como contraseña de cada conexión nueva y TLS (`POSTGRES__AUTH`, `POSTGRES__SSL`) |
 | Cosmos DB for NoSQL | `adapters/cosmos.py`, `scripts/provision_cosmos_container.py`, perfil `cosmos` | Almacén e ingesta (`INDEXER__VECTOR_STORE=cosmos`) y búsqueda (`RETRIEVAL__BACKEND=cosmos`); políticas del contenedor en `container_definition` |
+| Cosmos DB en Azure | `infra/terraform/azure/cosmos.tf`, `cosmos_container.json` | Cuenta serverless, base de datos, contenedor (`azapi`) y rol de datos con `cosmos_enabled`; output `cosmos` con `COSMOS__*` |
 | Base de datos de cada nube | `infra/terraform/{aws,azure,gcp}/vector_db.tf` | Aurora serverless, Flexible Server y AlloyDB con `vector_db_enabled` (desactivado); output `vector_db` con `POSTGRES__HOST` y `POSTGRES__USER` |
 
 ### Verificación previa (07-12-2026)
@@ -1057,6 +1059,45 @@ en el emulador (los mismos que en pgvector) y el servicio responde por HTTP con
 `policy-candlelit-en` (similitud 0,478), `hybrid` responde 503 con el motivo y
 `/sources/policy-candlelit-en::parent` reconstruye el documento. 15 tests unitarios (SQL de cada
 modo, parámetros, ACL, scores, *batches*) y 7 de integración contra el emulador.
+
+
+### 4.P5 · Cosmos DB en Terraform
+
+```powershell
+uv run python scripts/provision_cosmos_container.py --write   # políticas de Python → cosmos_container.json
+# infra/terraform/azure/terraform.tfvars: cosmos_enabled = true, cosmos_client_cidr = "<tu IP>/32"
+terraform test                                                  # plan simulado (en infra/terraform/azure)
+terraform output cosmos                                         # COSMOS__ENDPOINT, __DATABASE, __CONTAINER
+```
+
+| Recurso | Cómo | Por qué |
+|---|---|---|
+| Cuenta | `azurerm_cosmosdb_account`, `EnableServerless` | Sin coste fijo: se paga por RU y GB (céntimos con el corpus) |
+| Autenticación | `local_authentication_enabled = false` | Ninguna clave existe; las identidades usan Entra ID |
+| Permisos | `azurerm_cosmosdb_sql_role_assignment`, rol *Built-in Data Contributor* (`...0002`) | RBAC del plano de datos de Cosmos: lee y escribe ítems, no crea contenedores |
+| Red | `ip_range_filter` con `cosmos_client_cidr` | Pública solo para una IP hasta la fase 14 |
+| Base de datos | `azurerm_cosmosdb_sql_database` sin throughput | En serverless no hay throughput compartido (y el vector no lo admite) |
+| Contenedor | `azapi_resource` (API `2026-03-15`) con `cosmos_container.json` | azurerm 4.81 no modela las políticas vectorial y full-text |
+| Español | `azapi_update_resource` con `EnableNoSQLFullTextSearchPreviewFeatures` | azurerm valida las capabilities contra una lista cerrada que no la incluye |
+
+- **Una sola fuente para las políticas.** `container_definition` (Python) genera
+  `cosmos_container.json`, que lee Terraform; el emulador usa la misma función. Un test de
+  Python falla si el JSON se queda atrás, y el de Terraform comprueba que el contenedor lleva esas
+  políticas. La política vectorial es **inmutable**: cambiar dimensiones recrea el contenedor.
+- **Quien crea y quien usa.** Terraform (plano de control) crea cuenta, base de datos y
+  contenedor; las aplicaciones solo tienen el rol de datos. Es el mismo reparto que el índice de AI
+  Search (lo crea un script con permisos de administración) frente a la app (lector).
+- **La capability de la preview por ARM.** azurerm rechaza el nombre en el plan. Se envía la
+  lista completa con `azapi_update_resource` (un PATCH de la propiedad: sin `EnableServerless` la
+  cuenta no sería válida) y azurerm ignora los cambios de `capabilities`. El nombre sale de ejemplos
+  de la comunidad, no de la documentación: se comprueba en el primer `apply`.
+- **DiskANN necesita 1000 vectores.** Por debajo, Cosmos hace una búsqueda completa (exacta) y
+  cobra más RU: con los 131 chunks del corpus, la nube también buscará por fuerza bruta.
+
+Resultado (07-12-2026): `terraform test` de Azure 38/38 (4 de Cosmos: desactivado por defecto,
+`precondition` de la IP, cuenta sin claves y serverless, contenedor con las políticas de Python,
+rol de datos, output y la variante sin la preview). El provider azapi 2.13 incluye el esquema de
+`containers@2026-03-15`.
 
 ## Pendiente con coste
 

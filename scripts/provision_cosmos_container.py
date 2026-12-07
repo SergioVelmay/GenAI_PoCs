@@ -5,8 +5,13 @@ En Azure los crea Terraform (4.P5): con Entra ID, el rol de datos de Cosmos DB l
 emulador vNext (`COSMOS__EMULATOR=true`), que guarda los datos en memoria: tras cada arranque, el
 contenedor es nuevo y se olvida el ledger de `<índice>@cosmos` para que el worker reindexe.
 
+Las políticas salen de `container_definition` (única fuente): `--write` las vuelca en
+`infra/terraform/azure/cosmos_container.json`, que lee el `azapi_resource` del contenedor. Un test
+comprueba que el fichero no se queda atrás.
+
 Uso:
     uv run python scripts/provision_cosmos_container.py            # dry-run: las políticas
+    uv run python scripts/provision_cosmos_container.py --write    # regenera el JSON de Terraform
     uv run python scripts/provision_cosmos_container.py --apply    # crea en el emulador
 """
 
@@ -15,10 +20,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+from pathlib import Path
 
 from genaipocs_core.adapters.cosmos import container_definition
 from genaipocs_core.adapters.postgres import EMBEDDING_DIMENSIONS
 from genaipocs_core.config import get_settings
+
+TERRAFORM_JSON = Path(__file__).resolve().parents[1] / "infra/terraform/azure/cosmos_container.json"
+
+
+def rendered() -> str:
+    """El JSON que lee Terraform: estable (claves ordenadas) y en ASCII."""
+    return json.dumps(container_definition(EMBEDDING_DIMENSIONS), indent=2, sort_keys=True) + "\n"
 
 
 async def forget_ledger() -> int:
@@ -74,12 +87,18 @@ async def apply() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apply", action="store_true")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--apply", action="store_true")
+    action.add_argument("--write", action="store_true")
     args = parser.parse_args()
     if args.apply:
         asyncio.run(apply())
         return
-    print(json.dumps(container_definition(EMBEDDING_DIMENSIONS), indent=2, ensure_ascii=False))
+    if args.write:
+        TERRAFORM_JSON.write_text(rendered(), encoding="utf-8", newline="\n")
+        print(f"Escrito {TERRAFORM_JSON.relative_to(Path.cwd())}")
+        return
+    print(rendered(), end="")
 
 
 if __name__ == "__main__":

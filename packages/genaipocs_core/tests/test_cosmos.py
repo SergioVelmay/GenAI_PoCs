@@ -269,3 +269,17 @@ def test_emulator_settings_are_local_only() -> None:
         CosmosSettings(endpoint="https://genaipocs.documents.azure.com:443/", emulator=True)
     # Clave ficticia: no es la clave pública del emulador ni ninguna real.
     assert set(EMULATOR_KEY.rstrip("=")) == {"A"}
+
+
+def test_terraform_container_json_matches_container_definition() -> None:
+    """4.P5: el `azapi_resource` del contenedor lee estas políticas. Si cambian en Python:
+    `uv run python scripts/provision_cosmos_container.py --write`."""
+    import json
+    from pathlib import Path
+
+    from genaipocs_core.adapters.postgres import EMBEDDING_DIMENSIONS
+
+    path = Path(__file__).resolve().parents[3] / "infra/terraform/azure/cosmos_container.json"
+    assert json.loads(path.read_text(encoding="utf-8")) == container_definition(
+        EMBEDDING_DIMENSIONS
+    )

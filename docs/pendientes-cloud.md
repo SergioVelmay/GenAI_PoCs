@@ -329,12 +329,16 @@ los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerl
     `pgaadauth_create_principal`.
   - **AlloyDB:** si el clúster TRIAL admite PSC e IP pública, `CREATE DATABASE genaipocs` (o
     `POSTGRES__DATABASE=postgres`) y los `GRANT` al usuario de la app tras la migración.
-- [ ] **Cosmos DB for NoSQL** (4.P4; cuenta de la 4.P5): activar *New features for full-text
-  search* en la cuenta (español en preview), contenedor con `container_definition`, ingesta con
-  `INDEXER__VECTOR_STORE=cosmos` y búsqueda con `RETRIEVAL__BACKEND=cosmos`. Comprobar: `bm25` e
+- [ ] **Cosmos DB for NoSQL** (4.P4 y 4.P5), efímero: `cosmos_enabled = true` y `cosmos_client_cidr`
+  con la IP propia, `terraform apply`, `terraform output cosmos` al `.env` (`COSMOS__EMULATOR=false`),
+  ingesta con `INDEXER__VECTOR_STORE=cosmos` y búsqueda con `RETRIEVAL__BACKEND=cosmos`. Comprobar: `bm25` e
   `hybrid` (no se pueden probar en el emulador) con el corpus en los dos idiomas; que DiskANN con un
   filtro selectivo (`document_id`) sigue llenando `top_k` (en el emulador no); los RU por consulta
-  de cada modo; y si `full_text_score_scope` (`Local`/`Global`) cambia el ranking.
+  de cada modo; y si `full_text_score_scope` (`Local`/`Global`) cambia el ranking. Del Terraform:
+  que ARM acepta `EnableNoSQLFullTextSearchPreviewFeatures` por PATCH en una cuenta serverless
+  (si no, activar *New features for full-text search* en el portal) y que un segundo `plan` no
+  tiene cambios; que el rol de datos basta para la ingesta (sin claves) y cuánto tarda en
+  propagarse; y `terraform destroy` al terminar.
 
 ## Fase 5 · Evals ([doc](fase-5-evals.md))
 
