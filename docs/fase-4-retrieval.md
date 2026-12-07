@@ -831,7 +831,8 @@ cambian. Coste 0: Docker y dobles; lo real va a [pendientes](pendientes-cloud.md
 | 4.P2 | `b6234f7` | Índice ANN de cada nube (HNSW, DiskANN, ScaNN: DDL y parámetros de sesión, `provision_vector_index.py`) y PostgreSQL sin contraseña (Entra ID, IAM de RDS, IAM de AlloyDB) |
 | 4.P3 | `b7c92ac` | Terraform de Aurora serverless, Flexible Server y AlloyDB (`vector_db_enabled`, desactivado), solo IAM y TLS, acceso para una IP; Aurora probada en el AWS Emulator |
 | 4.P4 | `a038512` | Cosmos DB for NoSQL: `CosmosVectorStore` (ingesta) y `CosmosRetrieval` (vector DiskANN, BM25 y RRF en el servidor), emulador vNext fijado con candado de EULA |
-| 4.P5 | (este) | Terraform de Cosmos DB (`cosmos_enabled`, desactivado): cuenta serverless solo con Entra ID, contenedor con `azapi` y las políticas de Python, rol de datos y full-text en español (preview) |
+| 4.P5 | `c8ba2e7` | Terraform de Cosmos DB (`cosmos_enabled`, desactivado): cuenta serverless solo con Entra ID, contenedor con `azapi` y las políticas de Python, rol de datos y full-text en español (preview) |
+| 4.P6 | (este) | Comparativa con el golden de la fase 5: los mismos chunks en memoria, en PostgreSQL y en el emulador de Cosmos (`--engine pgvector --engine cosmos`) |
 
 ```mermaid
 flowchart LR
@@ -1098,6 +1099,52 @@ Resultado (07-12-2026): `terraform test` de Azure 38/38 (4 de Cosmos: desactivad
 `precondition` de la IP, cuenta sin claves y serverless, contenedor con las políticas de Python,
 rol de datos, output y la variante sin la preview). El provider azapi 2.13 incluye el esquema de
 `containers@2026-03-15`.
+
+
+### 4.P6 · Comparativa con las mismas evals
+
+```powershell
+docker compose up -d ; docker compose --profile cosmos up -d   # PostgreSQL y emulador de Cosmos
+uv run python -m rag_evals.retrieval_eval --engine native --engine pgvector --engine cosmos
+# → evals/reports/retrieval-databases.{md,json} (el baseline de la CI, retrieval.json, no cambia)
+```
+
+Los motores `pgvector` y `cosmos` (`rag_evals/databases.py`) cargan **los mismos chunks y
+vectores** que `native` (corpus congelado de la fase 5, `hashing`) en un índice temporal
+(`evals-<uuid>`) y lo borran al terminar: solo cambia cómo busca cada motor. Golden v2: 144
+preguntas (114 con respuesta), top_k = 5, candidate_k = 20, coste 0.
+
+| Motor | Estrategia | Hit@1 | Hit@5 | MRR | nDCG@5 | Fugas ACL | Vacías (sin respuesta) | p50 ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| native (memoria) | bm25 | 0,895 | 1,000 | 0,924 | 0,852 | 0 | 3/30 | 1,1 |
+| native (memoria) | vector | 0,947 | 1,000 | 0,974 | 0,897 | 0 | 2/30 | 0,2 |
+| native (memoria) | hybrid | 0,912 | 1,000 | 0,953 | 0,875 | 0 | 2/30 | 1,4 |
+| pgvector | bm25 (`ts_rank_cd`) | 0,939 | 0,983 | 0,954 | 0,875 | 0 | 10/30 | 4,8 |
+| pgvector | vector | 0,947 | 1,000 | 0,974 | 0,897 | 0 | 2/30 | 5,8 |
+| pgvector | hybrid | **0,965** | 1,000 | **0,981** | **0,901** | 0 | 2/30 | 6,6 |
+| pgvector | parent-child | 0,965 | 1,000 | 0,981 | 0,901 | 0 | 2/30 | 71,9 |
+| cosmos (emulador) | vector | 0,947 | 1,000 | 0,974 | 0,897 | 0 | 2/30 | 33,9 |
+
+(Todas las filas, `rerank` incluida, en [`evals/reports/retrieval-databases.md`](../evals/reports/retrieval-databases.md).
+Latencias medidas en este equipo, solo orientativas; las de Cosmos son de un emulador con
+distancia exacta.)
+
+- **El vector es idéntico en los tres motores** (MRR 0,974): mismos vectores y búsqueda exacta o
+  casi (HNSW con 131 chunks), mismo resultado. Es la prueba de que el arnés compara motores y no
+  datos distintos. Con `hashing` el vector valida el arnés, no la calidad semántica.
+- **La híbrida de PostgreSQL es la mejor del local** (MRR 0,981 frente a 0,953 en memoria): las
+  dos listas se fusionan igual (RRF), pero la léxica de PostgreSQL (con *stemming* por idioma)
+  ordena mejor en español (MRR 0,962 frente a 0,906 en ese segmento).
+- **`ts_rank_cd` no es BM25 y se nota.** Falla 2 preguntas sobre «Los Angeles» en español: sin
+  filtro de idioma, el diccionario inglés conserva «los» junto a «angel» y la densidad de
+  cobertura premia los eventos donde aparecen seguidos, por encima de la FAQ (BM25 pondera por
+  IDF y no cae). La híbrida lo compensa (la FAQ sube con el vector). A cambio, al exigir alguna
+  palabra en común, se abstiene más en las preguntas sin respuesta (10 de 30 vacías frente a 3).
+- **`parent-child` en PostgreSQL es lento (72 ms)**: el servicio pide cada padre por separado (un
+  `get` por candidato, hasta 20) y cada uno reconstruye el documento con una consulta. Es un
+  N+1; en producción, un `get` por lotes o padres materializados. No cambia la calidad.
+- **Cosmos solo puede compararse en vector** en local; su BM25 (que sí es BM25) y su RRF, en la
+  nube (pendientes de la 4.P5), con las mismas evals.
 
 ## Pendiente con coste
 

@@ -179,3 +179,43 @@ async def test_runner_refuses_a_different_corpus(tmp_path: Path) -> None:
     other.write_text(CORPUS_PATH.read_text(encoding="utf-8")[:-200], encoding="utf-8")
     with pytest.raises(ValueError, match="no es el corpus"):
         await run_retrieval_eval(items, meta, corpus=other)
+
+
+def test_database_engines_are_local_and_write_their_own_report() -> None:
+    """4.P6: pgvector y cosmos no son nube (coste 0) ni sustituyen al baseline de la CI."""
+    from rag_evals.retrieval_eval import DATABASE_ENGINES, ENGINE_STRATEGIES, report_name
+
+    assert engines_cloud(["native", "pgvector", "cosmos"]) is None
+    assert report_name(["native", "llamaindex"], llm=False) == "retrieval"
+    assert report_name(["native", "pgvector"], llm=False) == "retrieval-databases"
+    # El emulador de Cosmos no tiene full-text: solo vector.
+    assert ENGINE_STRATEGIES["cosmos"] == ("vector",)
+    assert set(DATABASE_ENGINES) == {"pgvector", "cosmos"}
+
+
+@pytest.mark.integration
+async def test_pgvector_engine_indexes_the_same_chunks_and_cleans_up() -> None:
+    """Con el PostgreSQL de Docker: mismo corpus que `native`, sin fugas y sin restos."""
+    from sqlalchemy import func, select
+
+    from genaipocs_core.adapters.postgres import create_engine, create_session_factory
+    from genaipocs_core.adapters.postgres.tables import KnowledgeChunkRow
+    from genaipocs_core.config import get_settings
+
+    meta, items = load_golden(DATASET_PATH)
+    report = await run_retrieval_eval(
+        items[:12], meta, engines=["native", "pgvector"], strategies=["vector", "hybrid"]
+    )
+    by_run = {(run.engine, run.strategy): run for run in report.runs}
+    assert all(run.acl_leaks == 0 for run in report.runs)
+    # Mismos vectores: la búsqueda vectorial exacta coincide con la del motor en memoria.
+    assert by_run["pgvector", "vector"].overall == by_run["native", "vector"].overall
+    engine = create_engine(get_settings().postgres, application_name="evals-tests")
+    try:
+        async with create_session_factory(engine)() as session:
+            leftovers = await session.scalar(
+                select(func.count()).where(KnowledgeChunkRow.index_name.like("evals-%"))
+            )
+    finally:
+        await engine.dispose()
+    assert leftovers == 0
