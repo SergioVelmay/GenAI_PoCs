@@ -58,6 +58,10 @@ observability = [
 rabbitmq = [
     "aio-pika>=9.5",
 ]
+# Log tipo Kafka (3.P6): un solo cliente para Event Hubs, MSK y GCP Managed Kafka.
+kafka = [
+    "confluent-kafka>=2.12",
+]
 tools = [
     "httpx>=0.27",
 ]

@@ -21,8 +21,9 @@ class IndexerSettings(BaseSettings):
 
     # native = carril B (código propio); llamaindex = carril C (framework).
     engine: Literal["native", "llamaindex"] = "native"
-    # rabbitmq en local; sqs (ElasticMQ/AWS), servicebus (emulador/Azure) y pubsub (emulador/GCP).
-    broker: Literal["rabbitmq", "sqs", "servicebus", "pubsub"] = "rabbitmq"
+    # rabbitmq en local; sqs (ElasticMQ/AWS), servicebus (emulador/Azure), pubsub (emulador/GCP) y
+    # kafka (log: emulador de Event Hubs, Event Hubs, MSK o GCP Managed Kafka; 3.P6).
+    broker: Literal["rabbitmq", "sqs", "servicebus", "pubsub", "kafka"] = "rabbitmq"
     # hashing = local sin coste; azure (text-embedding-3-small), bedrock (Titan v2) y gcp
     # (gemini-embedding-001) cuestan.
     embeddings: Literal["hashing", "azure", "bedrock", "gcp"] = "hashing"

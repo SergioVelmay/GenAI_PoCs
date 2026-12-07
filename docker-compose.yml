@@ -1,6 +1,7 @@
 # Entorno local. Núcleo:            docker compose up -d
 #                Con observabilidad: docker compose --profile observability up -d
 #                Emuladores de colas: --profile sqs (ElasticMQ) | --profile servicebus
+#                Log tipo Kafka:     --profile eventhubs (Event Hubs con protocolo Kafka; 3.P6)
 #                AWS Emulator:       --profile aws (SQS, S3, S3 Vectors e IaC; checkpoint G→13)
 #                Azurite (Blob):     --profile azure (checkpoint G→13)
 #                Servidores MCP:     --profile mcp (necesitan ticketing_api en el host :8000)
@@ -135,6 +136,31 @@ services:
     environment:
       ACCEPT_EULA: ${SERVICEBUS_ACCEPT_EULA:-N}
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+
+  # Event Hubs (3.P6): emulador oficial (EULA propia) con endpoint Kafka en :9092 (SASL PLAIN con
+  # la cadena de conexión del emulador). Pon EVENTHUBS_ACCEPT_EULA=Y en .env solo si la aceptas.
+  # Los temas (event hubs) son los de config.json: ni el emulador ni Event Hubs crean temas desde
+  # el cliente Kafka. Solo se publica el 9092: AMQP (5672) choca con RabbitMQ y no se usa.
+  eventhubs:
+    image: mcr.microsoft.com/azure-messaging/eventhubs-emulator:2.2.1
+    profiles: [eventhubs]
+    depends_on: [eventhubs-azurite]
+    environment:
+      BLOB_SERVER: eventhubs-azurite
+      METADATA_SERVER: eventhubs-azurite
+      ACCEPT_EULA: ${EVENTHUBS_ACCEPT_EULA:-N}
+    ports:
+      - "127.0.0.1:9092:9092"
+    volumes:
+      - ./infra/local/eventhubs/config.json:/Eventhubs_Emulator/ConfigFiles/Config.json:ro
+
+  # Almacén del emulador (checkpoints y metadatos: Blob y Table). Uno propio y sin puertos en el
+  # host: el Azurite del perfil azure solo arranca Blob y ocupa el 10000.
+  eventhubs-azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    profiles: [eventhubs]
+    command: ["azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0",
+              "--inMemoryPersistence", "--extentMemoryLimit", "256"]
 
   # Pub/Sub (fase 0.G3): emulador oficial de Google (Apache-2.0, sin cuenta ni EULA). Solo en
   # memoria: temas y suscripciones desaparecen al pararlo. Los crea quien lo usa (test o

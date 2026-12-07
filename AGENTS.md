@@ -54,11 +54,11 @@ skills de `.claude/skills/*/SKILL.md` (las leen los dos). Visión general para p
 ```powershell
 uv sync --all-packages --locked                                 # dependencias (= CI; desinstala los extras: evals, pii, redteam, llmops)
 uv run ruff check . ; uv run ruff format --check . ; uv run mypy ; uv run pytest   # calidad (= CI)
-uv run pytest -m integration                                    # docker compose up -d + migraciones; Redis (scale), sqs, servicebus y pubsub o se saltan
+uv run pytest -m integration                                    # docker compose up -d + migraciones; Redis (scale), sqs, servicebus, pubsub y eventhubs o se saltan
 uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
 uv run python scripts/generate_synthetic_data.py --scale small  # data/synthetic/ está en escala large: no regenerar sin preguntar
 docker compose up -d                                            # PostgreSQL+pgvector, RabbitMQ
-docker compose --profile observability|sqs|servicebus|pubsub|mcp|agents|scale up -d # Langfuse, colas, MCP, A2A, Redis
+docker compose --profile observability|sqs|servicebus|pubsub|eventhubs|mcp|agents|scale up -d # Langfuse, colas, log Kafka, MCP, A2A, Redis
 docker compose --profile aws up -d                              # AWS Emulator oficial :9297 (SQS, S3, S3 Vectors, IaC; G→13)
 docker compose --profile azure up -d                            # Azurite (Blob) :10000 (subida del carril A de Azure; G→13)
 docker compose --profile telemetry up -d                        # collector, Jaeger :16686, Prometheus :9095, Grafana :3001

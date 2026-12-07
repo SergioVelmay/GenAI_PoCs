@@ -248,6 +248,13 @@ página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
   - Al terminar, vaciar los buckets (en GCP es obligatorio: `force_destroy = false`), poner
     `document_events_enabled = false` y `apply`.
 
+- [ ] **Log tipo Kafka** (3.P6, con el Terraform de la 3.P7): el mismo worker con
+  `INDEXER__BROKER=kafka` contra Event Hubs Standard (9093, SASL_SSL), MSK Serverless y GCP
+  Managed Kafka, con autenticación sin claves (3.P7). Repetir el contrato de brokers y la relectura
+  (`indexer.replay`), y comprobar: cuántas particiones y qué retención da cada uno, que el commit
+  después del handler y la DLQ se comportan igual que en el emulador, y la latencia publicar →
+  indexado. Event Hubs: si el grupo de consumidores Kafka se crea solo (en el emulador sí).
+
 ## Fase 4 · Retrieval ([doc](fase-4-retrieval.md))
 
 Requiere antes los pendientes de las fases 2 y 3.

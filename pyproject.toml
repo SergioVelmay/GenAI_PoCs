@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "PoCs de sistemas agénticos GenAI (caso Genaipocs) en Azure, AWS y GCP"
 requires-python = ">=3.12"
 dependencies = [
-    "genaipocs-core[aws,azure,gateway,gcp,llamaindex,observability,postgres,rabbitmq,redis,retrieval,telemetry,tools]",
+    "genaipocs-core[aws,azure,gateway,gcp,kafka,llamaindex,observability,postgres,rabbitmq,redis,retrieval,telemetry,tools]",
     "harness",
     "indexer",
     "ticketing-api",

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Indexación dirigida por eventos del conocimiento de Genaipocs: productor y workers"
 requires-python = ">=3.12"
 dependencies = [
-    "genaipocs-core[llamaindex,postgres,rabbitmq,telemetry]",
+    "genaipocs-core[kafka,llamaindex,postgres,rabbitmq,telemetry]",
 ]
 
 [tool.uv.sources]

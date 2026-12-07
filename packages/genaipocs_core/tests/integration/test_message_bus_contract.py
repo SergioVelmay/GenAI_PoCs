@@ -1,4 +1,5 @@
-"""Contrato del puerto de mensajería: las mismas garantías en RabbitMQ, SQS, Service Bus y Pub/Sub.
+"""Contrato del puerto de mensajería: las mismas garantías en RabbitMQ, SQS, Service Bus, Pub/Sub
+y Kafka.
 
 1. Entrega y confirmación.  2. Reintento de fallos transitorios.
 3. DLQ al agotar las entregas.  4. DLQ directa para errores permanentes.
@@ -9,6 +10,7 @@ Cada broker se salta si su emulador no está arrancado:
     docker compose --profile aws up -d                  # SQS en el AWS Emulator (G→13.2)
     docker compose --profile servicebus up -d           # Service Bus (requiere aceptar la EULA)
     docker compose --profile pubsub up -d               # Pub/Sub (fase 3.G1)
+    docker compose --profile eventhubs up -d            # Kafka en Event Hubs (3.P6; EULA)
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ import grpc
 import pytest
 from azure.servicebus import ServiceBusSubQueue
 from azure.servicebus.aio import ServiceBusClient
+from confluent_kafka import Consumer, TopicPartition
 from google.api_core import exceptions as google_exceptions
 from google.pubsub_v1 import PublisherAsyncClient, SubscriberAsyncClient
 from google.pubsub_v1.services.publisher.transports.grpc_asyncio import (
@@ -38,6 +41,12 @@ from google.pubsub_v1.services.subscriber.transports.grpc_asyncio import (
     SubscriberGrpcAsyncIOTransport,
 )
 
+from genaipocs_core.adapters.kafka import (
+    KafkaMessageBus,
+    client_config,
+    dead_letter_topic,
+    decode_headers,
+)
 from genaipocs_core.adapters.otel import recording_telemetry
 from genaipocs_core.adapters.pubsub import (
     LOCAL_PROJECT,
@@ -49,7 +58,7 @@ from genaipocs_core.adapters.rabbitmq import RabbitMQMessageBus
 from genaipocs_core.adapters.servicebus import ServiceBusMessageBus
 from genaipocs_core.adapters.sqs import SqsMessageBus, queue_name
 from genaipocs_core.application.telemetry.messaging import TracedMessageBus
-from genaipocs_core.config import GcpSettings, PubSubSettings, get_settings
+from genaipocs_core.config import GcpSettings, KafkaSettings, PubSubSettings, get_settings
 from genaipocs_core.ports import Message, MessageBusPort, PermanentMessageError
 
 if TYPE_CHECKING:
@@ -69,6 +78,8 @@ SERVICE_BUS_EMULATOR = (
 )
 # Declarada en infra/local/servicebus/config.json con MaxDeliveryCount = 3.
 SERVICE_BUS_QUEUE = "it.servicebus"
+# Declarados en infra/local/eventhubs/config.json (el cliente Kafka no crea temas en Event Hubs).
+KAFKA_TOPIC = "it.kafka"
 
 
 @dataclass
@@ -87,7 +98,7 @@ def _require(host: str, port: int, name: str) -> None:
         pytest.skip(f"{name} no está arrancado en {host}:{port}")
 
 
-@pytest.fixture(params=["rabbitmq", "sqs", "sqs-emulator", "servicebus", "pubsub"])
+@pytest.fixture(params=["rabbitmq", "sqs", "sqs-emulator", "servicebus", "pubsub", "kafka"])
 async def broker(request: pytest.FixtureRequest) -> AsyncIterator[Broker]:
     if request.param == "sqs-emulator":
         # El mismo contrato contra el AWS Emulator oficial, junto a ElasticMQ (G→13.2).
@@ -100,6 +111,7 @@ async def broker(request: pytest.FixtureRequest) -> AsyncIterator[Broker]:
         "sqs": _elasticmq,
         "servicebus": _servicebus,
         "pubsub": _pubsub,
+        "kafka": _kafka,
     }
     async for broker in factories[request.param]():
         yield broker
@@ -243,6 +255,54 @@ async def _pubsub() -> AsyncIterator[Broker]:
     for name in (topic, f"{topic}.dlq"):
         await publisher.delete_topic(topic=topic_path(LOCAL_PROJECT, name))
     await channel.close()
+
+
+def _kafka_ends(config: dict[str, Any], topic: str) -> list[TopicPartition]:
+    """El final de cada partición del tema: lo anterior es de otras ejecuciones (temas fijos)."""
+    probe = Consumer(config | {"group.id": f"it-probe-{uuid.uuid4().hex[:8]}"})
+    try:
+        partitions = probe.list_topics(topic, timeout=10).topics[topic].partitions
+        return [
+            TopicPartition(topic, p, probe.get_watermark_offsets(TopicPartition(topic, p), 10)[1])
+            for p in partitions
+        ]
+    finally:
+        probe.close()
+
+
+async def _kafka() -> AsyncIterator[Broker]:
+    settings = KafkaSettings.model_validate(get_settings().kafka.model_dump())
+    host, _, port = settings.bootstrap_servers.partition(":")
+    _require(host, int(port or 9092), "Emulador de Event Hubs (Kafka)")
+    config = client_config(settings)
+    group = f"it-{uuid.uuid4().hex[:12]}"
+    # Grupo nuevo situado al final del tema: empieza en `earliest` como en producción, pero sin
+    # releer los mensajes de ejecuciones anteriores.
+    positioner = Consumer(config | {"group.id": group, "enable.auto.commit": False})
+    positioner.commit(offsets=_kafka_ends(config, KAFKA_TOPIC), asynchronous=False)
+    positioner.close()
+    dead_letters = _kafka_ends(config, dead_letter_topic(KAFKA_TOPIC))
+    bus = KafkaMessageBus(
+        config,
+        consumer_group=group,
+        max_deliveries=MAX_DELIVERIES,
+        retry_delay_ms=50,
+        poll_timeout_s=0.5,
+    )
+
+    async def dead_letter_id() -> str:
+        reader = Consumer(config | {"group.id": f"{group}-dlq", "enable.auto.commit": False})
+        reader.assign(dead_letters)
+        try:
+            while True:
+                raw = await asyncio.to_thread(reader.poll, 1.0)
+                if raw is not None and raw.error() is None:
+                    return decode_headers(raw)["message_id"]
+        finally:
+            reader.close()
+
+    yield Broker(bus, KAFKA_TOPIC, dead_letter_id)
+    await bus.close()
 
 
 async def test_delivers_and_acks(broker: Broker) -> None:

@@ -326,6 +326,25 @@ class ServiceBusSettings(BaseModel):
     max_wait_s: int = 5
 
 
+class KafkaSettings(BaseModel):
+    """Log tipo Kafka (3.P6): Event Hubs, MSK y GCP Managed Kafka por el mismo protocolo.
+
+    Por defecto, el emulador de Event Hubs (`docker compose --profile eventhubs up -d`): SASL PLAIN
+    con `$ConnectionString` y la cadena de conexión pública del emulador. En la nube, SASL_SSL.
+    """
+
+    bootstrap_servers: str = "127.0.0.1:9092"
+    security_protocol: Literal["PLAINTEXT", "SASL_PLAINTEXT", "SASL_SSL"] = "SASL_PLAINTEXT"
+    sasl_mechanism: Literal["PLAIN", "OAUTHBEARER"] = "PLAIN"
+    sasl_username: str = "$ConnectionString"
+    # Solo para el emulador (su clave es pública y fija). En la nube, sin claves (3.P7).
+    sasl_password: SecretStr | None = None
+    # Vacío = `<tema>.worker`. Un grupo nuevo lee el log desde el principio (relectura).
+    consumer_group: str = ""
+    # Campo del mensaje que hace de clave: misma clave, misma partición y, por tanto, en orden.
+    key_field: str = "document_id"
+
+
 class AzureSearchSettings(BaseModel):
     endpoint: str = ""  # https://<servicio>.search.windows.net
     index_name: str = "knowledge"
@@ -807,6 +826,7 @@ class Settings(BaseSettings):
     sqs: SqsSettings = SqsSettings()
     service_bus: ServiceBusSettings = ServiceBusSettings()
     pubsub: PubSubSettings = PubSubSettings()
+    kafka: KafkaSettings = KafkaSettings()
     azure_search: AzureSearchSettings = AzureSearchSettings()
     s3_vectors: S3VectorsSettings = S3VectorsSettings()
     gcp_vector_search: GcpVectorSearchSettings = GcpVectorSearchSettings()
