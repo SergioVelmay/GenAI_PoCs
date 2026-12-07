@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from genaipocs_core.adapters.azure_retrieval import AzureSearchRetrieval
 from genaipocs_core.adapters.bedrock_retrieval import BedrockKnowledgeBase, BedrockReranker
+from genaipocs_core.adapters.cosmos import CosmosRetrieval
 from genaipocs_core.adapters.foundry_iq import FoundryIQKnowledge
 from genaipocs_core.adapters.gcp_agent_search import AgentSearchKnowledge
 from genaipocs_core.adapters.gcp_rag_retrieval import RagEngineKnowledge
@@ -84,6 +85,7 @@ def test_defaults_are_local_only() -> None:
         {"embeddings": "gcp"},
         {"backend": "bogus"},
         {"backend": "pgvector", "semantic_ranker": True},
+        {"backend": "cosmos", "semantic_ranker": True},
     ],
 )
 def test_incoherent_compositions_fail_at_startup(values: dict[str, Any]) -> None:
@@ -115,6 +117,33 @@ async def test_pgvector_composition_builds_without_network(embeddings: str, enco
         assert (runtime.source, runtime.cloud_calls) == ("pgvector", embeddings != "hashing")
     finally:
         await runtime.aclose()
+
+
+@pytest.mark.parametrize(
+    ("cosmos", "component", "full_text"),
+    [
+        ({"endpoint": "http://127.0.0.1:8081/", "emulator": True}, "emulator", False),
+        ({"endpoint": "https://genaipocs.documents.azure.com:443/"}, "account", True),
+    ],
+)
+async def test_cosmos_composition_builds_without_network(
+    cosmos: dict[str, Any], component: str, full_text: bool
+) -> None:
+    runtime = await build_runtime(config(backend="cosmos"), cloud_settings(cosmos=cosmos))
+    try:
+        backend = runtime.service._backend
+        assert isinstance(backend, CosmosRetrieval)
+        # El emulador no tiene full-text: léxico e híbrida fallan de forma explícita.
+        assert backend._full_text is full_text
+        assert runtime.components == {"backend": f"cosmos:hashing:{component}"}
+        assert (runtime.source, runtime.cloud_calls) == ("cosmos", False)
+    finally:
+        await runtime.aclose()
+
+
+async def test_cosmos_composition_needs_an_endpoint() -> None:
+    with pytest.raises(ValueError, match="COSMOS__ENDPOINT"):
+        await build_runtime(config(backend="cosmos"), cloud_settings())
 
 
 async def test_full_cloud_composition_builds_without_network() -> None:

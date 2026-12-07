@@ -49,7 +49,7 @@ def build_embeddings(config: RetrievalSettings, settings: Settings) -> Embedding
     if config.embeddings == "hashing":
         from genaipocs_core.adapters.memory import HashingEmbedding
 
-        # Solo con `pgvector`: el mismo hashing de 1024 que la ingesta nativa en local.
+        # Solo con `pgvector` o `cosmos`: el mismo hashing de 1024 que la ingesta nativa en local.
         return HashingEmbedding(EMBEDDING_DIMENSIONS)
     if config.embeddings == "azure":
         from genaipocs_core.adapters.cloud_embeddings import AzureOpenAIEmbedding
@@ -267,6 +267,14 @@ def _compose(config: RetrievalSettings, settings: Settings, parts: CloudParts) -
         )
         index = settings.postgres.vector_index
         parts.components["backend"] = f"pgvector:{config.embeddings}:{index}"
+    elif config.backend == "cosmos":
+        from genaipocs_core.adapters.cosmos import CosmosRetrieval
+
+        cosmos = CosmosRetrieval.from_settings(settings.cosmos, build_embeddings(config, settings))
+        parts.closers.append(cosmos.close)
+        parts.backend = cosmos
+        where = "emulator" if settings.cosmos.emulator else "account"
+        parts.components["backend"] = f"cosmos:{config.embeddings}:{where}"
     elif config.backend == "gcp_vector_search":
         parts.backend = _agent_retrieval(config, settings, parts)
         ranker = "+vertex-ranker" if config.semantic_ranker else ""

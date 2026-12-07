@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Buscadores de nube del carril B; `pgvector` puede ser local (Docker) o gestionado.
 CLOUD_SEARCH = frozenset({"azure_search", "gcp_vector_search"})
+# Búsqueda dentro de la base de datos operacional (4.P): local (Docker, emulador) o gestionada.
+DATABASES = frozenset({"pgvector", "cosmos"})
 
 
 class RetrievalSettings(BaseSettings):
@@ -27,8 +29,9 @@ class RetrievalSettings(BaseSettings):
     chunk_max_words: int = Field(default=80, ge=10, le=1000)
     chunk_overlap_words: int = Field(default=15, ge=0)
     # Composicion cloud (carril B/A). Cada opcion distinta del valor por defecto tiene coste,
-    # salvo `pgvector` con hashing: busca en vivo en el PostgreSQL de Docker (4.P1).
-    backend: Literal["local", "pgvector", "azure_search", "gcp_vector_search"] = "local"
+    # salvo `pgvector` con hashing (busca en vivo en el PostgreSQL de Docker, 4.P1) y `cosmos`
+    # con hashing contra su emulador (4.P4).
+    backend: Literal["local", "pgvector", "cosmos", "azure_search", "gcp_vector_search"] = "local"
     embeddings: Literal["hashing", "azure", "bedrock", "gcp"] = "hashing"
     # Ranker integrado en el backend: Semantic Ranker (AI Search) o VertexRanker (Agent Retrieval).
     semantic_ranker: bool = False
@@ -40,8 +43,8 @@ class RetrievalSettings(BaseSettings):
     def validate_composition(self) -> Self:
         if self.backend == "local" and (self.embeddings != "hashing" or self.semantic_ranker):
             raise ValueError("El backend local solo usa hashing y no tiene ranker integrado")
-        if self.backend == "pgvector" and self.semantic_ranker:
-            raise ValueError("PostgreSQL no tiene ranker integrado: usa RETRIEVAL__RERANKER")
+        if self.backend in DATABASES and self.semantic_ranker:
+            raise ValueError("La base de datos no tiene ranker integrado: usa RETRIEVAL__RERANKER")
         if self.backend in CLOUD_SEARCH and self.embeddings == "hashing":
             raise ValueError("El backend cloud necesita el mismo encoder cloud que la ingesta")
         return self
@@ -60,4 +63,4 @@ class RetrievalSettings(BaseSettings):
     @property
     def composed(self) -> bool:
         """El backend no es el corpus en memoria: hay piezas que construir y cerrar."""
-        return self.uses_cloud or self.backend == "pgvector"
+        return self.uses_cloud or self.backend in DATABASES

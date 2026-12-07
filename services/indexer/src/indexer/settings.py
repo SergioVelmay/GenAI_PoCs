@@ -27,11 +27,11 @@ class IndexerSettings(BaseSettings):
     # hashing = local sin coste; azure (text-embedding-3-small), bedrock (Titan v2) y gcp
     # (gemini-embedding-001) cuestan.
     embeddings: Literal["hashing", "azure", "bedrock", "gcp"] = "hashing"
-    # Carril B en la nube: azure_search, s3_vectors o gcp_vector_search (Agent Retrieval). El
-    # ledger sigue en PostgreSQL.
-    vector_store: Literal["pgvector", "azure_search", "s3_vectors", "gcp_vector_search"] = (
-        "pgvector"
-    )
+    # Carril B en la nube: azure_search, s3_vectors, gcp_vector_search (Agent Retrieval) o cosmos
+    # (Cosmos DB for NoSQL o su emulador, 4.P4). El ledger sigue en PostgreSQL.
+    vector_store: Literal[
+        "pgvector", "azure_search", "s3_vectors", "gcp_vector_search", "cosmos"
+    ] = "pgvector"
     index_name: str = "knowledge"
     topic: str = "knowledge.documents"
     chunk_strategy: Literal["sentence", "fixed", "semantic", "hierarchical"] = "sentence"

@@ -6,7 +6,7 @@ from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -382,6 +382,27 @@ class AzureSearchSettings(BaseModel):
     index_name: str = "knowledge"
     # None => Entra ID (rol "Search Index Data Contributor"), sin claves.
     api_key: SecretStr | None = None
+
+
+class CosmosSettings(BaseModel):
+    """Cosmos DB for NoSQL como almacén y buscador del carril B (pasada 4.P4)."""
+
+    # https://<cuenta>.documents.azure.com:443/ (Entra ID, sin claves) o el emulador vNext
+    # (http://127.0.0.1:8081/, perfil `cosmos`).
+    endpoint: str = ""
+    # Emulador: no comprueba la autenticación (clave ficticia), sin full-text ni híbrida y con
+    # distancia exacta (su DiskANN filtra después del TOP k).
+    emulator: bool = False
+    database: str = "genaipocs"
+    container: str = "knowledge"
+
+    @model_validator(mode="after")
+    def _emulator_is_local(self) -> Self:
+        if self.emulator and urlsplit(self.endpoint).hostname not in ("127.0.0.1", "localhost"):
+            raise ValueError(
+                "COSMOS__EMULATOR solo con un endpoint local (http://127.0.0.1:8081/)."
+            )
+        return self
 
 
 class S3VectorsSettings(BaseModel):
@@ -860,6 +881,7 @@ class Settings(BaseSettings):
     pubsub: PubSubSettings = PubSubSettings()
     kafka: KafkaSettings = KafkaSettings()
     azure_search: AzureSearchSettings = AzureSearchSettings()
+    cosmos: CosmosSettings = CosmosSettings()
     s3_vectors: S3VectorsSettings = S3VectorsSettings()
     gcp_vector_search: GcpVectorSearchSettings = GcpVectorSearchSettings()
     gcp_ranking: GcpRankingSettings = GcpRankingSettings()

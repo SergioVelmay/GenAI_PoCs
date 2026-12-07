@@ -24,7 +24,7 @@ from genaipocs_core.config import get_settings
 from indexer.bootstrap import cloud_ledger_index
 from indexer.settings import IndexerSettings
 
-CLOUD_STORES = ("azure_search", "s3_vectors", "gcp_vector_search")
+CLOUD_STORES = ("azure_search", "s3_vectors", "gcp_vector_search", "cosmos")
 
 
 async def forget(vector_store: str) -> int:

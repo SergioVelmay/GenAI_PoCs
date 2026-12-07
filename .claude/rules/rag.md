@@ -7,6 +7,7 @@ paths:
   - "packages/genaipocs_core/src/genaipocs_core/ports/messaging.py"
   - "scripts/chunking_report.py"
   - "scripts/provision_search_index.py"
+  - "scripts/provision_cosmos_container.py"
   - "scripts/provision_foundry_iq.py"
   - "scripts/managed_ingestion.py"
   - "infra/local/**"

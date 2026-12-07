@@ -20,6 +20,17 @@ def test_settings_read_nested_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.postgres.dsn().endswith("genaipocs:p%40ss%2Fword@127.0.0.1:5432/genaipocs")
 
 
+def test_cosmos_emulator_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("COSMOS__DATABASE", "COSMOS__CONTAINER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("COSMOS__ENDPOINT", "http://127.0.0.1:8081/")
+    monkeypatch.setenv("COSMOS__EMULATOR", "true")
+
+    cosmos = Settings(_env_file=None).cosmos
+
+    assert (cosmos.emulator, cosmos.database, cosmos.container) == (True, "genaipocs", "knowledge")
+
+
 def test_managed_postgres_without_password_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name, value in {
         "POSTGRES__HOST": "genaipocs.postgres.database.azure.com",
