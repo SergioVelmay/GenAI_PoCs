@@ -186,6 +186,16 @@ dobles en local y coste 0.
   (`b8676fb`): cada versión de un almacén de prompts guarda su versión de Git, así un almacén
   nuevo se estrena aunque Git vaya por la v2. Con la 12.P se completan los huecos de
   paridad; quedan las ampliaciones 3.P y 4.P, que se deciden antes de la fase 13.
+- **3.P (en curso, rama `fase/3-p`):** entran las tres ampliaciones (decisión de Sergio del
+  07-12-2026), en siete subfases: 3.P1 *claim-check* (el mensaje lleva la ruta del objeto) con
+  orígenes local, S3, Blob y Cloud Storage y un parser local; 3.P2 parsers gestionados (Document
+  Intelligence `prebuilt-layout`, Bedrock Data Automation y Layout Parser de Document AI); 3.P3 su
+  Terraform; 3.P4 eventos "documento publicado"; 3.P5 su Terraform; 3.P6 log tipo Kafka
+  (`confluent-kafka`, un adaptador para Event Hubs, MSK y Managed Kafka, con el emulador de Event
+  Hubs en local) y 3.P7 su Terraform. **Cambio del plan:** en GCP, el evento llega por una
+  notificación de Cloud Storage a Pub/Sub, no por Eventarc. Eventarc entrega por *push* a Cloud
+  Run o Workflows, y el worker consume por *pull*. La notificación es el equivalente real de
+  Event Grid → Service Bus y de EventBridge → SQS. Eventarc sigue en la 9.G5.
 - **Detalle**, comprobación contra el repo y lo que se queda en los despliegues:
   [conectores-candidatos.md](conectores-candidatos.md).
 - **Cubre:** equivalencia de nubes (Azure → AWS → GCP) con código, no solo con chuletas.

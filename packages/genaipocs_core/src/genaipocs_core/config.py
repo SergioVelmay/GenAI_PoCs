@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -493,6 +494,26 @@ class FoundryMemorySettings(BaseModel):
     ttl_days: int = Field(default=365, ge=0)
 
 
+class DocumentsSettings(BaseModel):
+    """Origen y parsing de documentos del *claim-check* (pasada 3.P; `DOCUMENTS__*`).
+
+    Local siempre; cada nube, solo si se configura su bucket o contenedor (salidas de Terraform).
+    """
+
+    # Única carpeta que el origen `file://` puede leer (los mensajes vienen de una cola).
+    local_root: Path = Path("data/documents")
+    s3_bucket: str = ""
+    s3_region: str = "eu-west-1"
+    s3_profile: str | None = None
+    blob_account_url: str = ""  # https://<cuenta>.blob.core.windows.net (Entra ID)
+    blob_container: str = "documents"
+    # Solo Azurite (`UseDevelopmentStorage=true`); en Azure, vacío = Entra ID.
+    blob_connection_string: SecretStr | None = None
+    gcs_bucket: str = ""
+    # local = Markdown, texto y HTML sin coste; los parsers gestionados llegan en la 3.P2.
+    parser: Literal["local"] = "local"
+
+
 class AzureManagedIngestionSettings(BaseModel):
     """Carril A en Azure: indexer + skillset de AI Search que leen de Blob Storage."""
 
@@ -783,6 +804,7 @@ class Settings(BaseSettings):
     agent_memory: AgentMemorySettings = AgentMemorySettings()
     agentcore: AgentCoreSettings = AgentCoreSettings()
     foundry_memory: FoundryMemorySettings = FoundryMemorySettings()
+    documents: DocumentsSettings = DocumentsSettings()
     azure_managed: AzureManagedIngestionSettings = AzureManagedIngestionSettings()
     bedrock_kb: BedrockKnowledgeBaseSettings = BedrockKnowledgeBaseSettings()
     foundry_iq: FoundryIQSettings = FoundryIQSettings()

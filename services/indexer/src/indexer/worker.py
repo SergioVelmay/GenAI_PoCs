@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import logging
 
+from genaipocs_core.adapters.documents_factory import open_document_loader
 from genaipocs_core.config import get_settings
 from indexer.bootstrap import open_pipeline
 from indexer.handler import IndexingHandler
@@ -23,8 +24,12 @@ logger = logging.getLogger("indexer.worker")
 async def run() -> None:
     settings = get_settings()
     config = IndexerSettings()
-    async with open_pipeline(settings, config) as pipeline, open_bus(settings, config) as bus:
-        await bus.subscribe(config.topic, IndexingHandler(pipeline.indexer))
+    async with (
+        open_pipeline(settings, config) as pipeline,
+        open_document_loader(settings) as loader,
+        open_bus(settings, config) as bus,
+    ):
+        await bus.subscribe(config.topic, IndexingHandler(pipeline.indexer, loader))
         logger.info(
             "Escuchando '%s' en %s con el motor %s (prefetch=%d). Ctrl+C para parar.",
             config.topic,
