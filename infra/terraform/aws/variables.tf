@@ -68,6 +68,12 @@ variable "document_events_enabled" {
   default     = false
 }
 
+variable "event_log_enabled" {
+  description = "Pasada 3.P7: MSK Serverless (IAM) para el log tipo Kafka. ~0,75 $/h por clúster (~550 $/mes): solo efímero."
+  type        = bool
+  default     = false
+}
+
 variable "comprehend_pii_enabled" {
   description = "Pasada 8.P3: permiso comprehend:DetectPiiEntities para los roles del agente (pago por uso, sin recurso)."
   type        = bool

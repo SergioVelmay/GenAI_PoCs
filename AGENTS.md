@@ -40,7 +40,7 @@ skills de `.claude/skills/*/SKILL.md` (las leen los dos). Visión general para p
 - **Ramas y PR** (desde la 0.G): las ramas locales fusionadas no se borran nunca. Una rama por fase desde `main` actualizada (`fase/<N>` o `fase/<N>-g`, p. ej. `fase/0-g`), un commit por subfase al terminarla y verificarla, y una **PR en draft** abierta con el primer push (la CI corre en `pull_request`). Al cerrar la fase, la PR pasa a lista para revisión. `main` exige PR, el check `release-gate` y **merge commit** (squash y rebase desactivados: los docs citan hashes de commits que no deben reescribirse). Arreglos ajenos a la subfase, en un commit `fix:` aparte; un arreglo para devolver a verde la CI de la propia subfase entra en el flujo de `cerrar-subfase` y se informa.
 - Tras cada push, **vigilar la CI hasta el final** e informar por job.
 - Al terminar de usarlos, detener contenedores y emuladores para ahorrar recursos (`docker compose --profile <p> stop` para también el núcleo y las dependencias del perfil; sin `-v`).
-- Coste: modelos baratos por defecto; AI Search **Basic y efímero** (Free no admite identidad gestionada y solo hay uno por suscripción); sin OpenSearch Serverless (S3 Vectors o pgvector); EKS/AKS/GKE solo efímeros; Vector Search y RAG Engine efímeros; alertas de presupuesto. Presupuesto total: 200 $ Azure + 100 $ AWS + 100 $ GCP.
+- Coste: modelos baratos por defecto; AI Search **Basic y efímero** (Free no admite identidad gestionada y solo hay uno por suscripción); sin OpenSearch Serverless (S3 Vectors o pgvector); EKS/AKS/GKE solo efímeros; MSK Serverless y GCP Managed Kafka (cobran por horas) también; Vector Search y RAG Engine efímeros; alertas de presupuesto. Presupuesto total: 200 $ Azure + 100 $ AWS + 100 $ GCP.
 
 ## Sesiones y contexto
 

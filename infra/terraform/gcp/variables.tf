@@ -60,6 +60,7 @@ variable "services" {
     "eventarc.googleapis.com",
     "identitytoolkit.googleapis.com",
     "logging.googleapis.com",
+    "managedkafka.googleapis.com", # 3.P7: log tipo Kafka (el clúster, solo con event_log_enabled)
     "memorystore.googleapis.com",
     "modelarmor.googleapis.com",
     "monitoring.googleapis.com",
@@ -345,6 +346,18 @@ variable "document_events_enabled" {
   description = "Pasada 3.P5: bucket de documentos con notificaciones de Cloud Storage al tema del indexer (~0 $; se paga el almacenamiento)."
   type        = bool
   default     = false
+}
+
+variable "event_log_enabled" {
+  description = "Pasada 3.P7: Managed Service for Apache Kafka (3 vCPU, 3 GiB) para el log del indexer. Cobra por horas (~0,3 $/h): solo efímero."
+  type        = bool
+  default     = false
+}
+
+variable "event_log_subnet" {
+  description = "Subred de los brokers (projects/<p>/regions/<r>/subnetworks/<s>). Vacío = la default de la región."
+  type        = string
+  default     = ""
 }
 
 variable "model_armor_enabled" {

@@ -339,6 +339,12 @@ variable "document_events_enabled" {
   default     = false
 }
 
+variable "event_log_enabled" {
+  description = "Pasada 3.P7: Event Hubs Standard (Kafka en 9093, sin SAS) para el log del indexer. ~22 $/mes con 1 unidad: efímero."
+  type        = bool
+  default     = false
+}
+
 variable "queue_workers_enabled" {
   description = "Fase 10.6: workers de casos en Container Apps con autoescalado KEDA por la cola support.emails."
   type        = bool

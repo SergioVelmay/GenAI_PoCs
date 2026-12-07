@@ -116,6 +116,11 @@ ignore_missing_imports = true
 module = ["rank_bm25"]
 ignore_missing_imports = true
 
+# Firmador oficial de MSK IAM (3.P7): sin py.typed.
+[[tool.mypy.overrides]]
+module = ["aws_msk_iam_sasl_signer", "aws_msk_iam_sasl_signer.*"]
+ignore_missing_imports = true
+
 # Durable Functions para Python (9.P2) no publica py.typed y sus decoradores no están tipados: la
 # app solo los usa en function_app.py (cableado); la lógica, en review_functions, sí está tipada.
 [[tool.mypy.overrides]]

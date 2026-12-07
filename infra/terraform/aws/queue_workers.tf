@@ -9,6 +9,8 @@
 
 locals {
   queue_workers = var.queue_workers_enabled ? 1 : 0
+  # La VPC por defecto la usan los workers y el clúster MSK del log (3.P7).
+  default_vpc = var.queue_workers_enabled || var.event_log_enabled ? 1 : 0
 }
 
 resource "aws_sqs_queue" "support_emails_dlq" {
@@ -33,12 +35,12 @@ resource "aws_sqs_queue" "support_emails" {
 }
 
 data "aws_vpc" "default" {
-  count   = local.queue_workers
+  count   = local.default_vpc
   default = true
 }
 
 data "aws_subnets" "default" {
-  count = local.queue_workers
+  count = local.default_vpc
   filter {
     name   = "vpc-id"
     values = [data.aws_vpc.default[0].id]

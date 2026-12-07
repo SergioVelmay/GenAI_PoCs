@@ -116,13 +116,23 @@ def test_a_cloud_endpoint_uses_tls_and_its_own_secret() -> None:
     assert "broker.address.family" not in config
 
 
-def test_oauthbearer_does_not_carry_a_password() -> None:
+def test_oauthbearer_carries_a_token_callback_and_no_password() -> None:
     config = client_config(
-        KafkaSettings(security_protocol="SASL_SSL", sasl_mechanism="OAUTHBEARER")
+        KafkaSettings(
+            bootstrap_servers="boot-x.kafka-serverless.eu-west-1.amazonaws.com:9098",
+            security_protocol="SASL_SSL",
+            sasl_mechanism="OAUTHBEARER",
+            oauth_provider="aws",
+        )
     )
 
-    assert config["sasl.mechanism"] == "OAUTHBEARER"
+    assert config["sasl.mechanism"] == "OAUTHBEARER" and callable(config["oauth_cb"])
     assert "sasl.password" not in config and "sasl.username" not in config
+
+
+def test_oauthbearer_without_a_provider_is_a_configuration_error() -> None:
+    with pytest.raises(ValueError, match="OAUTH_PROVIDER"):
+        client_config(KafkaSettings(security_protocol="SASL_SSL", sasl_mechanism="OAUTHBEARER"))
 
 
 # ---------- Productor ----------

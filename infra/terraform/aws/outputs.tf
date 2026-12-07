@@ -126,6 +126,16 @@ output "document_events" {
   } : null
 }
 
+output "event_log" {
+  description = "KAFKA__BOOTSTRAP_SERVERS (IAM, 9098) y políticas del worker y de quien crea los temas (null si event_log_enabled = false)."
+  value = var.event_log_enabled ? {
+    bootstrap_servers = aws_msk_serverless_cluster.log[0].bootstrap_brokers_sasl_iam
+    cluster_arn       = aws_msk_serverless_cluster.log[0].arn
+    client_policy_arn = aws_iam_policy.event_log_client[0].arn
+    admin_policy_arn  = aws_iam_policy.event_log_admin[0].arn
+  } : null
+}
+
 output "comprehend_pii" {
   description = "COMPREHEND__REGION y roles con el permiso (null si comprehend_pii_enabled = false)."
   value = var.comprehend_pii_enabled ? {

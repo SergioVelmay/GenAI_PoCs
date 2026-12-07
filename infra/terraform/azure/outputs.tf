@@ -58,6 +58,14 @@ output "document_events" {
   } : null
 }
 
+output "event_log" {
+  description = "KAFKA__BOOTSTRAP_SERVERS del namespace de Event Hubs (null si event_log_enabled = false)."
+  value = var.event_log_enabled ? {
+    bootstrap_servers = "${azurerm_eventhub_namespace.log[0].name}.servicebus.windows.net:9093"
+    topics            = sort(keys(azurerm_eventhub.log))
+  } : null
+}
+
 output "appinsights_connection_string" {
   description = "Valor para APPLICATIONINSIGHTS_CONNECTION_STRING del collector (null si observability_enabled = false). Con ingesta solo por Entra ID, no da permiso de escritura por sí sola."
   value       = var.observability_enabled ? azurerm_application_insights.main[0].connection_string : null

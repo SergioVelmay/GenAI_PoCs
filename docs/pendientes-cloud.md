@@ -254,6 +254,24 @@ página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
   (`indexer.replay`), y comprobar: cuántas particiones y qué retención da cada uno, que el commit
   después del handler y la DLQ se comportan igual que en el emulador, y la latencia publicar →
   indexado. Event Hubs: si el grupo de consumidores Kafka se crea solo (en el emulador sí).
+  Recursos (3.P7), con `event_log_enabled = true`, `plan` revisado, `apply` y, al terminar,
+  `event_log_enabled = false` y `apply` en la misma sesión:
+  - Azure (el más barato y el único público: se prueba desde el portátil): namespace
+    `evhns-genaipocs-dev-swc-001` Standard sin SAS, temas `knowledge.documents` (2) y `.dlq` (1),
+    roles Data Sender y Data Receiver. `.env`: `KAFKA__BOOTSTRAP_SERVERS` = output `event_log`,
+    `KAFKA__SECURITY_PROTOCOL=SASL_SSL`, `KAFKA__SASL_MECHANISM=OAUTHBEARER`,
+    `KAFKA__OAUTH_PROVIDER=azure`. Antes, comprobar el nombre (`az eventhubs namespace exists`).
+  - AWS (~0,75 $/h: una o dos horas como mucho, con el presupuesto de 100 $): MSK Serverless con
+    IAM en la VPC por defecto. **Privado**: se prueba desde dentro de la VPC (tarea de ECS de la
+    fase 13 o CloudShell en la VPC). Crear los temas con `scripts/provision_kafka_topics.py --apply`
+    (MSK Serverless no tiene API de temas) con la política `event_log_admin`; el worker, con
+    `event_log_client`. Comprobar que `aws_msk_serverless_cluster` coge 3 subredes de la VPC por
+    defecto en zonas distintas y que el token del firmador basta (`KAFKA__OAUTH_PROVIDER=aws`).
+  - GCP (~0,3 $/h con el mínimo de 3 vCPU; mirar el precio real): Managed Kafka **privado** en la
+    subred `default` de `europe-west4` (comprobar que existe; si no, `event_log_subnet`). Se prueba
+    desde la VPC (Cloud Run con salida a la VPC, fase 15, o una VM). Comprobar el formato del token
+    (`KAFKA__OAUTH_PROVIDER=gcp`, con ADC de usuario `KAFKA__GCP_PRINCIPAL`), el puerto del
+    `bootstrap_address` y si `public_cluster_config` (IPs permitidas) permitiría probar desde fuera.
 
 ## Fase 4 · Retrieval ([doc](fase-4-retrieval.md))
 

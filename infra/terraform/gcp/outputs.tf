@@ -124,6 +124,14 @@ output "document_events" {
   value       = one(google_storage_bucket.documents[*].name)
 }
 
+output "event_log" {
+  description = "KAFKA__BOOTSTRAP_SERVERS del clúster de Managed Kafka (null mientras event_log_enabled = false)."
+  value = var.event_log_enabled ? {
+    bootstrap_servers = google_managed_kafka_cluster.log[0].bootstrap_address
+    topics            = sort(keys(google_managed_kafka_topic.log))
+  } : null
+}
+
 output "guardrails_env" {
   description = "Plantillas del harness con GUARDRAILS__SHIELD=gcp y GUARDRAILS__PII=gcp (vacías mientras model_armor_enabled = false)."
   value = {

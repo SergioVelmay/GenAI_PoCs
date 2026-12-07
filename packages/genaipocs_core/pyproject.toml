@@ -60,6 +60,7 @@ rabbitmq = [
 ]
 # Log tipo Kafka (3.P6): un solo cliente para Event Hubs, MSK y GCP Managed Kafka.
 kafka = [
+    "aws-msk-iam-sasl-signer-python>=1.0",
     "confluent-kafka>=2.12",
 ]
 tools = [

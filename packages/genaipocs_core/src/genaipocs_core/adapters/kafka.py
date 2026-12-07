@@ -37,6 +37,7 @@ from typing import Any, Self
 from confluent_kafka import Consumer, KafkaError, KafkaException, Producer, TopicPartition
 from confluent_kafka import Message as KafkaMessage
 
+from genaipocs_core.adapters.kafka_auth import oauth_callback
 from genaipocs_core.config import KafkaSettings
 from genaipocs_core.ports import Message, MessageHandler, PermanentMessageError
 from genaipocs_core.ports.messaging import propagated_headers
@@ -73,6 +74,9 @@ def client_config(settings: KafkaSettings) -> dict[str, Any]:
         password = settings.sasl_password
         config["sasl.username"] = settings.sasl_username
         config["sasl.password"] = password.get_secret_value() if password else EVENTHUBS_EMULATOR
+    if settings.sasl_mechanism == "OAUTHBEARER" and settings.security_protocol != "PLAINTEXT":
+        # Sin claves (3.P7): el token sale de la identidad del proceso en cada nube.
+        config["oauth_cb"] = oauth_callback(settings)
     return config
 
 

@@ -339,6 +339,13 @@ class KafkaSettings(BaseModel):
     sasl_username: str = "$ConnectionString"
     # Solo para el emulador (su clave es pública y fija). En la nube, sin claves (3.P7).
     sasl_password: SecretStr | None = None
+    # OAUTHBEARER sin claves (3.P7): token de Entra ID (Event Hubs), firma IAM de MSK o token de
+    # Google (Managed Kafka). Vacío con PLAIN.
+    oauth_provider: Literal["", "azure", "aws", "gcp"] = ""
+    aws_region: str = "eu-west-1"
+    aws_profile: str | None = None
+    # GCP con ADC de usuario: el correo de quien se conecta (con cuenta de servicio, vacío).
+    gcp_principal: str = ""
     # Vacío = `<tema>.worker`. Un grupo nuevo lee el log desde el principio (relectura).
     consumer_group: str = ""
     # Campo del mensaje que hace de clave: misma clave, misma partición y, por tanto, en orden.
