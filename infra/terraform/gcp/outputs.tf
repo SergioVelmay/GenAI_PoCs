@@ -187,3 +187,12 @@ output "observability" {
     prometheus_query_api = "https://monitoring.googleapis.com/v1/projects/${var.project_id}/location/global/prometheus"
   } : null
 }
+
+output "online_eval" {
+  description = "Evaluación online gestionada (12.P5): Online Monitor, métricas y estado (ACTIVE, FAILED...)."
+  value = local.online_eval == 1 ? {
+    name    = google_vertex_ai_online_evaluator.booking[0].name
+    metrics = local.online_eval_spec.metrics
+    state   = google_vertex_ai_online_evaluator.booking[0].state
+  } : null
+}

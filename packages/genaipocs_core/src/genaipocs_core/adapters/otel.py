@@ -19,7 +19,15 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any, Literal
 
-from opentelemetry import metrics, propagate, trace
+from opentelemetry import _logs, metrics, propagate, trace
+from opentelemetry.sdk._logs import LoggerProvider, ReadableLogRecord
+from opentelemetry.sdk._logs.export import (
+    BatchLogRecordProcessor,
+    ConsoleLogRecordExporter,
+    InMemoryLogRecordExporter,
+    LogRecordExporter,
+    SimpleLogRecordProcessor,
+)
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import (
     ConsoleMetricExporter,
@@ -42,6 +50,8 @@ from opentelemetry.trace import Status, StatusCode
 from genaipocs_core.application.telemetry import (
     Redactor,
     configure_logging,
+    current_agent,
+    genai,
     get_telemetry,
     redact_text,
     set_telemetry,
@@ -168,11 +178,16 @@ class OTelTelemetry:
         meter: metrics.Meter | None = None,
         redact: Redactor = redact_text,
         capture_content: bool = False,
+        evaluation: _logs.Logger | None = None,
+        eval_agent: str = "",
     ) -> None:
         self._tracer = tracer
         self._meter = meter or metrics.NoOpMeter(INSTRUMENTATION_SCOPE)
         self._redact = redact
         self._capture_content = capture_content
+        # Canal de evaluación (12.P6): logger del scope `genaipocs.evaluation` y agente evaluado.
+        self._evaluation = evaluation if eval_agent else None
+        self._eval_agent = eval_agent
         # Un instrumento por nombre: OTel avisa si se crea dos veces con otra descripción.
         self._instruments: dict[str, Any] = {}
 
@@ -284,6 +299,30 @@ class OTelTelemetry:
     def content(self, text: str) -> str | None:
         return self._redact(text) if self._capture_content else None
 
+    def evaluating(self) -> bool:
+        return self._evaluation is not None and current_agent() == self._eval_agent
+
+    def evaluation_event(
+        self, span: SpanPort, *, model: str, input_messages: str, output_messages: str
+    ) -> None:
+        """Registro de log (no atributo del span) con el contexto del `chat`: el backend lo une a
+        la traza por `trace_id`/`span_id`, y el collector lo separa por su scope."""
+        # Sin volver a mirar el agente: quien llama lo decidió con `evaluating()` al empezar.
+        if self._evaluation is None:
+            return
+        raw = span._span if isinstance(span, OTelSpan) else trace.get_current_span()
+        self._evaluation.emit(
+            event_name=genai.INFERENCE_DETAILS_EVENT,
+            context=trace.set_span_in_context(raw),
+            attributes={
+                genai.OPERATION_NAME: genai.GenAIOperation.CHAT.value,
+                genai.REQUEST_MODEL: model,
+                genai.AGENT_NAME: self._eval_agent,
+                genai.INPUT_MESSAGES: self._redact(input_messages),
+                genai.OUTPUT_MESSAGES: self._redact(output_messages),
+            },
+        )
+
 
 def _service_version() -> str:
     try:
@@ -366,6 +405,53 @@ def _configured_exporters(settings: TelemetrySettings) -> list[SpanExporter]:
     return []
 
 
+def build_evaluation_provider(
+    settings: TelemetrySettings,
+    *,
+    service_name: str,
+    environment: str,
+    exporters: Sequence[LogRecordExporter] | None = None,
+) -> LoggerProvider:
+    """Logs del canal de evaluación (12.P6), con el mismo recurso que las trazas.
+
+    No se fija como proveedor global: solo lo usa `OTelTelemetry.evaluation_event`, así que por
+    este canal no puede colarse ningún otro log (ni el de un framework con contenido).
+    """
+    provider = LoggerProvider(resource=_resource(settings, service_name, environment))
+    if exporters is None:
+        exporters = _configured_log_exporters(settings)
+    for exporter in exporters:
+        provider.add_log_record_processor(BatchLogRecordProcessor(exporter))
+    return provider
+
+
+def _configured_log_exporters(settings: TelemetrySettings) -> list[LogRecordExporter]:
+    if settings.exporter == "console":
+        return [ConsoleLogRecordExporter()]
+    if settings.exporter == "otlp":
+        from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+
+        return [OTLPLogExporter(endpoint=f"{settings.otlp_endpoint.rstrip('/')}/v1/logs")]
+    return []
+
+
+# El del proceso, para vaciarlo al parar (`shutdown_telemetry`).
+_evaluation_provider: LoggerProvider | None = None
+
+
+def _evaluation_logger(
+    settings: TelemetrySettings, *, service_name: str, environment: str
+) -> _logs.Logger | None:
+    global _evaluation_provider
+    if not settings.eval_agent:
+        return None
+    if _evaluation_provider is None:
+        _evaluation_provider = build_evaluation_provider(
+            settings, service_name=service_name, environment=environment
+        )
+    return _evaluation_provider.get_logger(genai.EVALUATION_SCOPE)
+
+
 # Fase 11.G3: los frameworks de agentes también usan el proveedor global de OTel y emiten sus
 # propios spans (ADK: `gcp.vertex.agent`; Strands: `strands.telemetry.tracer`). El contenido de un
 # turno solo sale por nuestros spans, redactado y con TELEMETRY__CAPTURE_CONTENT=true: el de los
@@ -438,6 +524,10 @@ def configure_telemetry(
         meter=meters.get_meter(INSTRUMENTATION_SCOPE),
         redact=redact,
         capture_content=settings.telemetry.capture_content,
+        evaluation=_evaluation_logger(
+            settings.telemetry, service_name=service_name, environment=settings.environment
+        ),
+        eval_agent=settings.telemetry.eval_agent,
     )
     set_telemetry(telemetry)
     return telemetry
@@ -485,12 +575,22 @@ def instrument_fastapi(app: FastAPI, settings: Settings) -> None:
     FastAPIInstrumentor.instrument_app(app, excluded_urls=PROBES, exclude_spans=QUIET_SPANS)
 
 
+def in_memory_log_exporter() -> InMemoryLogRecordExporter:
+    """Exportador de logs en memoria (tests). El SDK no tipa su constructor."""
+    return InMemoryLogRecordExporter()  # type: ignore[no-untyped-call]
+
+
 @dataclass(frozen=True, slots=True)
 class RecordedTelemetry:
     telemetry: OTelTelemetry
     exporter: InMemorySpanExporter
     provider: TracerProvider
     metrics: InMemoryMetricReader
+    logs: InMemoryLogRecordExporter
+
+    def evaluation_events(self) -> list[ReadableLogRecord]:
+        """Registros del canal de evaluación (12.P6), en orden de emisión."""
+        return list(self.logs.get_finished_logs())
 
     def points(self, name: str) -> list[tuple[dict[str, Any], Any]]:
         """Puntos de una métrica: (atributos, valor). Valor = suma (contador), último valor
@@ -547,26 +647,35 @@ class RecordedTelemetry:
 
 
 @contextmanager
-def recording_telemetry(*, capture_content: bool = False) -> Iterator[RecordedTelemetry]:
-    """Telemetría global que guarda spans y métricas en memoria (tests y demos sin collector)."""
+def recording_telemetry(
+    *, capture_content: bool = False, eval_agent: str = ""
+) -> Iterator[RecordedTelemetry]:
+    """Telemetría global que guarda spans, métricas y el canal de evaluación en memoria (tests y
+    demos sin collector)."""
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     reader = InMemoryMetricReader()
     meters = MeterProvider(metric_readers=[reader])
+    logs = in_memory_log_exporter()
+    loggers = LoggerProvider()
+    loggers.add_log_record_processor(SimpleLogRecordProcessor(logs))
     telemetry = OTelTelemetry(
         provider.get_tracer("test"),
         meter=meters.get_meter("test"),
         capture_content=capture_content,
+        evaluation=loggers.get_logger(genai.EVALUATION_SCOPE),
+        eval_agent=eval_agent,
     )
     previous = get_telemetry()
     set_telemetry(telemetry)
     try:
-        yield RecordedTelemetry(telemetry, exporter, provider, reader)
+        yield RecordedTelemetry(telemetry, exporter, provider, reader, logs)
     finally:
         set_telemetry(previous)
         provider.shutdown()
         meters.shutdown()
+        loggers.shutdown()
 
 
 def shutdown_telemetry() -> None:
@@ -578,3 +687,5 @@ def shutdown_telemetry() -> None:
     meters = metrics.get_meter_provider()
     if isinstance(meters, MeterProvider):
         meters.shutdown()
+    if _evaluation_provider is not None:
+        _evaluation_provider.shutdown()

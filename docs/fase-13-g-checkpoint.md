@@ -12,7 +12,7 @@ reducir lo que queda en [pendientes-cloud.md](pendientes-cloud.md). Plan en
 | G→13.3 | `e926280` | Terraform de AWS aplicado contra el emulador (`terraform test` con estado en memoria) e ingesta de la KB de punta a punta |
 | G→13.4 | `bd0bf6d` | Azure: Azurite para la subida incremental de blobs y emulador de Service Bus fijado en `2.0.1` |
 | G→13.5 | `864391e`, `52526fc` | CI: job `aws-emulator` (tests + Terraform) y Azurite en `integration`; ElasticMQ se queda para ejecutar el sistema en local |
-| Cierre | (este commit) | Preguntas y respuestas, estado y repaso de toda la documentación (9 sabores, 3 nubes y diagramas) |
+| Cierre | `9da3e4e` | Preguntas y respuestas, estado y repaso de toda la documentación (9 sabores, 3 nubes y diagramas) |
 
 ## 1. Concepto
 

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from agentplatform import types
 
-from genaipocs_core.adapters.agentplatform_prompts import AgentPlatformPromptStore, version_name
+from genaipocs_core.adapters.agentplatform_prompts import AgentPlatformPromptStore
 from genaipocs_core.application.prompts import Prompt
 from rag_evals.llmops.prompts import Entry, apply_publish, plan_publish
 
@@ -26,6 +26,11 @@ MODEL = "gemini-4-hydrogen"
 class _Stored:
     display_name: str
     versions: list[tuple[str, types.Prompt]] = field(default_factory=list)
+
+
+def _name_version(prompt: types.Prompt, display_name: str) -> None:
+    # Como `get_version` del SDK: la versión del dataset (con su nombre) en un atributo privado.
+    prompt._dataset_version = types.DatasetVersion(display_name=display_name)
 
 
 class FakePrompts:
@@ -50,12 +55,14 @@ class FakePrompts:
 
     def create_version(self, *, prompt: types.Prompt, config: Any = None) -> types.Prompt:
         self.calls.append(f"create_version {config.version_display_name}")
+        _name_version(prompt, config.version_display_name)
         prompt_id = str(1000 + len(self.datasets))
         self.datasets[prompt_id] = _Stored(config.prompt_display_name, [("1", prompt)])
         return prompt
 
     def update(self, *, prompt_id: str, prompt: types.Prompt, config: Any = None) -> types.Prompt:
         self.calls.append(f"update {prompt_id} {config.version_display_name}")
+        _name_version(prompt, config.version_display_name)
         versions = self.datasets[prompt_id].versions
         versions.append((str(len(versions) + 1), prompt))
         return prompt
@@ -76,6 +83,7 @@ def test_publish_creates_then_adds_versions_with_the_git_number() -> None:
     assert fake.calls == ["create_version git-v1-abc1234", "update 1000 git-v2-abc1234"]
     latest = store.latest("demo-agent")
     assert latest is not None and (latest.version, latest.text) == (2, v2.text)
+    assert latest.git_version == 2
     stored = fake.datasets["1000"].versions[-1][1].prompt_data
     assert stored.model == MODEL and stored.contents[0].role == "user"
     # Volver a publicar no hace nada; otro texto con la misma versión es un conflicto.
@@ -94,7 +102,3 @@ def test_two_prompts_with_the_same_name_are_an_error() -> None:
 
     with pytest.raises(ValueError, match="2 prompts se llaman dup"):
         AgentPlatformPromptStore(fake, model=MODEL).latest("dup")
-
-
-def test_version_name_carries_git_version_and_short_commit() -> None:
-    assert version_name(3, "1a2b3c4d5e") == "git-v3-1a2b3c4"

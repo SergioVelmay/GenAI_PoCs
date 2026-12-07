@@ -43,6 +43,25 @@ output "bedrock_evals_role_arn" {
   value       = one(aws_iam_role.bedrock_evals[*].arn)
 }
 
+output "sagemaker_mlflow_app_arn" {
+  description = "Valor para LLMOPS__SAGEMAKER_MLFLOW_ARN (vacío si llmops_enabled = false)."
+  value       = one(aws_sagemaker_mlflow_app.llmops[*].arn)
+}
+
+output "online_eval" {
+  description = "Evaluación online gestionada (12.P5): configuración, evaluadores y grupo de logs de los resultados."
+  value = local.online_eval == 1 ? {
+    config_id  = aws_bedrockagentcore_online_evaluation_config.booking[0].online_evaluation_config_id
+    evaluators = local.online_eval_spec.evaluators
+    results    = aws_bedrockagentcore_online_evaluation_config.booking[0].output_config
+  } : null
+}
+
+output "llmops_policy_arn" {
+  description = "Política para quien publica prompts y registra A/B: adjuntarla a la identidad de BEDROCK__PROFILE."
+  value       = one(aws_iam_policy.llmops[*].arn)
+}
+
 output "agentcore_memory_id" {
   description = "Valor para AGENTCORE__MEMORY_ID (vacío si AgentCore está desactivado)."
   value       = one(aws_bedrockagentcore_memory.booking[*].id)

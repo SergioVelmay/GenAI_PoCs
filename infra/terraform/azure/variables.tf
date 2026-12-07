@@ -379,3 +379,19 @@ variable "review_sla_seconds" {
     error_message = "Entre 1 minuto y 30 días (el mismo rango que en AWS y GCP)."
   }
 }
+
+# ---------- Pasada 12.P4: MLflow gestionado en Azure ML (llmops.tf) ----------
+
+variable "llmops_enabled" {
+  description = "Crea el workspace de Azure ML (Basic, sin cómputo) con su Storage, Key Vault y App Insights (~0 € en reposo)."
+  type        = bool
+  default     = false
+}
+
+# ---------- Pasada 12.P5: evaluación continua de Foundry (online_eval.tf) ----------
+
+variable "online_eval_enabled" {
+  description = "Foundry User para la identidad del proyecto (la regla la crea provision_foundry_online_eval.py). Pago por evaluación."
+  type        = bool
+  default     = false
+}

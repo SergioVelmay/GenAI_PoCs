@@ -1,10 +1,12 @@
-"""Prompts versionados (fase 12.6): candado en Git y publicación en Langfuse o Agent Platform.
+"""Prompts versionados (fase 12.6): candado en Git y publicación en Langfuse o en la nube.
 
     uv run python -m rag_evals.llmops.prompts check           # la CI: falla si un texto cambia
                                                              # sin subir su versión
     uv run python -m rag_evals.llmops.prompts lock            # tras subir versiones a propósito
     uv run python -m rag_evals.llmops.prompts publish [--apply]   # dry-run por defecto
     uv run python -m rag_evals.llmops.prompts publish --store gcp   # gestión de prompts (12.G4)
+    uv run python -m rag_evals.llmops.prompts publish --store aws   # Prompt Management (12.P1)
+    uv run python -m rag_evals.llmops.prompts publish --store azure # prompt agents (12.P2)
 
 Reglas del candado (`prompts.lock.json`, revisado en cada PR como cualquier código):
 - Texto distinto con la misma versión: error (el cambio silencioso es justo lo que se evita).
@@ -12,9 +14,11 @@ Reglas del candado (`prompts.lock.json`, revisado en cada PR como cualquier cód
 - Versión nueva sin el candado actualizado, prompt nuevo o borrado: error hasta ejecutar `lock`.
 - Versión que baja o que sube sin cambiar el texto: error.
 
-Publicación: la versión de Git ES la del almacén. Si la última publicada es la anterior, se crea
-la nueva (etiquetas `production` y `git-vN`); si ya está y el texto coincide, nada; si no
-cuadra (texto distinto o versiones desalineadas), se para: nunca se reescribe una versión.
+Publicación: cada versión del almacén guarda la versión de Git de la que sale (etiqueta o
+metadato `git-vN`); el número del almacén va por su cuenta. Si la última publicada sale de una
+versión de Git anterior, se crea la nueva; si sale de la misma y el texto coincide, nada; si no
+cuadra (texto distinto o el almacén por delante de Git), se para: nunca se reescribe una versión.
+Un almacén nuevo empieza por la versión actual de Git: las antiguas no se suben.
 """
 
 from __future__ import annotations
@@ -143,15 +147,18 @@ def plan_publish(entries: Sequence[Entry], store: PromptStorePort) -> list[Publi
         if prompt.fragment:
             continue  # Se publica resuelto dentro de quien lo incluye.
         latest = store.latest(prompt.name)
-        published = 0 if latest is None else latest.version
+        published = 0 if latest is None else latest.source_version
         if latest is not None and published == prompt.version:
             same = latest.text == prompt.text
             action, detail = ("up_to_date", "") if same else ("conflict", "otro texto publicado")
             steps.append(PublishStep(prompt.name, prompt.version, action, detail))
-        elif published == prompt.version - 1:
-            steps.append(PublishStep(prompt.name, prompt.version, "create"))
+        elif published < prompt.version:
+            # Puede saltar versiones (un almacén nuevo empieza por la actual): la historia, en Git.
+            skipped = published + 1 < prompt.version
+            detail = f"desde la v{published}" if skipped and published else ""
+            steps.append(PublishStep(prompt.name, prompt.version, "create", detail))
         else:
-            detail = f"El almacén va por la {published}; Git, por la {prompt.version}"
+            detail = f"El almacén va por la v{published} de Git; Git, por la {prompt.version}"
             steps.append(PublishStep(prompt.name, prompt.version, "conflict", detail))
     return steps
 
@@ -166,7 +173,7 @@ def apply_publish(
             continue
         entry = by_name[step.name]
         prompt = entry.prompt
-        created = store.create(
+        store.create(
             prompt.name,
             prompt.text,
             labels=["production", f"git-v{prompt.version}"],
@@ -179,10 +186,6 @@ def apply_publish(
             },
             commit_message=f"{prompt.name} v{prompt.version} ({commit[:7]}): {prompt.description}",
         )
-        if created != prompt.version:
-            raise SystemExit(
-                f"{prompt.name}: el almacén creó la {created}; Git dice {prompt.version}"
-            )
         created_count += 1
     return created_count
 
@@ -201,7 +204,10 @@ def main() -> None:
     commands.add_parser("lock", help="Actualiza el candado tras subir versiones")
     publish = commands.add_parser("publish", help="Publica versiones nuevas en un almacén")
     publish.add_argument(
-        "--store", choices=["langfuse", "gcp"], default="langfuse", help="gcp: Agent Platform"
+        "--store",
+        choices=["langfuse", "azure", "aws", "gcp"],
+        default="langfuse",
+        help="azure: prompt agents de Foundry; aws: Bedrock Prompt Management; gcp: Agent Platform",
     )
     publish.add_argument("--apply", action="store_true", help="Sin esto, solo muestra el plan")
     args = parser.parse_args()
@@ -227,7 +233,17 @@ def main() -> None:
     from genaipocs_core.config import Settings
 
     store: PromptStorePort
-    if args.store == "gcp":
+    if args.store == "azure":
+        from genaipocs_core.adapters.foundry_prompts import FoundryPromptStore
+
+        # El plan ya lee del proyecto de Foundry (sin coste): Entra ID con la CLI aislada.
+        store = FoundryPromptStore.from_settings(Settings())
+    elif args.store == "aws":
+        from genaipocs_core.adapters.bedrock_prompts import BedrockPromptStore
+
+        # Como en GCP, el plan ya lee de Bedrock (sin coste); credenciales de BEDROCK__PROFILE.
+        store = BedrockPromptStore.from_settings(Settings().bedrock)
+    elif args.store == "gcp":
         from genaipocs_core.adapters.agentplatform_prompts import AgentPlatformPromptStore
 
         # Incluso el plan (dry-run) consulta Agent Platform: lectura sin coste, gcloud aislado.

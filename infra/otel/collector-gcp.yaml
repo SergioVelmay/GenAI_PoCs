@@ -4,7 +4,9 @@
 #
 #   servicios ──OTLP──▶ collector ──OTLP + token de Google──▶ Telemetry API (telemetry.googleapis.com)
 #                                 │                           ├─ trazas → Cloud Trace (gen_ai.* tal cual)
-#                                 │                           └─ logs   → Cloud Logging
+#                                 │                           └─ logs   → Cloud Logging (solo el
+#                                 │                              canal de evaluación, 12.P6: bucket
+#                                 │                              agent-eval de 7 días)
 #                                 └──googlemanagedprometheus──▶ Managed Service for Prometheus
 #
 # Por qué dos caminos:
@@ -75,6 +77,14 @@ processors:
           - delete_key(attributes, "gen_ai.input.messages")
           - delete_key(attributes, "gen_ai.output.messages")
           - delete_key(attributes, "gen_ai.system_instructions")
+  # Canal de evaluación (12.P6): por el pipeline de logs solo pasan los eventos del scope
+  # `genaipocs.evaluation` (contenido ya redactado del agente evaluado, TELEMETRY__EVAL_AGENT).
+  # Cualquier otro log por OTLP se descarta: el contenido no tiene otra puerta de salida.
+  filter/evaluation-only:
+    error_mode: ignore
+    logs:
+      log_record:
+        - instrumentation_scope.name != "genaipocs.evaluation"
   # Región, servicio y revisión de Cloud Run como atributos de recurso.
   resourcedetection:
     detectors: [env, gcp]
@@ -120,7 +130,9 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, resourcedetection, batch]
       exporters: [googlemanagedprometheus]
+    # Los logs de la aplicación van por stdout (JSON de Cloud Run); por OTLP solo el canal de
+    # evaluación, que un sink de Cloud Logging lleva al bucket agent-eval (online_eval.tf).
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/gcp_project_id, batch]
+      processors: [memory_limiter, filter/evaluation-only, resourcedetection, resource/gcp_project_id, batch]
       exporters: [otlp_http/telemetry]

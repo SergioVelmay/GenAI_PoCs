@@ -162,9 +162,10 @@ module = ["presidio_analyzer", "presidio_analyzer.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
-# Extras opcionales `redteam` (PyRIT, fase 12.4) y `llmops` (MLflow, 12.7): mismo tratamiento.
+# Extras opcionales `redteam` (PyRIT, fase 12.4) y `llmops` (MLflow, 12.7; sagemaker-mlflow, 12.P3):
+# mismo tratamiento.
 [[tool.mypy.overrides]]
-module = ["pyrit", "pyrit.*", "mlflow", "mlflow.*"]
+module = ["pyrit", "pyrit.*", "mlflow", "mlflow.*", "sagemaker_mlflow", "sagemaker_mlflow.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 

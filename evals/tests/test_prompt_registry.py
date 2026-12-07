@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from genaipocs_core.application.prompts import Prompt
-from genaipocs_core.ports.prompts import PublishedPrompt
+from genaipocs_core.ports.prompts import PublishedPrompt, git_version_of, version_name
 from orchestrator.prompts import PROMPTS as ORCHESTRATOR
 from rag_evals.llmops.prompts import (
     LOCKABLE,
@@ -46,7 +46,9 @@ class FakeStore:
         commit_message: str,
     ) -> int:
         version = (self.published[name].version if name in self.published else 0) + 1
-        self.published[name] = PublishedPrompt(name, version, text)
+        git_version = config["git_version"]
+        assert isinstance(git_version, int)
+        self.published[name] = PublishedPrompt(name, version, text, git_version)
         self.created.append((name, version, list(labels), dict(config)))
         return version
 
@@ -103,7 +105,8 @@ def test_lock_refuses_to_absorb_a_silent_change(tmp_path: Path) -> None:
     assert load_lock(path)["demo-agent"]["version"] == 3
 
 
-def test_publish_creates_the_same_version_number_in_langfuse() -> None:
+def test_publish_creates_the_next_version_and_records_the_git_one() -> None:
+    # Publicada antes de guardar la versión de Git: su número del almacén hace de versión de Git.
     store = FakeStore({"demo-agent": PublishedPrompt("demo-agent", 1, "v1\n")})
     fragment = Prompt("demo-rules", 1, "", "reglas", fragment=True)
     entries = [Entry("demo", PROMPT), Entry("demo", fragment)]
@@ -116,6 +119,7 @@ def test_publish_creates_the_same_version_number_in_langfuse() -> None:
     assert (name, version) == ("demo-agent", 2)
     assert labels == ["production", "git-v2"]
     assert config["sha256"] == PROMPT.sha256 and config["git_commit"] == "abc1234def"
+    assert config["git_version"] == 2
     # Volver a publicar no hace nada: la versión ya está y el texto coincide.
     assert [s.action for s in plan_publish(entries, store)] == ["up_to_date"]
 
@@ -123,16 +127,42 @@ def test_publish_creates_the_same_version_number_in_langfuse() -> None:
 @pytest.mark.parametrize(
     "published",
     [
-        PublishedPrompt("demo-agent", 2, "Otro texto en Langfuse.\n"),  # misma versión, otro texto
-        PublishedPrompt("demo-agent", 5, "x"),  # Langfuse va por delante de Git
+        PublishedPrompt("demo-agent", 2, "Otro texto en el almacén.\n"),  # misma versión
+        PublishedPrompt("demo-agent", 1, "Otro texto.\n", git_version=2),  # misma versión de Git
+        PublishedPrompt("demo-agent", 5, "x"),  # el almacén va por delante de Git
+        PublishedPrompt("demo-agent", 1, "x", git_version=3),  # y con la versión de Git guardada
     ],
 )
-def test_publish_never_rewrites_or_skips_versions(published: PublishedPrompt) -> None:
+def test_publish_never_rewrites_a_version_nor_goes_back(published: PublishedPrompt) -> None:
     [step] = plan_publish([Entry("demo", PROMPT)], FakeStore({"demo-agent": published}))
     assert step.action == "conflict"
 
 
-def test_a_prompt_that_is_not_published_yet_starts_at_version_one() -> None:
-    first = replace(PROMPT, version=1)
-    assert [s.action for s in plan_publish([Entry("demo", first)], FakeStore())] == ["create"]
-    assert [s.action for s in plan_publish([Entry("demo", PROMPT)], FakeStore())] == ["conflict"]
+def test_a_new_store_starts_at_the_current_git_version() -> None:
+    # Regresión (12.P1): un almacén vacío numera desde 1 y Git va por la 2. Antes era un
+    # conflicto, y las versiones antiguas de Git no se pueden subir (otro nombre de cliente).
+    store = FakeStore()
+    entries = [Entry("demo", PROMPT)]
+
+    steps = plan_publish(entries, store)
+    assert [s.action for s in steps] == ["create"]
+    apply_publish(entries, steps, store, "abc1234def")
+
+    assert store.published["demo-agent"] == PublishedPrompt("demo-agent", 1, PROMPT.text, 2)
+    assert [s.action for s in plan_publish(entries, store)] == ["up_to_date"]
+    # La siguiente versión de Git es la 2 del almacén.
+    bumped = replace(PROMPT, version=3, text="v3\n")
+    assert [s.action for s in plan_publish([Entry("demo", bumped)], store)] == ["create"]
+
+
+def test_publish_can_skip_git_versions_that_were_never_published() -> None:
+    store = FakeStore({"demo-agent": PublishedPrompt("demo-agent", 1, "v1\n", git_version=1)})
+    [step] = plan_publish([Entry("demo", replace(PROMPT, version=4))], store)
+    assert (step.action, step.detail) == ("create", "desde la v1")
+
+
+def test_version_names_carry_the_git_version() -> None:
+    assert version_name(3, "1a2b3c4d5e") == "git-v3-1a2b3c4"
+    assert git_version_of("git-v3-1a2b3c4") == 3
+    assert git_version_of("git-v12") == 12
+    assert git_version_of("v3") is None and git_version_of(None) is None

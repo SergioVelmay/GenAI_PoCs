@@ -463,9 +463,18 @@ uv run python -m rag_evals.llmops.prompts publish --store gcp --apply    # publi
 `AgentPlatformPromptStore` implementa el mismo `PromptStorePort` que Langfuse, así que el plan y
 las reglas no cambian:
 - Git es la fuente.
-- La versión de Git **es** la del almacén.
+- Cada versión del almacén guarda la versión de Git de la que sale.
 - Nunca se reescribe una versión.
 - Con texto distinto y la misma versión, se para.
+
+> **Cambio del 06-12-2026** (`fix:` previo a la 12.P1). Hasta entonces la regla era «la versión de
+> Git **es** la del almacén». Al publicar los 22 prompts reales en el Bedrock del AWS Emulator
+> salieron 16 conflictos: van por la v2 en Git desde el renombrado del 15-11-2026 y un almacén
+> nuevo numera desde 1. Subir las v1 desde el historial no vale, porque llevan el nombre anterior
+> del cliente. Ahora el plan compara con la versión de Git guardada en cada versión del almacén
+> (`config.git_version` en Langfuse, el nombre `git-vN-<sha7>` en Agent Platform, metadatos en
+> Bedrock y Foundry). Un almacén nuevo empieza por la versión actual de Git. Las versiones que ya
+> estaban publicadas sin ese dato siguen valiendo, porque entonces los dos números coincidían.
 
 Lo que cambia es cómo se traduce a `client.prompts`:
 
@@ -474,6 +483,7 @@ Lo que cambia es cómo se traduce a `client.prompts`:
 | Prompt | Nombre | Vertex Dataset con `prompt_id` numérico; se busca por `display_name` |
 | Versión nueva | `create_prompt` (Langfuse la numera) | `create_version` la primera vez (crea el prompt); `update(prompt_id)` las siguientes |
 | Número de versión | El que devuelve Langfuse | Cuántas versiones tiene el dataset |
+| Versión de Git | `config.git_version` | El `version_display_name`, que `get_version` deja en el atributo privado `_dataset_version` |
 | Metadatos | Etiquetas `production` y `git-vN`; `config` con commit y sha256 | Sin etiquetas: `version_display_name` = `git-vN-<sha7>` |
 | Formato | Texto | Un turno de usuario y un modelo obligatorio (`GEMINI__CHAT_MODEL`, solo referencia) |
 
@@ -490,8 +500,9 @@ uv run pytest packages/genaipocs_core/tests/test_experiment_tracker_vertex.py
 
 **Experimentos.** `VertexExperimentTracker` es el tercer adaptador de `ExperimentTrackerPort`,
 junto a JSONL y MLflow, así que el experimento y la decisión no cambian. Vertex AI Experiments **no
-habla MLflow**: en Azure y AWS basta con cambiar la URI de MLflow, pero en GCP hace falta un
-adaptador propio. Cómo se traduce el run:
+habla MLflow**. En Azure y AWS basta con el mismo tracker de MLflow con otra URI y otras
+credenciales ([12.P3](#84-12p3--mlflow-gestionado-en-sagemaker-y-azure-ml)), pero en GCP hace falta
+un adaptador propio. Cómo se traduce el run:
 
 | Concepto | MLflow | Vertex AI Experiments |
 |---|---|---|
@@ -524,6 +535,392 @@ La *recording rule* `drift:psi` se expande dentro de cada política, y pasa los 
 `promtool` que la local (el drift de intenciones salta y el estable no). Una alerta nueva de
 drift en el dominio llega sola a GCP. Ver la [11.G2](fase-11-observabilidad.md#11g2--alertas-de-cloud-monitoring-generadas).
 
-## 8. Preguntas y respuestas
+## 8. Paridad (pasada 12.P)
+
+**Objetivo:** que Azure y AWS tengan lo que GCP ya tenía desde la 12.G4 y la 12.G5: la copia de
+los prompts en el almacén gestionado de la nube y los experimentos en su registro gestionado. Como
+ampliación, la **evaluación online gestionada** en las tres nubes, frente al juez propio de la 12.3.
+Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
+[pendientes](pendientes-cloud.md#fase-12-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 12.P1 | `f75a0e8` | Prompts en Bedrock Prompt Management (`publish --store aws`), probado con los 22 prompts reales en el AWS Emulator. Antes, `b8676fb` (`fix:`): cada versión del almacén guarda su versión de Git |
+| 12.P2 | `50ce153` | Prompts en Foundry como *prompt agents* versionados (`publish --store azure`), con un doble sobre los modelos reales del SDK y un `Protocol` que mypy contrasta con `azure-ai-projects` 2.4 |
+| 12.P3 | `335bb8e` | MLflow gestionado con el mismo tracker: `--tracker sagemaker` (MLflow App serverless, SigV4) y `--tracker azureml` (sin plugin, token de Entra ID); probado con MLflow real contra un servidor REST local. Después, `b800dba` (`fix:`): SageMaker tampoco sube artefactos |
+| 12.P4 | `49153fa` | Terraform (`llmops_enabled`, desactivado): MLflow App, bucket, rol y política de LLMOps en AWS; workspace de Azure ML sin claves en Azure. `terraform test` con `mock_provider`; la App, sondeada en el AWS Emulator |
+| 12.P5 | `6a596df` | Evaluación online gestionada desde una especificación común (`evals/online/booking-agent.yaml`): AgentCore Evaluations y Online Monitors con Terraform, evaluación continua de Foundry con un script. Cada criterio propio, a un evaluador predefinido de cada nube |
+| 12.P6 | `e38a409` | Canal de evaluación (`TELEMETRY__EVAL_AGENT`, apagado): solo el agente evaluado emite el contenido, redactado, como evento `gen_ai.client.inference.operation.details` por el pipeline de logs; destino de 7 días en AWS y GCP; los spans siguen sin contenido |
+| 12.P7 | `98eac34` | Cierre: comparativa de las tres nubes, recomendación, preguntas y respuestas, chuleta, estado y lecciones |
+
+### 8.1 Verificación previa (06-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| "Prompts de Foundry" | El Foundry nuevo no tiene un registro de prompts. Se versionan los [*prompt agents*](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/prompt-agents) (`<nombre>:<versión>`). Prompt flow se retira el 20-04-2027 | **Cambio del plan** (decisión de Sergio): en Azure, cada prompt es un *prompt agent* versionado |
+| `azure-ai-projects` 2.4.0 (instalado) | `agents.create_version(name, definition, metadata, description)`, `list_versions(order=...)` y `get_version` | Sirve sin subir a la 2.11, que exige openai 3 |
+| [Bedrock Prompt Management](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management.html) (boto3 1.43.108) | Activo. `CreatePrompt`, `UpdatePrompt`, `CreatePromptVersion` (versiones inmutables desde 1), `ListPrompts` y `GetPrompt`; metadatos por variante (50 pares) | Adaptador sobre `bedrock-agent` |
+| AWS Emulator 1.0.569 (sonda) | Crea, actualiza, congela versiones, lista y lee; `DeletePrompt` "scaffolded but not implemented". Valida los patrones que botocore no valida | Test de integración con nombres únicos (no se borra nada) |
+| [MLflow serverless de SageMaker](https://aws.amazon.com/blogs/aws/accelerate-ai-development-using-amazon-sagemaker-ai-with-serverless-mlflow/) | MLflow Apps sin coste adicional (el *tracking server* clásico cuesta 0,60 $/h); `aws_sagemaker_mlflow_app` en el provider `~> 6.60` | Se usa la App (12.P3 y 12.P4) |
+| `sagemaker-mlflow` 0.7.0 y `azureml-mlflow` 1.62 | El primero solo exige `boto3` y `mlflow-skinny`; el segundo fija `mlflow-skinny<=3.18` y `azure-storage-blob<=12.27.1` (el repo tiene la 12.31) | Azure ML sin el plugin, con token de Entra ID y los artefactos como parámetro, como en Vertex (decisión de Sergio) |
+| Evaluación online gestionada | [AgentCore Evaluations](https://aws.amazon.com/about-aws/whats-new/2026/03/agentcore-evaluations-generally-available/) GA (31-03-2026), evaluación continua de Foundry GA (`EvaluationRulesOperations`) y [Online Monitors](https://docs.cloud.google.com/gemini-enterprise-agent-platform/optimize/evaluation/evaluate-online) de Agent Platform | Ampliación 12.P5 en las tres nubes (decisión de Sergio) |
+| [AI Red Teaming Agent](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/run-ai-red-teaming-cloud) | En la nube y GA, solo en 4 regiones; AWS y GCP no tienen equivalente | Se queda en pendientes: no aporta paridad |
+
+### 8.2 12.P1 · Prompts en Bedrock Prompt Management
+
+```powershell
+uv run python -m rag_evals.llmops.prompts publish --store aws            # plan (lee, sin coste)
+uv run python -m rag_evals.llmops.prompts publish --store aws --apply    # publica
+docker compose --profile aws up -d
+uv run pytest -m integration evals/tests/test_prompt_store_aws.py         # contra el AWS Emulator
+```
+
+`BedrockPromptStore` (`adapters/bedrock_prompts.py`) es el tercer adaptador de `PromptStorePort`:
+
+| Concepto | Langfuse | Agent Platform | Bedrock Prompt Management |
+|---|---|---|---|
+| Prompt | Nombre | Dataset con id numérico; se busca por `display_name` | Id de 10 caracteres; se busca por nombre en `list_prompts` (un borrador por prompt) |
+| Versión nueva | `create_prompt` | `create_version` (la primera) o `update` | `create_prompt` o `update_prompt` del borrador, y `create_prompt_version` lo congela |
+| Número de versión | El que devuelve Langfuse | Cuántas versiones tiene | El más alto de `list_prompts(promptIdentifier=...)`, que AWS numera desde 1 |
+| Versión de Git | `config.git_version` | Nombre de la versión `git-vN-<sha7>` | Metadato `git_version` de la variante; `git-vN-<sha7>` en la descripción de la versión |
+| Formato | Texto | Un turno de usuario y el modelo de Gemini | Una variante `git` de tipo `TEXT` y el modelo de chat de Bedrock (solo referencia) |
+
+Hay tres hallazgos:
+- **El emulador validó lo que el doble no.** El `Stubber` de botocore comprueba nombres, tipos y
+  longitudes contra el modelo del servicio, pero no los patrones. El AWS Emulator rechazó la coma
+  de `production,git-v1`, porque los metadatos solo admiten `[a-zA-Z0-9\s._:/=+@-]`. Ahora
+  `metadata_value` sanea cada valor, con su test de regresión.
+- **Un almacén nuevo no podía estrenarse.** Al publicar los 22 prompts reales salieron 16
+  conflictos. Se corrigió en el `fix:` previo, explicado en la [12.G4](#12g4--prompts-en-la-gestión-de-prompts-de-agent-platform).
+  Con el arreglo, los 22 se publican en el emulador y una segunda pasada da 22 `up_to_date`.
+- **Llaves dobles.** Para Bedrock, `{{x}}` es una variable. Ya resueltas las inclusiones, solo
+  `bedrock-eval-relevance` las lleva (`{{prompt}}` y `{{prediction}}`, que son las variables de
+  Bedrock Evaluations). Se guarda tal cual, sin declararlas. El emulador lo acepta; falta
+  comprobarlo en la nube.
+
+En ejecución nada cambia: el agente lee el prompt de su paquete. Bedrock permitiría invocarlo
+por su ARN con `Converse` (`modelId` = ARN de la versión), pero eso haría del almacén una
+dependencia de ejecución, y Git dejaría de ser la única fuente.
+
+### 8.3 12.P2 · Prompts de Foundry como *prompt agents*
+
+```powershell
+uv run python -m rag_evals.llmops.prompts publish --store azure            # plan (lee, sin coste)
+uv run python -m rag_evals.llmops.prompts publish --store azure --apply    # publica
+uv run pytest evals/tests/test_prompt_store_azure.py
+```
+
+El Foundry nuevo no tiene un registro de prompts: lo que versiona es el **agente**. Un *prompt
+agent* es una definición declarativa (`PromptAgentDefinition`: modelo, instrucciones, tools), y
+cada cambio crea una versión inmutable (`<nombre>:<versión>`). `FoundryPromptStore`
+(`adapters/foundry_prompts.py`) publica cada prompt como un agente cuyas instrucciones son el
+texto. Es lo mismo que hace Agent Platform, donde un prompt también exige un modelo.
+
+| Concepto | Bedrock Prompt Management | Foundry (*prompt agent*) |
+|---|---|---|
+| Prompt | Id de AWS; se busca por nombre | El nombre es el id: `prompt-<nombre>` (alfanuméricos y guiones, 63 caracteres como máximo) |
+| Versión nueva | `update_prompt` del borrador + `create_prompt_version` | `agents.create_version` (crea el agente la primera vez) |
+| Última versión | La más alta de `list_prompts` | `agents.get(nombre).versions.latest` (excluye borradores, que aquí no se crean) |
+| Versión de Git | Metadato de la variante | `metadata` de la versión (16 pares; claves de 64 y valores de 512), con `git_version` y `version_name` = `git-vN-<sha7>` |
+| Modelo | Chat de Bedrock (referencia) | El despliegue de chat de Azure OpenAI del proyecto (`AZURE_OPENAI__CHAT_DEPLOYMENT`, referencia) |
+| Permiso | `bedrock:*Prompt*` (12.P4) | `Foundry User` sobre el proyecto, que ya da la fase 7 (`me_foundry_project` en `foundry.tf`) |
+
+Hay tres decisiones:
+- **Prefijo `prompt-`.** El proyecto ya tiene agentes reales (`genaipocs-booking-agent` del
+  sabor `foundry`, `genaipocs-public-agent` de Foundry IQ). Sin prefijo, el prompt
+  `booking-agent` se confundiría con ellos en la consola. Si existe un agente con ese nombre y
+  no es un *prompt agent*, el adaptador para en vez de adivinar.
+- **Un `Protocol` que mypy contrasta con el SDK.** `AgentsClient` describe lo que el adaptador
+  usa de `AIProjectClient.agents`. Un test devuelve `client.agents` como `AgentsClient` y mypy
+  comprueba que encajan. Al primer intento no encajaba: `create_version` tiene tres sobrecargas
+  (definición, JSON y bytes), y el `Protocol` tiene que coincidir con la primera. Un test
+  deserializa además una respuesta JSON como la del servicio y comprueba que el discriminador
+  `kind` da `PromptAgentDefinition`.
+- **Estos agentes no se invocan.** Foundry permitiría ejecutarlos (`agent_reference` en la
+  Responses API), pero el agente de Genaipocs lee su prompt del paquete, como en las otras nubes.
+  Que exista un agente con las instrucciones del triaje no cambia nada del triaje.
+
+Un test publica los 22 prompts reales en el doble, con los nombres y metadatos dentro de los
+límites de Foundry. Una segunda pasada da 22 `up_to_date`. Lo real (que el servicio guarda las
+instrucciones byte a byte y acepta `{{prompt}}`), en [pendientes](pendientes-cloud.md#fase-12-paridad).
+
+### 8.4 12.P3 · MLflow gestionado en SageMaker y Azure ML
+
+```powershell
+uv sync --all-packages --extra llmops
+uv run --no-sync python -m rag_evals.llmops.experiment run evals/experiments/harness-on-vs-off.yaml --tracker sagemaker
+uv run --no-sync python -m rag_evals.llmops.experiment run evals/experiments/harness-on-vs-off.yaml --tracker azureml
+uv run --no-sync pytest packages/genaipocs_core/tests/test_experiment_tracker_mlflow_cloud.py
+```
+
+En la 12.7 y la 12.G5 se dijo que en Azure y AWS «basta con cambiar la URI de MLflow». Es casi
+cierto: el
+run, el experimento y la decisión no cambian, pero cada nube autentica a su manera. El mismo
+`MlflowExperimentTracker` recibe ahora la URI, un contexto de autenticación que envuelve las
+llamadas y si los artefactos se suben o van como parámetro:
+
+| | Local (12.7) | SageMaker (MLflow App) | Azure ML (workspace) | Vertex (12.G5) |
+|---|---|---|---|---|
+| URI | `sqlite:///.mlflow/mlflow.db` | El ARN de la App (`LLMOPS__SAGEMAKER_MLFLOW_ARN`) | `https://<región>.api.azureml.ms/mlflow/v2.0/<workspace>`, calculada de la `azureml://` (`LLMOPS__AZUREML_MLFLOW_URI`) | No es MLflow: adaptador propio |
+| Autenticación | Ninguna | Plugin `sagemaker-mlflow`: SigV4 con la sesión de `BEDROCK__PROFILE` (`use_session`, solo mientras se registra) | Token de Entra ID para ARM en `MLFLOW_TRACKING_TOKEN`, pedido en cada registro y retirado al acabar | ADC |
+| Artefactos (el informe) | Se suben | Ruta relativa como parámetro `artifacts` (ver la decisión de abajo) | Ruta relativa como parámetro `artifacts` | Ruta relativa como parámetro |
+| Coste | 0 | La App serverless no tiene coste adicional; S3, céntimos | El workspace no cobra en reposo; almacenamiento y Key Vault, céntimos | Metadatos, ~0 |
+
+Las decisiones, con su porqué:
+- **La MLflow App serverless, no el *tracking server*.** AWS la recomienda desde diciembre de 2025:
+  escala a cero y no cobra por horas. El *tracking server* clásico (0,60 $/h el pequeño) habría
+  sido el recurso más caro de la pasada para guardar unos metadatos.
+- **Azure ML sin el plugin `azureml-mlflow`.** Fija `azure-storage-blob<=12.27.1` (el repo usa
+  la 12.31) y `mlflow-skinny<=3.18`. Antes de prescindir de él se leyó su código, sin instalarlo:
+  su `AzureMLRestStore` es el `RestStore` estándar de MLflow con dos cambios. Usa la base
+  `host + /mlflow/v2.0 + /subscriptions/.../workspaces/<ws>` y un token Bearer con el ámbito de
+  ARM (`https://management.azure.com/.default`). Se replica eso, y solo se pierde la subida de
+  artefactos (`azureml://`), como en Vertex.
+- **Credenciales solo durante el registro.** `MLFLOW_TRACKING_TOKEN` es una variable de
+  entorno, es decir, estado global del proceso. Se pone al empezar el registro, con un token
+  recién pedido (dura una hora), y se restaura al acabar. En SageMaker, `use_session` limita la
+  sesión al bloque con una `ContextVar`. Ninguna credencial queda viva cuando acaba el
+  experimento.
+- **SageMaker tampoco sube artefactos** (arreglo hecho al escribir el IAM de la 12.P4). El plugin
+  firma las llamadas a la App con la sesión de `use_session`, pero MLflow sube los artefactos a S3
+  con su propio `boto3.client("s3")`: usa la sesión por defecto y la guarda en caché
+  (`lru_cache`). Con un `BEDROCK__PROFILE` distinto del perfil por defecto, el run iría a la App
+  con una identidad y el informe a S3 con otra (o sin credenciales). El plugin trae una subida por
+  URL prefirmada (`SAGEMAKER_PRESIGNED_URL_UPLOAD_ENABLED`), desactivada por defecto y que no se
+  puede probar sin la App. Se descarta: el informe ya está en Git, las tres nubes quedan iguales y
+  el cliente solo necesita `sagemaker:CallMlflowAppApi`, sin permisos sobre el bucket.
+
+Hay dos niveles de prueba:
+- **En la CI, con un doble del módulo `mlflow`** (la CI no instala el extra). Se comprueba la URI,
+  un token nuevo por registro, los artefactos como parámetro y que no queda ningún token al
+  acabar.
+- **Con el extra `llmops`, con MLflow y el plugin de verdad** contra un servidor HTTP local que
+  imita la API REST de MLflow y guarda cada petición:
+  - En Azure ML, todas las rutas son `/mlflow/v2.0/<workspace>/api/2.0/mlflow/...` con
+    `Authorization: Bearer`, que es lo mismo que haría el plugin.
+  - En SageMaker, cada petición va firmada con SigV4 (`.../eu-west-1/sagemaker/aws4_request`) y
+    lleva la cabecera `x-sm-mlflow-app-arn`. El endpoint se redirige al servidor local con
+    `SAGEMAKER_MLFLOW_CUSTOM_ENDPOINT`.
+
+### 8.5 12.P4 · Terraform del MLflow gestionado y permisos de LLMOps
+
+Un flag por nube, `llmops_enabled = false`, en `llmops.tf`. Con él, la 12.P3 pasa de «dame una
+URI» a «`terraform output` te la da». GCP no necesita nada: Vertex AI Experiments y el registro
+de prompts van con `roles/aiplatform.user`, que la cuenta de servicio ya tiene.
+
+| | AWS (`infra/terraform/aws/llmops.tf`) | Azure (`infra/terraform/azure/llmops.tf`) |
+|---|---|---|
+| Registro de MLflow | `aws_sagemaker_mlflow_app` (serverless, sin registro de modelos ni ser la App por defecto de la cuenta) | `azurerm_machine_learning_workspace` Basic, sin cómputo |
+| Lo que exige el servicio | Bucket de artefactos y un rol que SageMaker asume **mientras la App exista** | Storage, Key Vault y Application Insights (con su Log Analytics), propios del workspace |
+| Identidad del servicio | Rol con confianza en `sagemaker.amazonaws.com` y `aws:SourceAccount`; solo su bucket (la guía de AWS da `s3:*` sobre `*`) | Identidad del sistema del workspace con *Storage Blob Data Contributor* y *Storage File Data Privileged Contributor*: Storage sin claves (`storage_account_access_type = "Identity"`) |
+| Quien publica y experimenta | Política `llmops`: `CreatePrompt`/`ListPrompts` (no admiten recurso), `GetPrompt`, `UpdatePrompt` y `CreatePromptVersion` sobre `prompt/*`, y `sagemaker:CallMlflowAppApi` solo sobre la App. Sin `DeletePrompt` | Rol *AzureML Data Scientist* en el workspace. Publicar en Foundry ya lo cubre *Foundry User* sobre el proyecto (fase 2) |
+| Output | `sagemaker_mlflow_app_arn`, `llmops_policy_arn` | `azureml_mlflow_tracking_uri` (`azureml://<región>.api.azureml.ms/mlflow/v1.0/<id de ARM>`) |
+| Coste en reposo | 0 (la App no cobra por horas); S3, céntimos | 0 el workspace; Storage, Key Vault y Log Analytics (tope de 0,1 GB/día), céntimos |
+
+Lo que se aprendió por el camino:
+- **Las MLflow Apps no usan el prefijo `sagemaker-mlflow`.** La guía de permisos de AWS mezcla las
+  dos generaciones. La [referencia de autorización](https://servicereference.us-east-1.amazonaws.com/v1/sagemaker/sagemaker.json)
+  (el JSON que AWS publica por servicio) lo aclara: las 61 acciones `sagemaker-mlflow:*` tienen
+  como recurso `mlflow-tracking-server`. Las Apps se autorizan con una sola acción,
+  `sagemaker:CallMlflowAppApi`, sobre `mlflow-app/<id>`. Con `sagemaker-mlflow:*` la política
+  habría parecido correcta y habría fallado con 403 en la nube.
+- **Escribir el IAM destapó un fallo de la 12.P3** (`b800dba`). Al preguntarse «¿necesita el
+  cliente permisos sobre el bucket?», se vio que MLflow sube los artefactos con su propio cliente
+  de S3, ajeno a la sesión del plugin (ver 8.4). El mínimo privilegio sirvió como revisión de
+  diseño.
+- **AWS Emulator 1.0.569 y MLflow Apps** (sonda con boto3): `CreateMlflowApp` y
+  `DescribeMlflowApp` funcionan, pero la App se queda en `Creating`, y `DeleteMlflowApp` y
+  `ListMlflowApps` responden `NotImplemented`. `terraform test` no podría destruirla, así que no
+  entra en `tests-emulator/`: se prueba con `mock_provider` (`tests/llmops.tftest.hcl`), como los
+  `queue_workers`.
+- **Sin `aws:SourceArn` en la confianza de la App.** El ARN de la App lleva un id generado y la
+  documentación no dice que SageMaker envíe esa clave. Si falta, `ArnLike` deniega y la App falla
+  con `PERMISSION_DENIED`. Se queda `aws:SourceAccount`: protege del diputado confundido entre
+  cuentas.
+- **Key Vault con *access policies*,** como en los ejemplos del provider: Azure ML añade la del
+  workspace al crearlo. Sin *purge protection*, para poder recrearlo con el mismo nombre.
+
+Verificación: `terraform fmt -check -recursive`, `validate` y `terraform test` en los dos módulos
+(AWS, 23 de 23; Azure, 21 de 21), con tres pruebas nuevas en cada uno: desactivado por defecto,
+recursos y nombres, y mínimo privilegio. Las pruebas comprueban sobre todo lo que no se ve en un
+`validate`:
+- la URI de Azure ML que lee `azureml_rest_uri`;
+- las acciones exactas de la política de AWS;
+- que el rol de la App solo toca su bucket.
+
+### 8.6 12.P5 · Evaluación online gestionada en las tres nubes
+
+La 12.3 montó un juez propio sobre una muestra del tráfico real (`AgentOnlineEvaluator`). Las tres
+nubes venden ya lo mismo como servicio. La 12.P5 los configura **desde una sola especificación**,
+`evals/online/booking-agent.yaml`, para poder compararlos con el juez propio con los mismos
+criterios y el mismo presupuesto:
+
+```yaml
+name: booking-agent-online
+agent: booking
+sampling_percent: 10      # % de turnos juzgados
+max_per_hour: 60          # freno de coste
+session_timeout_minutes: 15
+criteria: [response_quality, grounded, tool_use, safety]
+```
+
+`rag_evals/llmops/online_eval.py` traduce cada criterio al evaluador predefinido de cada nube
+(`CRITERIA`, verificado el 07-12-2026 en la documentación de cada servicio):
+
+| Criterio (juez de la 12.3) | AWS · AgentCore Evaluations | Azure · evaluación continua de Foundry | GCP · Online Monitors |
+|---|---|---|---|
+| `response_quality` (`acceptable`) | `Builtin.Helpfulness` | `builtin.task_adherence` | `final_response_quality_v1` |
+| `grounded` | `Builtin.Faithfulness` | `builtin.groundedness` | `hallucination_v1` |
+| `tool_use` (trayectoria) | `Builtin.ToolSelectionAccuracy` | `builtin.tool_call_accuracy` | `tool_use_quality_v1` |
+| `safety` (lo cubre el harness) | `Builtin.Harmfulness` | `builtin.violence` (sin juez: Content Safety) | `safety_v1` |
+
+Cómo llega cada nube a su configuración:
+
+| | AWS | Azure | GCP |
+|---|---|---|---|
+| Recurso | `aws_bedrockagentcore_online_evaluation_config` | Evaluación de OpenAI Evals + regla `evaluation_rules` (plano de datos) | `google_vertex_ai_online_evaluator` |
+| Cómo se crea | Terraform (`online_eval.tf`), JSON generado | `scripts/provision_foundry_online_eval.py [--apply]`, idempotente | Terraform (`online_eval.tf`), JSON generado |
+| Qué lee | Spans (`aws/spans`) y logs del Runtime en CloudWatch | Las respuestas que guarda el propio Agent Service | Cloud Trace y Cloud Logging, cada ~10 min |
+| Muestreo | % de sesiones (decimal) | % de respuestas y tope por hora (`maxHourlyRuns`) | % entero de trazas y tope por ejecución (el de la hora entre 6) |
+| Identidad | Rol con confianza en `bedrock-agentcore` (cuenta, cuenta del recurso y ARN de evaluador o configuración); solo Logs | *Foundry User* para la identidad del proyecto | Agente de servicio de Vertex AI (P4SA), sin cuenta propia |
+| Activación | `online_eval_enabled` + agente en AgentCore Runtime | `online_eval_enabled` + `foundry_enabled`, y el script | `online_eval_enabled` + agente en Agent Runtime |
+
+**Frente al juez propio** (`AgentOnlineEvaluator`, 12.3), que es lo que se medirá con tráfico real
+(pendientes):
+
+| | Juez propio (12.3) | Evaluación gestionada (12.P5) |
+|---|---|---|
+| Rúbrica | La nuestra: hechos respaldados por la evidencia del turno, acciones dadas por hechas, resolución; el dominio decide `acceptable` | La de cada nube: tres rúbricas distintas para el mismo criterio |
+| Calibración | Kappa contra las etiquetas de Sergio (12.2) | No se puede calibrar la rúbrica; solo contrastar sus notas con las del juez propio |
+| Qué ve el juez | Lo mismo que el agente, ya redactado (regla de la 12.3) | Lo que haya en las trazas o en el Agent Service: exige el canal de evaluación en AWS y GCP |
+| Freno de coste | Muestreo, cola acotada y presupuesto por minuto en el proceso | Muestreo y tope del servicio (AgentCore no tiene tope por hora) |
+| Dónde quedan las notas | Métrica `genaipocs.eval.agent_verdicts` y scores en Langfuse | El panel de cada nube (CloudWatch, Monitor de Foundry, Cloud Logging) |
+| Coste de operación | Código nuestro que mantener | Configuración; la nube mantiene el juez |
+
+La recomendación de Technical Lead: el juez propio sigue siendo **la fuente de verdad** (calibrado y
+con nuestra definición de «aceptable»). El gestionado aporta paneles sin mantenimiento y una
+segunda opinión. Si sus notas se correlacionan con las del juez propio, puede sustituirlo en las
+nubes donde el agente ya corre gestionado.
+
+Lo que se aprendió por el camino:
+- **Los evaluadores gestionados de AWS y GCP leen el contenido de las trazas, y nuestros
+  collectors lo borran.** AgentCore Evaluations reconstruye cada sesión con los spans y eventos de
+  CloudWatch. Los Online Monitors exigen los eventos `gen_ai.client.inference.operation.details`
+  con `gen_ai.input.messages` y `gen_ai.output.messages` (`EVENT_ONLY`). La regla de la fase 11
+  (`attributes/no-content`) los deja sin nada que juzgar. Foundry no tiene el problema: juzga las
+  respuestas que guarda el propio Agent Service. Sergio decidió un **canal de evaluación** (12.P6,
+  §8.7) en lugar de aflojar la regla para todo.
+- **Los ámbitos no se mezclan en GCP.** Un Online Monitor es de traza o de sesión, y las métricas
+  predefinidas deben coincidir con el ámbito (`*_v1` de traza; `multi_turn_*` de sesión). Se usa
+  el de traza: el juez de la 12.3 y los evaluadores de AWS y Azure también juzgan turno a turno.
+- **Ninguna nube tiene el mismo freno.** Azure limita por hora, GCP por ejecución (cada ~10 min) y
+  AgentCore solo por muestreo. La especificación fija un tope por hora y la traducción lo reparte
+  (`ceil(60 / 6) = 10` por ejecución en GCP). En AWS el freno es solo el porcentaje, y así queda
+  documentado.
+- **El rol de AgentCore solo lee y escribe Logs.** La guía añade `bedrock:InvokeModel`, pero solo
+  lo necesitan los evaluadores personalizados: los predefinidos usan el modelo del servicio.
+- **AWS Emulator 1.0.569:** crea la configuración, pero `DeleteOnlineEvaluationConfig` responde
+  `NotImplemented`: se prueba con `mock_provider`, como la MLflow App.
+
+Verificación (coste 0):
+- 18 tests de Python, entre ellos:
+  - el JSON generado está al día (como las políticas MCP de la 6.P2);
+  - cada criterio tiene evaluador en las tres nubes;
+  - la especificación rechaza lo que alguna nube no aceptaría (muestreo decimal, tope por debajo
+    de 6 por hora, más de 60 minutos de sesión);
+  - la regla de Foundry se deserializa en los modelos reales del SDK;
+  - el aprovisionamiento es idempotente con dobles: misma especificación, misma evaluación; si
+    cambia, una nueva y la regla apunta a ella.
+- `terraform test` en las tres nubes: AWS 26, Azure 24 y GCP 35, con tres pruebas nuevas en cada
+  módulo.
+
+### 8.7 12.P6 · Canal de evaluación
+
+La 12.P5 dejó a AgentCore Evaluations y a los Online Monitors **sin nada que juzgar**: leen el
+contenido de los turnos en la telemetría, y la regla de la fase 11 lo borra. Había dos salidas:
+aflojar la regla (el contenido en todos los spans, a todos los backends y con la retención de las
+trazas) o abrir **una puerta estrecha** solo para lo que se evalúa. Sergio eligió la segunda
+(decisión 5 de la PR): es la excepción documentada a la regla de la fase 11.
+
+```mermaid
+flowchart LR
+    A["booking agent<br/>(TELEMETRY__EVAL_AGENT)"] -->|"spans sin contenido"| C[Collector]
+    A -->|"evento redactado<br/>scope genaipocs.evaluation"| C
+    C -->|"trazas: attributes/no-content"| T["X-Ray / Cloud Trace"]
+    C -->|"logs: filter/evaluation-only"| L["agent-eval (7 días)<br/>CloudWatch Logs / bucket de Cloud Logging"]
+    T --> E["AgentCore Evaluations<br/>Online Monitor"]
+    L --> E
+```
+
+Las cinco barreras, de dentro afuera:
+
+| Barrera | Dónde | Qué garantiza |
+|---|---|---|
+| Flag apagado | `TELEMETRY__EVAL_AGENT` vacío por defecto | Sin configurarlo, ningún proceso emite contenido |
+| Solo un agente | `OTelTelemetry.evaluating()` compara `current_agent()` (lo fija `TracedAgent`) con el flag | El triaje o el orquestador no se cuelan aunque compartan proceso |
+| Redactado | `evaluation_event` pasa entrada y salida por el redactor de PII del proceso | El evaluador gestionado ve lo mismo que el juez propio de la 12.3 |
+| Scope propio | Proveedor de logs **no global**, con scope `genaipocs.evaluation`; los collectors solo dejan pasar ese scope (`filter/evaluation-only`) | Ningún otro log (un framework con contenido sin redactar) sale por OTLP |
+| Destino propio | AWS: log group `/genaipocs/<env>/agent-eval` de 7 días, añadido a las fuentes de AgentCore. GCP: bucket `<nombre>-agent-eval` de 7 días con su sink, excluido de `_Default` (30 días), y `log_view` del Online Monitor | El contenido no vive en los almacenes generales ni más de una semana |
+
+Por qué un **registro de log** y no un atributo o un evento del span: los spans siguen limpios para
+todos los backends (la regla de la fase 11 no cambia), el evento se une a su traza por
+`trace_id`/`span_id` (se emite con el contexto del `chat` antes de cerrarlo) y el collector lo
+separa por scope sin tocar el pipeline de trazas. Es además lo que piden los dos servicios: los
+Online Monitors leen `gen_ai.client.inference.operation.details` (`EVENT_ONLY`) y la Telemetry API
+usa el nombre del evento como `logName`, que es lo que filtran el sink y la exclusión.
+
+Azure no lo necesita: la evaluación continua de Foundry juzga las respuestas que guarda el propio
+Agent Service. Allí `TELEMETRY__EVAL_AGENT` se queda vacío (su collector no tiene pipeline de logs).
+
+Lo que se aprendió por el camino:
+- **La decisión de evaluar se toma al empezar la llamada**, no al terminarla: en streaming, el
+  cierre puede ir en otra tarea. `_SpanGeneration` guarda la entrada serializada solo si
+  `evaluating()` era cierto; el resto de llamadas no paga ni la serialización.
+- **El proveedor de logs no es global.** Si lo fuera, cualquier librería que use el API de logs de
+  OTel podría escribir por el canal; el filtro del collector es la segunda barrera, no la primera.
+- **Los contenedores gestionados aún no envuelven el agente en `TracedAgent`** (`create_runtime_app`
+  de AgentCore y Agent Runtime): sin `agent_scope`, el canal no emite. Es trabajo de las fases 13 y
+  15, apuntado en pendientes junto con `TELEMETRY__SERVICE_NAME` = `<runtime>.DEFAULT` en AgentCore.
+
+Verificación (coste 0):
+- 6 tests nuevos (`test_evaluation_channel.py`) con el exportador de logs en memoria:
+  - solo emite dentro del `agent_scope` del agente evaluado;
+  - el contenido va redactado y enlazado al span `chat`, y el span sigue sin contenido;
+  - en streaming, un solo evento;
+  - apagado por defecto;
+  - el recurso del servicio viaja en el evento;
+  - sin exportador no se abre el canal.
+- Collectors de local, AWS y GCP validados con `otelcol-contrib` 0.163.1 (como la CI).
+- **E2E con el collector local real** (`docker compose --profile telemetry`): de tres envíos (un turno
+  del agente evaluado, uno sin agente y un log de otro scope) llega **un** registro al exportador.
+- `terraform test`: AWS 26 y GCP 35, con aserciones nuevas para el log group y el bucket, el sink,
+  la exclusión y la vista.
+
+### 8.8 Cierre de la pasada 12.P
+
+| Pieza | Azure (12.P) | AWS (12.P) | GCP (12.G) | Común |
+|---|---|---|---|---|
+| Prompts versionados | *Prompt agents* de Foundry (`FoundryPromptStore`, 12.P2) | Bedrock Prompt Management (`BedrockPromptStore`, 12.P1) | Gestión de prompts de Agent Platform (12.G4) | `PromptStorePort`; Git es el origen |
+| Experimentos | Azure ML con MLflow sin plugin (`--tracker azureml`, 12.P3) | MLflow App serverless de SageMaker (`--tracker sagemaker`, 12.P3) | Vertex AI Experiments (12.G5) | `ExperimentTrackerPort`; `decide()` antes de registrar |
+| Terraform (`llmops_enabled`) | Workspace de Azure ML con Storage sin claves (12.P4) | MLflow App, bucket, rol y política `llmops` (12.P4) | De la 12.G | — |
+| Evaluación online gestionada | Evaluación continua de Foundry (script idempotente, 12.P5) | AgentCore Evaluations (Terraform, 12.P5) | Online Monitors (Terraform, 12.P5) | `evals/online/booking-agent.yaml` |
+| Contenido para el juez | Lo guarda el propio Agent Service | Canal de evaluación → log group de 7 días (12.P6) | Canal de evaluación → bucket de 7 días (12.P6) | `TelemetryPort.evaluation_event` |
+
+- **Lo común no ha cambiado**: Git sigue siendo el origen de los prompts (el agente lee el paquete,
+  nunca el almacén), la decisión del A/B la toma el dominio antes de registrar y el juez propio
+  calibrado (12.3) sigue siendo la fuente de verdad de la evaluación online. Las nubes aportan
+  copias visibles, paneles y una segunda opinión.
+- **Recomendación para Genaipocs (AWS en producción)**: Bedrock Prompt Management como copia
+  visible para producto, no como origen; la MLflow App serverless (sin coste en reposo y con un
+  solo permiso, `sagemaker:CallMlflowAppApi`), y AgentCore Evaluations como segunda opinión, con el
+  canal de evaluación encendido solo para el agente evaluado y un muestreo bajo. Sustituir al juez
+  propio solo si la concordancia medida lo justifica.
+- **Aplazado** (coste o nube): publicar los prompts, registrar experimentos, aplicar el Terraform y
+  medir la evaluación gestionada frente al juez propio
+  ([pendientes](pendientes-cloud.md#fase-12-paridad)). **Fuera de alcance**: el AI Red Teaming
+  Agent (solo existe en Azure; sigue en los pendientes de la fase 12) y envolver los agentes de
+  los contenedores gestionados en `TracedAgent` (fases 13 y 15).
+
+## 9. Preguntas y respuestas
 
 Preguntas técnicas y de negocio: [preguntas-y-respuestas.md](preguntas-y-respuestas.md#fase-12).

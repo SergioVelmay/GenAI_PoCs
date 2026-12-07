@@ -26,6 +26,7 @@ redteam = [
 ]
 llmops = [
     "mlflow>=3.17",
+    "sagemaker-mlflow>=0.7,<0.8",
 ]
 
 [tool.uv.sources]

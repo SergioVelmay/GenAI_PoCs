@@ -95,3 +95,12 @@ output "case_review" {
     sla_seconds        = var.review_sla_seconds
   } : null
 }
+
+output "azureml_mlflow_tracking_uri" {
+  description = "Valor para LLMOPS__AZUREML_MLFLOW_URI: URI azureml:// del workspace (el adaptador la pasa a la REST v2.0)."
+  value = var.llmops_enabled ? format(
+    "azureml://%s.api.azureml.ms/mlflow/v1.0%s",
+    azurerm_machine_learning_workspace.llmops[0].location,
+    azurerm_machine_learning_workspace.llmops[0].id,
+  ) : null
+}

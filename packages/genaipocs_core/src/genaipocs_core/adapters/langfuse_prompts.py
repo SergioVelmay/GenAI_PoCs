@@ -1,4 +1,5 @@
-"""Prompts publicados en Langfuse (fase 12.6). Versiones inmutables numeradas por Langfuse."""
+"""Prompts publicados en Langfuse (fase 12.6). Versiones inmutables numeradas por Langfuse; la
+versión de Git de cada una va en su `config` (`git_version`)."""
 
 from __future__ import annotations
 
@@ -33,7 +34,13 @@ class LangfusePromptStore:
             )
         except NotFoundError:
             return None
-        return PublishedPrompt(name, prompt.version, str(prompt.prompt))
+        git_version = (prompt.config or {}).get("git_version")
+        return PublishedPrompt(
+            name,
+            prompt.version,
+            str(prompt.prompt),
+            int(git_version) if git_version is not None else None,
+        )
 
     def create(
         self,

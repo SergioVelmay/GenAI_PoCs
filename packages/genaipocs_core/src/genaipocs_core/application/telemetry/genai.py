@@ -70,6 +70,12 @@ DATA_SOURCE_ID = "gen_ai.data_source.id"
 RETRIEVAL_TOP_K = "gen_ai.retrieval.top_k"
 ERROR_TYPE = "error.type"
 
+# Canal de evaluación (12.P6): evento de la convención GenAI con el contenido de una llamada al
+# modelo, que leen AgentCore Evaluations y los Online Monitors de Vertex. Va en su propio scope
+# para que los collectors dejen pasar solo esto por el pipeline de logs.
+INFERENCE_DETAILS_EVENT = "gen_ai.client.inference.operation.details"
+EVALUATION_SCOPE = "genaipocs.evaluation"
+
 LANGFUSE_OBSERVATION_TYPE = "langfuse.observation.type"
 LANGFUSE_SESSION_ID = "langfuse.session.id"
 LANGFUSE_USER_ID = "langfuse.user.id"

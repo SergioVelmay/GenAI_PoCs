@@ -311,3 +311,19 @@ variable "review_sla_seconds" {
     error_message = "Entre 1 minuto y 30 días (el mismo rango que en GCP; Step Functions admite hasta un año)."
   }
 }
+
+# ---------- Pasada 12.P4: MLflow App y permisos de LLMOps (llmops.tf) ----------
+
+variable "llmops_enabled" {
+  description = "Crea la MLflow App serverless (sin coste por horas), su bucket y rol, y la política de LLMOps."
+  type        = bool
+  default     = false
+}
+
+# ---------- Pasada 12.P5: evaluación online gestionada (online_eval.tf) ----------
+
+variable "online_eval_enabled" {
+  description = "AgentCore Evaluations online sobre el booking agent (requiere el Runtime). Pago por evaluación."
+  type        = bool
+  default     = false
+}
