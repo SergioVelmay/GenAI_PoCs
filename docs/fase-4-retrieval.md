@@ -827,7 +827,8 @@ cambian. Coste 0: Docker y dobles; lo real va a [pendientes](pendientes-cloud.md
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 4.P1 | (este) | `PgRetrieval`: léxico (`tsvector`), vector (HNSW) e híbrida (RRF) en una consulta SQL, ACL y padres; `RETRIEVAL__BACKEND=pgvector` |
+| 4.P1 | `03ec47f` | `PgRetrieval`: léxico (`tsvector`), vector (HNSW) e híbrida (RRF) en una consulta SQL, ACL y padres; `RETRIEVAL__BACKEND=pgvector` |
+| 4.P2 | (este) | Índice ANN de cada nube (HNSW, DiskANN, ScaNN: DDL y parámetros de sesión, `provision_vector_index.py`) y PostgreSQL sin contraseña (Entra ID, IAM de RDS, IAM de AlloyDB) |
 
 ```mermaid
 flowchart LR
@@ -842,6 +843,8 @@ flowchart LR
 | Columna de texto completo | `migrations/versions/0010_knowledge_full_text.py`, `tables.py` | `search_vector`, generada por PostgreSQL (diccionario `spanish`, `english` o `simple` según `language`, con el título delante), e índice GIN |
 | Adaptador | `adapters/postgres/retrieval.py` | `PgRetrieval` (`RetrievalPort`): `bm25`, `vector`, `hybrid` y `get` (con padres reconstruidos) |
 | Composición | `services/retrieval/src/retrieval/cloud.py`, `settings.py` | `RETRIEVAL__BACKEND=pgvector` con cualquier encoder (hashing en local; en la nube, el de la ingesta) |
+| Índice ANN | `adapters/postgres/vector_index.py`, `scripts/provision_vector_index.py` | DDL y parámetros de sesión de HNSW, DiskANN y ScaNN (`POSTGRES__VECTOR_INDEX`) |
+| Conexión sin contraseña | `adapters/postgres/auth.py`, `database.py`, `migrations/env.py` | Token de la nube como contraseña de cada conexión nueva y TLS (`POSTGRES__AUTH`, `POSTGRES__SSL`) |
 
 ### Verificación previa (07-12-2026)
 
@@ -854,6 +857,9 @@ flowchart LR
 | [Aurora serverless](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html) | Escala a 0 ACU (`seconds_until_auto_pause` en el provider 6.75); un pool de conexiones abierto impide la pausa | Coste ~0 mientras está parada; el pool no debe retener conexiones ociosas (4.P3) |
 | [Emulador vNext de Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/emulator-linux) | GA (06-2026); solo índice DiskANN, **sin full-text ni híbrida**; la imagen `vnext-EN20261123` falla con producto escalar ([#394](https://github.com/Azure/azure-cosmos-db-emulator-docker/issues/394)) | Imagen fijada y distancia coseno; full-text y RRF, con dobles y en la nube (4.P4) |
 | [Full-text e híbrida de Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/gen-ai/hybrid-search) | GA en inglés; español en preview; `ORDER BY RANK RRF(...)` exige `TOP` | El corpus en español depende de una preview: riesgo documentado |
+| asyncpg 0.31 | `password` admite una función, también asíncrona, a la que llama en cada conexión nueva | El token se pide por conexión; SQLAlchemy lo pasa con `connect_args` sin cambiar la URL |
+| [IAM de AlloyDB](https://docs.cloud.google.com/alloydb/docs/connect-iam) | La contraseña es un token de acceso OAuth 2.0 (ámbito opcional `alloydb.login`); usuario = correo (sin `.gserviceaccount.com` en una cuenta de servicio); flag `alloydb.iam_authentication` | `POSTGRES__AUTH=gcp` sin el conector de AlloyDB (no se añade dependencia) |
+| Parámetros de búsqueda | DiskANN: `diskann.l_value_is` (100) y `diskann.iterative_search` (`relaxed_order` por defecto); ScaNN: `scann.num_leaves_to_search` (1 % de las hojas), sin parámetro de filtrado documentado en la página oficial | `session_settings` por índice; el filtrado de ScaNN se comprueba en la nube |
 | `azurerm_cosmosdb_sql_container` (4.81) | Sin `vector_embedding_policy` ni `full_text_policy` | Contenedor con `azapi` (4.P5) |
 | [GraphRAG de Bedrock KB](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-build-graphs.html) | GA, pero Neptune Analytics se cobra por horas; Azure no tiene equivalente gestionado y Spanner Graph exige la edición Enterprise | **Fuera de la 4.P** (decisión de Sergio, cambio del plan): pasa a la [fase 16+](plan-fases.md#fase-16--extras) |
 
@@ -898,6 +904,47 @@ Resultado (local, embeddings `hashing`, 07-12-2026): 116 documentos y 131 chunks
 `knowledge-classified.jsonl`; el servicio responde por HTTP en `bm25`, `vector`, `hybrid` y
 `parent-child`. Para "refund policy candlelit" (`language=en`), los cuatro modos devuelven primero
 `policy-candlelit-en` (en la híbrida, 0,0328 = 2/61: primero en las dos listas).
+
+### 4.P2 · Índice ANN de cada nube y conexión sin contraseña
+
+```powershell
+uv run python scripts/provision_vector_index.py --index diskann              # dry-run: el SQL
+uv run python scripts/provision_vector_index.py --index scann --rows 131     # num_leaves = 11
+uv run python scripts/provision_vector_index.py --index hnsw --apply         # en Docker: idempotente
+# En la nube (4.P3), sin contraseña:
+$env:POSTGRES__AUTH = "aws"; $env:POSTGRES__SSL = "require"; $env:POSTGRES__PASSWORD = ""
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head          # también con token
+uv run python scripts/provision_vector_index.py --index hnsw --apply
+```
+
+- **La consulta no cambia; cambian el índice y sus parámetros.** Los tres índices usan el mismo
+  operador (`<=>`, coseno). `POSTGRES__VECTOR_INDEX` decide qué `SET LOCAL` pone `PgRetrieval` en
+  cada búsqueda: `hnsw.ef_search` y `hnsw.iterative_scan` en pgvector, `diskann.l_value_is` y
+  `diskann.iterative_search` en Flexible Server, y nada en AlloyDB (ScaNN se ajusta solo con el 1 %
+  de las hojas). La lista de candidatos nunca es menor que `top_k`.
+- **Cambiar de índice sin ventana sin índice.** El script crea el nuevo (`CONCURRENTLY`: la ingesta
+  sigue escribiendo) y después borra los otros, en *autocommit* y sin `statement_timeout`. ScaNN es
+  la excepción: Google no documenta `CONCURRENTLY` y su modo AUTO exige 10 000 filas (o la creación
+  diferida, en preview), así que va en MANUAL con √filas hojas y bloquea las escrituras mientras se
+  construye. Desde ese momento el índice vectorial de la nube no lo gestiona Alembic (la 0003 crea
+  el HNSW de Docker).
+- **La contraseña es una función.** asyncpg llama a `password()` en cada conexión nueva, así que el
+  pool nunca reutiliza un token caducado: el de RDS dura 15 minutos y el de Entra ID, una hora. El
+  token de RDS se firma en local (SigV4, sin llamada de red); los de Entra ID y Google los cachea
+  su SDK. Los SDK son síncronos y van en `asyncio.to_thread`.
+- **El token viaja como contraseña:** la configuración rechaza `POSTGRES__AUTH` sin TLS y con una
+  contraseña estática a la vez. `verify-full` necesita la CA de cada nube (`POSTGRES__SSL_ROOT_CERT`):
+  RDS y AlloyDB firman con CA propias que no están en el almacén del sistema.
+- **Alcance:** usan el token `create_engine` (servicios, worker y retrieval) y Alembic. Los scripts
+  de carga con asyncpg directo, el psycopg de LlamaIndex y los checkpoints de LangGraph siguen con
+  contraseña: se igualan al desplegar (fase 13).
+
+Resultado (local, 07-12-2026): `--apply` de HNSW contra Docker es idempotente (crea si falta,
+borra DiskANN y ScaNN si existen y `ANALYZE`) y `alembic check` sigue sin diferencias. Un test de
+integración conecta con la contraseña servida por una función asíncrona (el mismo camino que los
+tokens) y otro comprueba que los parámetros de DiskANN en un servidor sin `pg_diskann` no rompen la
+consulta. Los tokens de las tres nubes se prueban con dobles de sus SDK.
+
 
 ## Pendiente con coste
 

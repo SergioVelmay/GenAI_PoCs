@@ -5,10 +5,10 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from urllib.parse import quote
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -201,6 +201,31 @@ class PostgresSettings(BaseModel):
     user: str = "genaipocs"
     password: SecretStr = SecretStr("")
     database: str = "genaipocs"
+    # 4.P2: PostgreSQL gestionado sin contraseña. `password` = contraseña estática (local);
+    # `azure` (Entra ID), `aws` (token IAM de RDS/Aurora) o `gcp` (IAM de AlloyDB) ponen el token
+    # de la identidad del proceso como contraseña de cada conexión nueva.
+    auth: Literal["password", "azure", "aws", "gcp"] = "password"
+    # `prefer` = lo de libpq por defecto (Docker sin TLS). Con token, `require` o `verify-full`.
+    ssl: Literal["prefer", "require", "verify-full"] = "prefer"
+    ssl_root_cert: str = ""  # CA para `verify-full` (RDS y AlloyDB firman con CA propias)
+    aws_region: str = "eu-west-1"  # Firma del token IAM de RDS
+    aws_profile: str = ""
+    # Índice ANN de `knowledge_chunks` (scripts/provision_vector_index.py); fija los parámetros
+    # de sesión de PgRetrieval: hnsw (pgvector, Aurora), diskann (Flexible Server), scann (AlloyDB).
+    vector_index: Literal["hnsw", "diskann", "scann"] = "hnsw"
+
+    @model_validator(mode="after")
+    def _check_auth(self) -> Self:
+        if self.auth != "password":
+            if self.password.get_secret_value():
+                raise ValueError(f"Con POSTGRES__AUTH={self.auth}, POSTGRES__PASSWORD va vacía")
+            if self.ssl == "prefer":
+                raise ValueError(
+                    "El token viaja como contraseña: POSTGRES__SSL=require|verify-full"
+                )
+        if self.ssl_root_cert and self.ssl != "verify-full":
+            raise ValueError("POSTGRES__SSL_ROOT_CERT solo se usa con POSTGRES__SSL=verify-full")
+        return self
 
     def dsn(self, driver: str = "postgresql+asyncpg") -> str:
         password = quote(self.password.get_secret_value(), safe="")

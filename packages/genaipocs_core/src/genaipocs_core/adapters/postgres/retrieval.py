@@ -9,8 +9,8 @@ nativa (`PgVectorStore`) y no carga nada en memoria.
   añaden como extensión. La consulta se convierte en un OR de sus palabras (BM25 también suma
   términos sueltos; `plainto_tsquery` exigiría todas) y se normaliza con el diccionario del
   idioma filtrado o, sin filtro, con los dos.
-- **Vector**: distancia coseno con el índice ANN (HNSW aquí; DiskANN o ScaNN en la nube) y
-  `iterative_scan` para que el filtro no deje menos de `top_k` resultados.
+- **Vector**: distancia coseno con el índice ANN (HNSW aquí; DiskANN o ScaNN en la nube, con sus
+  parámetros de sesión en `vector_index.py`) para que el filtro no deje menos de `top_k`.
 - **Híbrida**: las dos listas y la fusión RRF en una sola consulta SQL.
 - **ACL**: filtro en el `WHERE` (sin `acl` explícita, el chunk no se devuelve) y comprobación de
   nuevo en cada resultado, como en los adaptadores de AI Search y Agent Retrieval.
@@ -31,6 +31,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from genaipocs_core.adapters.postgres.tables import EMBEDDING_DIMENSIONS
+from genaipocs_core.adapters.postgres.vector_index import VectorIndex, session_settings
 from genaipocs_core.application.retrieval import FILTER_KEYS, RetrievalUnavailableError
 from genaipocs_core.domain.retrieval import AccessScope
 from genaipocs_core.ports.retrieval import SearchMode
@@ -140,12 +141,14 @@ class PgRetrieval:
         *,
         index_name: str,
         embeddings: EmbeddingPort,
+        vector_index: VectorIndex = "hnsw",
     ) -> None:
         if embeddings.dimensions != EMBEDDING_DIMENSIONS:
             raise ValueError("Dimensiones incompatibles con knowledge_chunks")
         self._session_factory = session_factory
         self._index_name = index_name
         self._embeddings = embeddings
+        self._vector_index = vector_index
 
     async def search(
         self,
@@ -197,14 +200,13 @@ class PgRetrieval:
             statement = statement.bindparams()
         async with self._session_factory() as session, session.begin():
             if mode in ("vector", "hybrid"):
-                # pgvector >= 0.8: con filtros, HNSW sigue buscando hasta llenar `top_k`.
-                await session.execute(
-                    text("SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)")
-                )
-                await session.execute(
-                    text("SELECT set_config('hnsw.ef_search', :value, true)"),
-                    {"value": str(max(40, top_k))},
-                )
+                # Parámetros del índice ANN (HNSW, DiskANN o ScaNN), solo en esta transacción:
+                # con filtros, HNSW y DiskANN siguen buscando hasta llenar `top_k`.
+                for name, value in session_settings(self._vector_index, top_k).items():
+                    await session.execute(
+                        text("SELECT set_config(:name, :value, true)"),
+                        {"name": name, "value": value},
+                    )
             rows = (await session.execute(statement, params)).all()
         results: list[SearchResult] = []
         for row in rows:

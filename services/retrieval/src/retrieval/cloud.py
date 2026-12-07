@@ -263,8 +263,10 @@ def _compose(config: RetrievalSettings, settings: Settings, parts: CloudParts) -
             create_session_factory(engine),
             index_name=config.index_name,
             embeddings=build_embeddings(config, settings),
+            vector_index=settings.postgres.vector_index,
         )
-        parts.components["backend"] = f"pgvector:{config.embeddings}"
+        index = settings.postgres.vector_index
+        parts.components["backend"] = f"pgvector:{config.embeddings}:{index}"
     elif config.backend == "gcp_vector_search":
         parts.backend = _agent_retrieval(config, settings, parts)
         ranker = "+vertex-ranker" if config.semantic_ranker else ""

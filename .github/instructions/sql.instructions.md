@@ -15,6 +15,11 @@ Doc: `docs/fase-1-sql.md`.
 - Restricciones con nombre (`pk_`, `fk_`, `ck_`, `uq_`, `ix_`); enumerados como `CHECK ... IN (...)`, no `ENUM` nativo.
 - Índices en tablas grandes siempre `CONCURRENTLY`. Las tablas de LlamaIndex (esquema `llamaindex`) quedan fuera de Alembic.
 
+## Conexión (4.P2)
+
+- `create_engine` y `migrations/env.py` pasan `connect_args(settings)` (`adapters/postgres/auth.py`): TLS con `POSTGRES__SSL` (`prefer` en Docker; `require` o `verify-full` + `POSTGRES__SSL_ROOT_CERT` en la nube) y, con `POSTGRES__AUTH=azure|aws|gcp`, la contraseña como **función asíncrona** que asyncpg llama en cada conexión nueva (token de Entra ID, token IAM de RDS firmado en local, token OAuth de AlloyDB). Con token, `POSTGRES__PASSWORD` vacía y TLS obligatorio (lo valida la configuración).
+- Solo el camino asyncpg + SQLAlchemy usa el token. `load_seed.py`, `sql_benchmark.py`, el psycopg de LlamaIndex y los checkpoints de LangGraph siguen con contraseña (fase 13).
+
 ## Concurrencia y consistencia
 
 - Inventario: `UPDATE ... WHERE available >= :q RETURNING` atómico (`try_reserve`) + `CHECK` como red de seguridad. Nunca leer-calcular-escribir.

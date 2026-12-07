@@ -10,6 +10,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from genaipocs_core.adapters.postgres.auth import connect_args
 from genaipocs_core.adapters.postgres.tables import Base
 from genaipocs_core.config import get_settings
 
@@ -18,7 +19,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
-DSN = get_settings().postgres.dsn()
+POSTGRES = get_settings().postgres
+DSN = POSTGRES.dsn()
 
 
 def run_migrations_offline() -> None:
@@ -39,7 +41,8 @@ def _run(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = create_async_engine(DSN, poolclass=pool.NullPool)
+    # Con token (4.P2), la misma conexión sin contraseña que los servicios.
+    engine = create_async_engine(DSN, poolclass=pool.NullPool, connect_args=connect_args(POSTGRES))
     async with engine.connect() as connection:
         await connection.run_sync(_run)
     await engine.dispose()

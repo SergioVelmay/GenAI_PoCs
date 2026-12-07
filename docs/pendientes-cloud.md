@@ -297,6 +297,26 @@ Ranking API (~1 $ por 1000 consultas según fuentes de terceros; confirmar el pr
 - [ ] **RAG Engine, consulta** (4.G2): en la misma sesión que la ingesta de la 3.G3 (Spanner por horas), `RETRIEVAL__MANAGED=rag_engine` y `GCP_RAG_ENGINE__GENERATION_MODEL=gemini-3.5-flash-lite`. `POST /managed/retrieve` y `/managed/answer` con preguntas del golden dataset (como la [muestra de Foundry IQ](fase-4-retrieval.md#resultados-en-azure-18-10-2026): 10 con respuesta y 5 sin ella) y con y sin `GCP_RAG_ENGINE__RERANK_MODEL`. Comprobar: que `source_uri` es la ruta `gs://` del objeto (lo exige la ACL por prefijo), qué modelos de Gemini admiten la herramienta de RAG Engine en `europe-west4` (si ninguno, probar `GCP_RAG_ENGINE__GENERATION_LOCATION`), que los índices de los segmentos son bytes y si `part_index` cuenta las partes de razonamiento, cuántas respuestas rechaza la cobertura total de citas (si muchas, medir antes de relajarla) y que `score` es la distancia. Capturar respuestas reales para `test_gcp_rag_retrieval.py`.
 - [ ] **Agent Search** (4.G3): `agent_search_enabled = true` y `apply` (data store `eu`, esquema, motor Enterprise con respuestas generativas, permisos del agente de servicio de Discovery Engine y `roles/discoveryengine.editor`), `managed_ingestion.py gcp-search --source data/synthetic/knowledge-classified.jsonl --apply` y `RETRIEVAL__MANAGED=agent_search`. Medir con la misma muestra que RAG Engine y Foundry IQ (`retrieve` y `answer`, latencia, citas correctas y abstenciones). Comprobar: que el HTML generado se trocea bien y el texto de los fragmentos no trae marcado, que `Chunk.document_metadata.struct_data` llega en modo `CHUNKS` (si no, los filtros por petición fallarán siempre: decidir si se rechazan), que el filtro `acl: ANY(...)` funciona con el esquema de Terraform, que las citas de `answer_query` están en bytes, que `reference_id` es la posición en `references`, cuántas respuestas rechaza la cobertura total de citas, que republicar sin cambios sube 0 HTML y que mover un documento de ACL lo saca del filtro público. Al terminar, `agent_search_enabled = false` y confirmar en la facturación que no queda coste. Capturar respuestas reales para `test_gcp_agent_search.py`.
 
+<a id="fase-4-paridad"></a>
+
+### Paridad (pasada 4.P)
+
+Retrieval en vivo sobre PostgreSQL gestionado (4.P1–4.P3) y Cosmos DB (4.P4–4.P5). Los recursos
+los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerlos.
+
+- [ ] **Conexión sin contraseña** (4.P2), en cada nube con su base de datos viva:
+  `POSTGRES__AUTH=azure|aws|gcp`, `POSTGRES__SSL=require` (y después `verify-full` con la CA de
+  cada nube en `POSTGRES__SSL_ROOT_CERT`), `alembic upgrade head` y una búsqueda de
+  `RETRIEVAL__BACKEND=pgvector`. Comprobar: el nombre de usuario que acepta cada una (principal de
+  Entra ID, usuario con `rds_iam`, correo de IAM en AlloyDB), que una conexión abierta más de
+  15 minutos sigue viva en Aurora (el token solo vale para entrar) y que el pool no impide la pausa
+  a 0 ACU.
+- [ ] **Índices gestionados** (4.P2): `provision_vector_index.py --index diskann --apply` en
+  Flexible Server y `--index scann --apply` en AlloyDB, con `POSTGRES__VECTOR_INDEX` igual.
+  Comprobar con `EXPLAIN` que la búsqueda usa el índice, que con un filtro selectivo (p. ej.
+  `document_id`) siguen llegando `top_k` resultados (DiskANN `relaxed_order`; ScaNN, filtrado
+  *inline* o `scann.num_leaves_to_search` mayor) y el recall frente a HNSW con las evals de la 4.P6.
+
 ## Fase 5 · Evals ([doc](fase-5-evals.md))
 
 - [x] `generation_eval --mode llm --judge native|ragas|deepeval --limit 20 --budget-usd 0.50` con la misma muestra (18-10-2026, ~0,39 $ en total): informes en `evals/reports/azure/`.

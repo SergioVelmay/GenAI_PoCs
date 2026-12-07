@@ -10,8 +10,9 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import delete, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from genaipocs_core.adapters.memory import HashingEmbedding
 from genaipocs_core.adapters.postgres import (
@@ -179,3 +180,41 @@ async def test_search_vector_is_generated_by_postgres(
             )
         )
     assert lexemes is not None and "'reembols'" in lexemes and "'polit'" in lexemes
+
+
+async def test_other_index_settings_do_not_break_the_query(
+    factory: async_sessionmaker[AsyncSession], backend: PgRetrieval
+) -> None:
+    # Con `POSTGRES__VECTOR_INDEX=diskann` en un servidor sin pg_diskann, `set_config` crea un
+    # parámetro de marcador y la consulta sigue usando el índice que haya (4.P2).
+    diskann = PgRetrieval(
+        factory,
+        index_name=backend._index_name,
+        embeddings=HashingEmbedding(EMBEDDING_DIMENSIONS),
+        vector_index="diskann",
+    )
+    results = await diskann.search(
+        "doors open before the show", mode="vector", top_k=2, filters={}, scope=AccessScope()
+    )
+    assert ids(results)[0] == "doors-en::0000"
+
+
+async def test_password_as_async_callable_reaches_asyncpg() -> None:
+    # El mecanismo de los tokens de nube (4.P2), con la contraseña local servida por una función.
+    real = get_settings().postgres
+    calls: list[str] = []
+
+    async def password() -> str:
+        calls.append("token")
+        return real.password.get_secret_value()
+
+    engine = create_async_engine(
+        real.model_copy(update={"password": SecretStr("")}).dsn(),
+        connect_args={"password": password},
+    )
+    try:
+        async with engine.connect() as connection:
+            assert await connection.scalar(text("SELECT 1")) == 1
+    finally:
+        await engine.dispose()
+    assert calls == ["token"]

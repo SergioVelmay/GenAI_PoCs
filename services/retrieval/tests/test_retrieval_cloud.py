@@ -111,7 +111,7 @@ async def test_pgvector_composition_builds_without_network(embeddings: str, enco
         backend = runtime.service._backend
         assert isinstance(backend, PgRetrieval)
         assert type(backend._embeddings).__name__ == encoder
-        assert runtime.components == {"backend": f"pgvector:{embeddings}"}
+        assert runtime.components == {"backend": f"pgvector:{embeddings}:hnsw"}
         assert (runtime.source, runtime.cloud_calls) == ("pgvector", embeddings != "hashing")
     finally:
         await runtime.aclose()

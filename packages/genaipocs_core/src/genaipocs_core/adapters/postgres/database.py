@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from genaipocs_core.adapters.postgres.auth import connect_args
 from genaipocs_core.adapters.postgres.repositories import (
     PostgresCustomerRepository,
     PostgresEventRepository,
@@ -34,12 +35,14 @@ def create_engine(
         max_overflow=5,
         pool_pre_ping=True,
         connect_args={
+            # TLS y, en la nube sin contraseña, el token como función (4.P2).
+            **connect_args(settings),
             "server_settings": {
                 # Visible en pg_stat_activity; ayuda a saber qué servicio lanza cada consulta.
                 "application_name": application_name,
                 # Ninguna consulta (ni la de un agente) puede bloquear la BD indefinidamente.
                 "statement_timeout": str(statement_timeout_ms),
-            }
+            },
         },
     )
 
