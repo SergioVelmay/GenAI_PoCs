@@ -550,7 +550,8 @@ Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
 | 12.P3 | `335bb8e` | MLflow gestionado con el mismo tracker: `--tracker sagemaker` (MLflow App serverless, SigV4) y `--tracker azureml` (sin plugin, token de Entra ID); probado con MLflow real contra un servidor REST local. Después, `b800dba` (`fix:`): SageMaker tampoco sube artefactos |
 | 12.P4 | `49153fa` | Terraform (`llmops_enabled`, desactivado): MLflow App, bucket, rol y política de LLMOps en AWS; workspace de Azure ML sin claves en Azure. `terraform test` con `mock_provider`; la App, sondeada en el AWS Emulator |
 | 12.P5 | `6a596df` | Evaluación online gestionada desde una especificación común (`evals/online/booking-agent.yaml`): AgentCore Evaluations y Online Monitors con Terraform, evaluación continua de Foundry con un script. Cada criterio propio, a un evaluador predefinido de cada nube |
-| 12.P6 | (este commit) | Canal de evaluación (`TELEMETRY__EVAL_AGENT`, apagado): solo el agente evaluado emite el contenido, redactado, como evento `gen_ai.client.inference.operation.details` por el pipeline de logs; destino de 7 días en AWS y GCP; los spans siguen sin contenido |
+| 12.P6 | `e38a409` | Canal de evaluación (`TELEMETRY__EVAL_AGENT`, apagado): solo el agente evaluado emite el contenido, redactado, como evento `gen_ai.client.inference.operation.details` por el pipeline de logs; destino de 7 días en AWS y GCP; los spans siguen sin contenido |
+| 12.P7 | (este commit) | Cierre: comparativa de las tres nubes, recomendación, preguntas y respuestas, chuleta, estado y lecciones |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -894,6 +895,31 @@ Verificación (coste 0):
   del agente evaluado, uno sin agente y un log de otro scope) llega **un** registro al exportador.
 - `terraform test`: AWS 26 y GCP 35, con aserciones nuevas para el log group y el bucket, el sink,
   la exclusión y la vista.
+
+### 8.8 Cierre de la pasada 12.P
+
+| Pieza | Azure (12.P) | AWS (12.P) | GCP (12.G) | Común |
+|---|---|---|---|---|
+| Prompts versionados | *Prompt agents* de Foundry (`FoundryPromptStore`, 12.P2) | Bedrock Prompt Management (`BedrockPromptStore`, 12.P1) | Gestión de prompts de Agent Platform (12.G4) | `PromptStorePort`; Git es el origen |
+| Experimentos | Azure ML con MLflow sin plugin (`--tracker azureml`, 12.P3) | MLflow App serverless de SageMaker (`--tracker sagemaker`, 12.P3) | Vertex AI Experiments (12.G5) | `ExperimentTrackerPort`; `decide()` antes de registrar |
+| Terraform (`llmops_enabled`) | Workspace de Azure ML con Storage sin claves (12.P4) | MLflow App, bucket, rol y política `llmops` (12.P4) | De la 12.G | — |
+| Evaluación online gestionada | Evaluación continua de Foundry (script idempotente, 12.P5) | AgentCore Evaluations (Terraform, 12.P5) | Online Monitors (Terraform, 12.P5) | `evals/online/booking-agent.yaml` |
+| Contenido para el juez | Lo guarda el propio Agent Service | Canal de evaluación → log group de 7 días (12.P6) | Canal de evaluación → bucket de 7 días (12.P6) | `TelemetryPort.evaluation_event` |
+
+- **Lo común no ha cambiado**: Git sigue siendo el origen de los prompts (el agente lee el paquete,
+  nunca el almacén), la decisión del A/B la toma el dominio antes de registrar y el juez propio
+  calibrado (12.3) sigue siendo la fuente de verdad de la evaluación online. Las nubes aportan
+  copias visibles, paneles y una segunda opinión.
+- **Recomendación para Genaipocs (AWS en producción)**: Bedrock Prompt Management como copia
+  visible para producto, no como origen; la MLflow App serverless (sin coste en reposo y con un
+  solo permiso, `sagemaker:CallMlflowAppApi`), y AgentCore Evaluations como segunda opinión, con el
+  canal de evaluación encendido solo para el agente evaluado y un muestreo bajo. Sustituir al juez
+  propio solo si la concordancia medida lo justifica.
+- **Aplazado** (coste o nube): publicar los prompts, registrar experimentos, aplicar el Terraform y
+  medir la evaluación gestionada frente al juez propio
+  ([pendientes](pendientes-cloud.md#fase-12-paridad)). **Fuera de alcance**: el AI Red Teaming
+  Agent (solo existe en Azure; sigue en los pendientes de la fase 12) y envolver los agentes de
+  los contenedores gestionados en `TracedAgent` (fases 13 y 15).
 
 ## 9. Preguntas y respuestas
 

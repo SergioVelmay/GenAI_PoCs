@@ -47,8 +47,8 @@ Una nube lo tiene implementado y las otras no.
 | 7.P | Memoria gestionada en AWS (AgentCore Memory) y GCP (Memory Bank) | **Memoria de Foundry** (Azure, preview). **Hecho** en la 7.P (30-11-2026: [fase 7 · 11](fase-7-agentes.md#11-paridad-pasada-7p)), con escritura directa y una fábrica de memoria para las tres nubes | Memoria del agente (`adapters/agentcore_memory.py`, `adapters/memory_bank.py`) | S–M |
 | 8.P | PII gestionado en GCP (Sensitive Data Protection) | **Azure AI Language (PII)** y **Amazon Comprehend (PII)** en `GUARDRAILS__PII`. **Hecho** en la 8.P (06-12-2026: [fase 8 · 10](fase-8-harness.md#10-paridad-pasada-8p)), con el suelo de patrones unido a los tres detectores de nube | Detector de PII (`harness/pii.py`) | S c/u |
 | 9.P | Espera humana con plazo en GCP (Workflows con `await_callback`, 9.G5) | **Step Functions** (`.waitForTaskToken` + `TimeoutSeconds`) y **Durable Functions** (`WaitForExternalEvent` + temporizador). Estaba en "Ideas aparcadas". **Hecho** en la 9.P (06-12-2026: [fase 9 · 8](fase-9-multiagente.md#8-paridad-pasada-9p)), con su Terraform (Flex Consumption sin claves) y una consola de operaciones común a las tres nubes | `ReviewHandler`, `CaseReviewService` (ya comunes) | M c/u |
-| 12.P | Prompts versionados en Langfuse y Agent Platform (12.G4) | **Prompts de Foundry** y **Bedrock Prompt Management** | `PromptStorePort` | S c/u |
-| 12.P | Experimentos en MLflow local y Vertex AI Experiments | **MLflow gestionado de SageMaker y de Azure ML** (hoy solo se menciona que cambia la URI) | `ExperimentTrackerPort` | S–M |
+| 12.P | Prompts versionados en Langfuse y Agent Platform (12.G4) | **Prompts de Foundry** y **Bedrock Prompt Management**. **Hecho** en la 12.P (07-12-2026: [fase 12 · 8](fase-12-evals-llmops.md#8-paridad-pasada-12p)); en Foundry, como *prompt agents* versionados (no tiene registro de prompts) | `PromptStorePort` | S c/u |
+| 12.P | Experimentos en MLflow local y Vertex AI Experiments | **MLflow gestionado de SageMaker y de Azure ML**. **Hecho** en la 12.P3 y la 12.P4 (MLflow App serverless y Azure ML sin plugin, con su Terraform) | `ExperimentTrackerPort` | S–M |
 
 ### 2.2 Ampliaciones de las tres nubes (se deciden al iniciar cada `N.P`)
 
@@ -67,8 +67,8 @@ equivalente en las otras dos nubes (o la constatación de que no existe).
 | 6.P | **AgentCore Policy (Cedar)** y su equivalente en Azure y GCP (**hecho** en la 6.P2) | Política por tool y por argumento en el gateway. El ejemplo "reembolso < 200" no cabe: `request_refund` no lleva importe (está en la BD) y sigue siendo regla de dominio; la política usa argumentos, scopes y claims (decisión del 28-11-2026) | `mcp_gateway.tf` + tests | M |
 | 6.P | **AgentCore Identity con OAuth saliente** y su equivalente (**hecho** en la 6.P3: credential manager de APIM y Agent Identity 3LO) | Tools que llaman a APIs de terceros en nombre del usuario | MCP gateway | M |
 | 7.P | ~~Bedrock Agents (clásico)~~ → **AgentCore harness** (**hecho** en la 7.P3 y la 7.P4: sabor `agentcore_harness` y Terraform; cambio del 29-11-2026: Bedrock Agents está en modo mantenimiento desde el 30-07-2026 y no admite cuentas nuevas; el harness es su sustituto GA). Equivalentes: Foundry Agent Service (sabor `foundry`) y la Managed Agents API de GCP (Pre-GA, aparcada) | Agente definido por configuración con tools en el cliente (*return of control*); contraste con Foundry Agent Service | `AgentRuntime` | M |
-| 12.P | **AgentCore Evaluations** y su equivalente | Evaluación online por muestreo de trazas | Evals de agentes | M |
-| 12.P | **AI Red Teaming Agent** de Foundry y su equivalente | Red teaming gestionado frente a promptfoo y PyRIT (hoy en pendientes de la fase 12) | `rag_evals.redteam` | M |
+| 12.P | **AgentCore Evaluations** y su equivalente (**hecho** en la 12.P5 y la 12.P6: evaluación continua de Foundry y Online Monitors desde una especificación común, más el canal de evaluación) | Evaluación online por muestreo de trazas | Evals de agentes | M |
+| 12.P | **AI Red Teaming Agent** de Foundry y su equivalente (**no entra**: solo existe en Azure; sigue en los pendientes de la fase 12) | Red teaming gestionado frente a promptfoo y PyRIT | `rag_evals.redteam` | M |
 
 ### 2.3 Se quedan en las fases de despliegue
 

@@ -84,8 +84,9 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Evals de RAG gestionadas (LLM-juez) | Foundry Evaluation (`GroundednessEvaluator`, `RelevanceEvaluator`, escala 1-5) | Bedrock Evaluations (RAG: *retrieve only* y *retrieve and generate*) | Gen AI Evaluation Service (`client.evals`, Preview): rúbrica `grounding` (0-1) y métricas LLM propias (`LLMMetric`) |
 | Evals de agentes y LLM-juez | Foundry evaluators (`ToolCallAccuracy`, `IntentResolution`) | Bedrock evaluations (LLM-as-a-judge), AgentCore Evaluations | Gen AI Evaluation Service: trayectoria por cómputo (`evaluate_instances` de `v1beta1`, Preview; puntúa por conjunto, no por orden) y rúbricas `hallucination_v2` y `final_response_quality_v2` |
 | Red teaming | AI Red Teaming Agent de Foundry (sobre PyRIT) | PyRIT o promptfoo contra Bedrock (sin servicio propio) | promptfoo con `vertex:` de atacante y juez, sin generación remota (sin servicio propio) |
-| Prompts versionados | Prompts de Foundry | Bedrock Prompt Management | Gestión de prompts de Agent Platform (`client.prompts`: cada prompt es un Vertex Dataset; sin etiquetas, la versión de Git va en el nombre de la versión) |
-| Experimentos | Azure ML (URI de MLflow) | SageMaker con MLflow gestionado | Vertex AI Experiments (no habla MLflow: adaptador propio; sin *tags*) |
+| Prompts versionados (12.P) | *Prompt agents* versionados de Foundry (el Foundry nuevo no tiene registro de prompts; versión de Git en `metadata`) | Bedrock Prompt Management (borrador + `CreatePromptVersion`; versión de Git en metadatos) | Gestión de prompts de Agent Platform (`client.prompts`: cada prompt es un Vertex Dataset; sin etiquetas, la versión de Git va en el nombre de la versión) |
+| Experimentos (12.P) | Azure ML: MLflow estándar con token de ARM, sin el plugin `azureml-mlflow` | MLflow App serverless de SageMaker (plugin `sagemaker-mlflow`, SigV4; `sagemaker:CallMlflowAppApi`) | Vertex AI Experiments (no habla MLflow: adaptador propio; sin *tags*) |
+| Evaluación online gestionada (12.P5) | Evaluación continua de Foundry (evaluación de OpenAI Evals + regla `responseCompleted`; lee lo que guarda el Agent Service) | AgentCore Evaluations (configuración online sobre CloudWatch Logs y `aws/spans`; rol solo de Logs) | Online Monitors de Agent Platform (`onlineEvaluators`, Cloud Trace y Logging cada ~10 min; eventos `gen_ai.client.inference.operation.details`) |
 | Drift | Azure ML data drift, alertas dinámicas de Azure Monitor | SageMaker Model Monitor, CloudWatch Anomaly Detection | Políticas PromQL de Cloud Monitoring sobre Managed Prometheus, generadas desde el dominio (11.G2) |
 | IaC y CI/CD | Bicep, Azure DevOps | CloudFormation/CDK, CodePipeline | Infrastructure Manager (Terraform gestionado), Cloud Build / Cloud Deploy (Terraform y GitHub Actions en las tres) |
 | Coste | Cost Management, presupuestos | Cost Explorer, AWS Budgets | Informes de Cloud Billing, presupuestos (ojo: miden neto de créditos por defecto) |
@@ -1565,6 +1566,43 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 
    Y el tracker se construye antes de ejecutar las variantes: una configuración rota falla antes
    de pagar el LLM, no después.
+12. **¿Cómo publicas los prompts en Foundry si no tiene registro de prompts? (Azure)** Como
+   *prompt agents* versionados: cada prompt es un agente `prompt-<nombre>` cuyas instrucciones son
+   el texto del prompt, y la versión de Git va en sus metadatos. No se ejecutan nunca; el agente
+   real sigue leyendo el prompt del paquete. Fue un cambio del plan, decidido al comprobar el SDK
+   instalado: el Foundry nuevo no tiene la gestión de prompts del clásico. El doble de los tests
+   usa los modelos reales del SDK y mypy contrasta el `Protocol` con `azure-ai-projects`, así que
+   si el SDK cambia la forma, falla la CI y no el despliegue.
+13. **¿Por qué Azure ML sin el plugin `azureml-mlflow`? (Azure)** Porque obligaba a bajar
+   `azure-storage-blob` y a fijar un MLflow antiguo para todo el monorepo. Leyendo el código del
+   plugin se ve que hace dos cosas: dar un token de ARM al `RestStore` estándar de MLflow y subir
+   artefactos al Storage. Lo primero lo hacemos nosotros con `azure-identity`; lo segundo no hace
+   falta, porque el informe ya está en Git y su ruta viaja como parámetro (igual que en Vertex).
+   Menos dependencias y el mismo resultado; el riesgo es que la API pida algo más, y eso es lo que
+   se valida primero en la nube.
+14. **¿Qué pasó con los artefactos de MLflow en SageMaker? (AWS)** El plugin firma las llamadas a
+   la API con la sesión del perfil, pero MLflow sube los artefactos a S3 con su propio
+   `boto3.client("s3")`, que usa la sesión por defecto del proceso y se cachea. Con otro perfil
+   (o sin credenciales por defecto) la subida falla aunque el registro funcione. El arreglo fue no
+   subirlos, como en Azure y GCP: las tres nubes funcionan igual y la identidad solo necesita
+   `sagemaker:CallMlflowAppApi`. Un plugin de autenticación cubre la API que firma, no lo que la
+   herramienta hace por su cuenta.
+15. **¿Cómo configuras la evaluación online gestionada en tres nubes sin escribirla tres veces?
+   (Azure, AWS y GCP)** Con una especificación común (`evals/online/booking-agent.yaml`: criterios,
+   muestreo, tope por hora y sesión) y una traducción por nube en `rag_evals.llmops.online_eval`.
+   En AWS y GCP genera un JSON que lee Terraform (un test comprueba que está al día); en Azure, un
+   script idempotente crea la evaluación y la regla continua. La especificación rechaza lo que
+   alguna nube no aceptaría (muestreo decimal, tope por debajo de 6 por hora), y cada criterio
+   propio se traduce al evaluador predefinido más cercano de cada nube.
+16. **Los evaluadores gestionados de AWS y GCP necesitan el contenido de los turnos y tu
+   telemetría lo borra. ¿Cómo lo resolviste? (AWS y GCP)** Con un canal de evaluación en vez de
+   aflojar la regla. Con `TELEMETRY__EVAL_AGENT`, solo el agente evaluado emite cada llamada al
+   modelo, redactada, como registro de log enlazado a su span (`gen_ai.client.inference.operation.details`),
+   por un proveedor de logs propio con su scope. Los collectors solo dejan pasar ese scope y lo
+   llevan a un destino de 7 días (un log group en AWS; un bucket de Cloud Logging excluido de
+   `_Default` en GCP). Los spans siguen sin contenido para todos los backends. Son cinco barreras
+   (flag, agente, redactor, scope, destino), y cada una se prueba: tests con el exportador en
+   memoria y un E2E con el collector real.
 
 ### Negocio y stakeholders
 
@@ -1609,6 +1647,19 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    variantes se probaron, con qué métricas y qué decidió el dominio. La decisión no cambia, porque
    la toma `decide()` antes de registrar. Si mañana se usa MLflow o W&B, es otro adaptador del
    mismo puerto, sin tocar el experimento.
+8. **¿Qué aporta la pasada 12.P al negocio si los prompts ya estaban en Git? (Azure y AWS)**
+   Visibilidad y gobierno sin cambiar el origen. Producto o cumplimiento ven en la consola de su
+   nube qué versión de cada prompt existe y de qué commit sale, y los experimentos quedan en el
+   registro gestionado de MLflow que ya usa el equipo de datos. Coste casi cero (las definiciones
+   no se cobran y la MLflow App serverless no cobra en reposo), y en producción es AWS, la nube de
+   Genaipocs, la que tenía el hueco.
+9. **Seguridad pregunta por qué ahora sale contenido de conversaciones a CloudWatch o Cloud
+   Logging. ¿Cómo lo explicas? (AWS y GCP)** Es una excepción acotada y decidida, no un cambio de
+   la regla: solo para el agente que se evalúa, apagada por defecto, con la PII redactada antes de
+   salir, por un canal separado que el collector filtra y con 7 días de retención en un destino
+   propio. A cambio, el servicio de la nube juzga la calidad del agente sin código que mantener. Si
+   Seguridad no lo acepta, se apaga con una variable y seguimos con el juez propio, que ya funciona.
+   El KPI que decide si merece la pena es la concordancia entre el juez gestionado y el propio.
 
 <a id="checkpoint-12-13"></a>
 
