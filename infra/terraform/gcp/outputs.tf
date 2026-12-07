@@ -119,6 +119,11 @@ output "document_ai_processor" {
   value       = one(google_document_ai_processor.layout[*].id)
 }
 
+output "document_events" {
+  description = "DOCUMENTS__GCS_BUCKET: bucket que avisa al tema del indexer (null mientras document_events_enabled = false)."
+  value       = one(google_storage_bucket.documents[*].name)
+}
+
 output "guardrails_env" {
   description = "Plantillas del harness con GUARDRAILS__SHIELD=gcp y GUARDRAILS__PII=gcp (vacías mientras model_armor_enabled = false)."
   value = {

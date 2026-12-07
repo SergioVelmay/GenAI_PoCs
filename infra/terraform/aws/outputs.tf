@@ -118,6 +118,14 @@ output "document_parsing" {
   } : null
 }
 
+output "document_events" {
+  description = "DOCUMENTS__S3_BUCKET y regla de EventBridge que avisa a la cola del indexer (null si document_events_enabled = false)."
+  value = var.document_events_enabled ? {
+    bucket = aws_s3_bucket.documents[0].bucket
+    rule   = aws_cloudwatch_event_rule.document_published[0].name
+  } : null
+}
+
 output "comprehend_pii" {
   description = "COMPREHEND__REGION y roles con el permiso (null si comprehend_pii_enabled = false)."
   value = var.comprehend_pii_enabled ? {

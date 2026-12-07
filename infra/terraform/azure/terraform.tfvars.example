@@ -38,6 +38,9 @@ language_enabled = false
 document_parsing_enabled = false
 # document_intelligence_sku = "S0"
 
+# Pasada 3.P: contenedor documents y Event Grid -> cola del indexer (~0 $).
+document_events_enabled = false
+
 # Fase 6.4: APIM como MCP gateway (~50 $/mes). Requiere los servidores MCP en HTTPS (fase 14).
 apim_enabled = false
 

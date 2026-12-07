@@ -333,6 +333,12 @@ variable "document_intelligence_sku" {
   }
 }
 
+variable "document_events_enabled" {
+  description = "Pasada 3.P5: contenedor documents con avisos Event Grid (CloudEvents) -> cola del indexer (~0 $: 100.000 operaciones al mes gratis)."
+  type        = bool
+  default     = false
+}
+
 variable "queue_workers_enabled" {
   description = "Fase 10.6: workers de casos en Container Apps con autoescalado KEDA por la cola support.emails."
   type        = bool

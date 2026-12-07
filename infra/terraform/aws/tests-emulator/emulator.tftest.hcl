@@ -49,6 +49,7 @@ provider "aws" {
     cloudwatch             = "https://127.0.0.1:9297"
     ec2                    = "https://127.0.0.1:9297"
     ecs                    = "https://127.0.0.1:9297"
+    events                 = "https://127.0.0.1:9297"
     iam                    = "https://127.0.0.1:9297"
     logs                   = "https://127.0.0.1:9297"
     pipes                  = "https://127.0.0.1:9297"
@@ -115,6 +116,28 @@ run "document_parsing" {
   assert {
     condition     = startswith(output.document_parsing.project_arn, "arn:aws:bedrock:eu-west-1:000000000000:data-automation-project/")
     error_message = "El ARN del proyecto es el valor de DOCUMENTS__BDA_PROJECT_ARN."
+  }
+}
+
+# 3.P5: bucket de documentos -> EventBridge -> cola del indexer, con su política de cola.
+run "document_events" {
+  variables {
+    document_events_enabled = true
+  }
+
+  assert {
+    condition     = aws_s3_bucket_notification.documents[0].eventbridge
+    error_message = "El bucket avisa a EventBridge."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_target.document_published[0].arn == aws_sqs_queue.knowledge.arn
+    error_message = "La regla entrega en la cola del indexer."
+  }
+
+  assert {
+    condition     = strcontains(aws_sqs_queue_policy.knowledge[0].policy, aws_cloudwatch_event_rule.document_published[0].arn)
+    error_message = "La cola solo admite mensajes de EventBridge desde esta regla."
   }
 }
 

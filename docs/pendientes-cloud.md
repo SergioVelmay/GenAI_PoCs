@@ -231,6 +231,22 @@ página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
   `+`) y si sobrescribir da un solo `Object Created`; GCP, que la notificación lleva el recurso del
   objeto en `JSON_API_V1` también al borrar y el par FINALIZE + DELETE al sobrescribir. Medir la
   latencia subida → indexado en las tres.
+  Recursos (3.P5), con `document_events_enabled = true`, `plan` revisado y `apply`:
+  - Azure: contenedor `documents` en la cuenta del carril A, system topic `evgt-genaipocs-dev-swc-001`
+    (identidad del sistema) con rol `Azure Service Bus Data Sender` sobre `knowledge.documents` y
+    suscripción `document-published` (CloudEvents, filtro por el contenedor). Output
+    `document_events` → `DOCUMENTS__BLOB_ACCOUNT_URL` y `__BLOB_CONTAINER`. Si el primer aviso no
+    llega, mirar las métricas de entrega del system topic (un 401 es el rol propagándose).
+  - AWS: bucket `genaipocs-dev-documents-<cuenta>` con notificaciones a EventBridge, regla
+    `genaipocs-dev-document-published` → `knowledge-documents` y política de la cola limitada a la
+    regla (`aws:SourceArn`); la política del worker gana `s3:GetObject` sobre el bucket. Output
+    `document_events` → `DOCUMENTS__S3_BUCKET`. Ya aplicado contra el AWS Emulator en la CI.
+  - GCP: bucket `<proyecto>-documents` con notificación `JSON_API_V1` (FINALIZE, DELETE y
+    METADATA_UPDATE) a `knowledge.documents`, `roles/pubsub.publisher` para el agente de servicio
+    de Cloud Storage y `roles/storage.objectViewer` para `genaipocs-dev-app`. Output
+    `document_events` → `DOCUMENTS__GCS_BUCKET`.
+  - Al terminar, vaciar los buckets (en GCP es obligatorio: `force_destroy = false`), poner
+    `document_events_enabled = false` y `apply`.
 
 ## Fase 4 · Retrieval ([doc](fase-4-retrieval.md))
 

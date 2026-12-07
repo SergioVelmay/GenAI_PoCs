@@ -341,6 +341,12 @@ variable "document_parsing_enabled" {
   default     = false
 }
 
+variable "document_events_enabled" {
+  description = "Pasada 3.P5: bucket de documentos con notificaciones de Cloud Storage al tema del indexer (~0 $; se paga el almacenamiento)."
+  type        = bool
+  default     = false
+}
+
 variable "model_armor_enabled" {
   description = "Plantilla de Model Armor del harness y plantillas de inspección de SDP. Sin coste en reposo: se paga lo evaluado (output guardrails_env)."
   type        = bool

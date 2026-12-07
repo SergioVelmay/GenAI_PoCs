@@ -96,6 +96,10 @@ apigee_hostnames = ["mcp.genaipocs.internal"]
 # ~10 $ por 1.000 páginas. Output document_ai_processor.
 document_parsing_enabled = false
 
+# Documento publicado (3.P5): bucket de documentos con notificaciones al tema knowledge.documents.
+# ~0 $. Apagarlo exige vaciar el bucket antes (force_destroy = false: son los originales).
+document_events_enabled = false
+
 # Guardrails (8.G3): plantilla de Model Armor y plantillas de inspección de SDP. Sin coste en
 # reposo; se paga lo evaluado (2 M de tokens al mes gratis en Model Armor). Output guardrails_env.
 model_armor_enabled = false

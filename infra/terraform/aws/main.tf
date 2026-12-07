@@ -91,6 +91,16 @@ data "aws_iam_policy_document" "indexer_worker" {
     actions   = ["bedrock:InvokeModel"]
     resources = ["arn:aws:bedrock:${var.region}::foundation-model/amazon.titan-embed-text-v2:0"]
   }
+
+  # Claim-check (3.P5): el worker descarga del bucket de documentos lo que avisa el evento.
+  dynamic "statement" {
+    for_each = aws_s3_bucket.documents
+    content {
+      sid       = "ReadPublishedDocuments"
+      actions   = ["s3:GetObject"]
+      resources = ["${statement.value.arn}/*"]
+    }
+  }
 }
 
 resource "aws_iam_policy" "indexer_worker" {
