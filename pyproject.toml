@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "PoCs de sistemas agénticos GenAI (caso Genaipocs) en Azure, AWS y GCP"
 requires-python = ">=3.12"
 dependencies = [
-    "genaipocs-core[aws,azure,gateway,gcp,llamaindex,observability,postgres,rabbitmq,redis,retrieval,telemetry,tools]",
+    "genaipocs-core[aws,azure,gateway,gcp,kafka,llamaindex,observability,postgres,rabbitmq,redis,retrieval,telemetry,tools]",
     "harness",
     "indexer",
     "ticketing-api",
@@ -114,6 +114,11 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["rank_bm25"]
+ignore_missing_imports = true
+
+# Firmador oficial de MSK IAM (3.P7): sin py.typed.
+[[tool.mypy.overrides]]
+module = ["aws_msk_iam_sasl_signer", "aws_msk_iam_sasl_signer.*"]
 ignore_missing_imports = true
 
 # Durable Functions para Python (9.P2) no publica py.typed y sus decoradores no están tipados: la

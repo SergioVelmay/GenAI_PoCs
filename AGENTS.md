@@ -40,7 +40,7 @@ skills de `.claude/skills/*/SKILL.md` (las leen los dos). Visión general para p
 - **Ramas y PR** (desde la 0.G): las ramas locales fusionadas no se borran nunca. Una rama por fase desde `main` actualizada (`fase/<N>` o `fase/<N>-g`, p. ej. `fase/0-g`), un commit por subfase al terminarla y verificarla, y una **PR en draft** abierta con el primer push (la CI corre en `pull_request`). Al cerrar la fase, la PR pasa a lista para revisión. `main` exige PR, el check `release-gate` y **merge commit** (squash y rebase desactivados: los docs citan hashes de commits que no deben reescribirse). Arreglos ajenos a la subfase, en un commit `fix:` aparte; un arreglo para devolver a verde la CI de la propia subfase entra en el flujo de `cerrar-subfase` y se informa.
 - Tras cada push, **vigilar la CI hasta el final** e informar por job.
 - Al terminar de usarlos, detener contenedores y emuladores para ahorrar recursos (`docker compose --profile <p> stop` para también el núcleo y las dependencias del perfil; sin `-v`).
-- Coste: modelos baratos por defecto; AI Search **Basic y efímero** (Free no admite identidad gestionada y solo hay uno por suscripción); sin OpenSearch Serverless (S3 Vectors o pgvector); EKS/AKS/GKE solo efímeros; Vector Search y RAG Engine efímeros; alertas de presupuesto. Presupuesto total: 200 $ Azure + 100 $ AWS + 100 $ GCP.
+- Coste: modelos baratos por defecto; AI Search **Basic y efímero** (Free no admite identidad gestionada y solo hay uno por suscripción); sin OpenSearch Serverless (S3 Vectors o pgvector); EKS/AKS/GKE solo efímeros; MSK Serverless y GCP Managed Kafka (cobran por horas) también; Vector Search y RAG Engine efímeros; alertas de presupuesto. Presupuesto total: 200 $ Azure + 100 $ AWS + 100 $ GCP.
 
 ## Sesiones y contexto
 
@@ -54,11 +54,11 @@ skills de `.claude/skills/*/SKILL.md` (las leen los dos). Visión general para p
 ```powershell
 uv sync --all-packages --locked                                 # dependencias (= CI; desinstala los extras: evals, pii, redteam, llmops)
 uv run ruff check . ; uv run ruff format --check . ; uv run mypy ; uv run pytest   # calidad (= CI)
-uv run pytest -m integration                                    # docker compose up -d + migraciones; Redis (scale), sqs, servicebus y pubsub o se saltan
+uv run pytest -m integration                                    # docker compose up -d + migraciones; Redis (scale), sqs, servicebus, pubsub y eventhubs o se saltan
 uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
 uv run python scripts/generate_synthetic_data.py --scale small  # data/synthetic/ está en escala large: no regenerar sin preguntar
 docker compose up -d                                            # PostgreSQL+pgvector, RabbitMQ
-docker compose --profile observability|sqs|servicebus|pubsub|mcp|agents|scale up -d # Langfuse, colas, MCP, A2A, Redis
+docker compose --profile observability|sqs|servicebus|pubsub|eventhubs|mcp|agents|scale up -d # Langfuse, colas, log Kafka, MCP, A2A, Redis
 docker compose --profile aws up -d                              # AWS Emulator oficial :9297 (SQS, S3, S3 Vectors, IaC; G→13)
 docker compose --profile azure up -d                            # Azurite (Blob) :10000 (subida del carril A de Azure; G→13)
 docker compose --profile telemetry up -d                        # collector, Jaeger :16686, Prometheus :9095, Grafana :3001
@@ -124,7 +124,7 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 | G | **Pasada GCP** por las fases 0–12 (hechas todas, de la 0.G a la 12.G) | ✅ Hecha* | | `docs/fase-13-12-checkpoint.md#plan-gcp` |
 | G→13 | Checkpoint: emuladores oficiales (AWS Emulator con el Terraform de AWS aplicado en la CI, Azurite, Service Bus 2.0.1) | ✅ Hecha | — | `docs/fase-13-g-checkpoint.md` |
 | G→13 B | Checkpoint B: índice del README por pasada GCP, conectores contrastados con el repo, pasada de paridad y cuentas revisadas (`docs/preparar-cuentas-cloud.md`) | ✅ Hecha | — | `docs/fase-13-g-checkpoint-b.md` |
-| P | **Pasada de paridad**: Azure, AWS y GCP iguales antes de desplegar (subfases `N.P1`...); 2.P ✅ Hecha* (router gestionado, PR #19), 5.P ✅ Hecha* (Bedrock Evaluations, PR #21), 6.P ✅ Hecha* (registro MCP, política por tool y OAuth saliente, PR #22), 7.P ✅ Hecha* (memoria de Foundry y AgentCore harness, PR #23) 8.P ✅ Hecha* (PII con Azure Language y Comprehend, PR #25), 9.P ✅ Hecha* (espera humana con Step Functions y Durable Functions, PR #26) y 12.P ✅ Hecha* (prompts y MLflow gestionados, evaluación online gestionada y canal de evaluación, PR #27); compromiso completo, siguiente: decidir las ampliaciones **3.P y 4.P** o pasar a la fase 13 | | — | `docs/conectores-candidatos.md#pasada-p` |
+| P | **Pasada de paridad**: Azure, AWS y GCP iguales antes de desplegar (subfases `N.P1`...); 2.P ✅ Hecha* (router gestionado, PR #19), 5.P ✅ Hecha* (Bedrock Evaluations, PR #21), 6.P ✅ Hecha* (registro MCP, política por tool y OAuth saliente, PR #22), 7.P ✅ Hecha* (memoria de Foundry y AgentCore harness, PR #23), 8.P ✅ Hecha* (PII con Azure Language y Comprehend, PR #25), 9.P ✅ Hecha* (espera humana con Step Functions y Durable Functions, PR #26), 12.P ✅ Hecha* (prompts y MLflow gestionados, evaluación online gestionada y canal de evaluación, PR #27) y 3.P ✅ Hecha* (parsing gestionado, eventos "documento publicado" y log tipo Kafka, PR #28); compromiso completo, siguiente: decidir la ampliación **4.P** o pasar a la fase 13 | | — | `docs/conectores-candidatos.md#pasada-p` |
 | 13 | Despliegue en AWS con Terraform (ECS/EKS, Lambda, Bedrock, SQS, Aurora, OIDC) | | | `docs/plan-fases.md` |
 | 14 | Despliegue espejo en Azure (ACA/AKS, Functions, Foundry, Service Bus, AI Search) | | | `docs/plan-fases.md` |
 | 15 | Despliegue espejo en GCP (Cloud Run/GKE, Agent Runtime, Pub/Sub, Cloud SQL/AlloyDB, Vector Search) | | | `docs/plan-fases.md` |

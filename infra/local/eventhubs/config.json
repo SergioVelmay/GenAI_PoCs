@@ -1,0 +1,40 @@
+{
+  "UserConfig": {
+    "NamespaceConfig": [
+      {
+        "Type": "EventHub",
+        "Name": "emulatorNs1",
+        "Entities": [
+          {
+            "Name": "knowledge.documents",
+            "PartitionCount": "2",
+            "ConsumerGroups": []
+          },
+          {
+            "Name": "knowledge.documents.dlq",
+            "PartitionCount": "1",
+            "ConsumerGroups": []
+          },
+          {
+            "Name": "it.kafka",
+            "PartitionCount": "2",
+            "ConsumerGroups": []
+          },
+          {
+            "Name": "it.kafka.dlq",
+            "PartitionCount": "1",
+            "ConsumerGroups": []
+          },
+          {
+            "Name": "it.replay",
+            "PartitionCount": "2",
+            "ConsumerGroups": []
+          }
+        ]
+      }
+    ],
+    "LoggingConfig": {
+      "Type": "Console"
+    }
+  }
+}

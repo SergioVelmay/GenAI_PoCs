@@ -20,6 +20,7 @@ postgres = [
     "sqlalchemy[asyncio]>=2.0.36",
 ]
 azure = [
+    "azure-ai-documentintelligence>=1.0.2",
     "azure-ai-projects>=2.4,<2.5",
     "azure-identity>=1.19",
     "azure-search-documents>=11.6",
@@ -36,6 +37,7 @@ gcp = [
     "google-cloud-aiplatform>=2.7",
     "google-cloud-discoveryengine>=0.20",
     "google-cloud-dlp>=3.40",
+    "google-cloud-documentai>=3.17",
     "google-cloud-modelarmor>=0.7",
     "google-cloud-monitoring>=2.32",
     "google-cloud-pubsub>=2.43",
@@ -55,6 +57,11 @@ observability = [
 ]
 rabbitmq = [
     "aio-pika>=9.5",
+]
+# Log tipo Kafka (3.P6): un solo cliente para Event Hubs, MSK y GCP Managed Kafka.
+kafka = [
+    "aws-msk-iam-sasl-signer-python>=1.0",
+    "confluent-kafka>=2.12",
 ]
 tools = [
     "httpx>=0.27",

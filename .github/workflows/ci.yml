@@ -387,12 +387,13 @@ jobs:
           cat /tmp/aws-emulator.log; docker logs aws-emulator || true; exit 1
 
       # Sin el emulador, estos tests se saltan: aquí un salto es un fallo.
-      - name: Tests de integración contra el emulador (SQS, S3, S3 Vectors, KB, Step Functions)
+      - name: Tests de integración contra el emulador (SQS, S3, S3 Vectors, KB, Step Functions, eventos de S3)
         run: |
           uv run pytest -m integration -k emulator -rs \
             packages/genaipocs_core/tests/integration/test_aws_emulator.py \
             packages/genaipocs_core/tests/integration/test_message_bus_contract.py \
             services/orchestrator/tests/test_case_review_sfn_emulator.py \
+            services/indexer/tests/test_storage_events_emulator.py \
             | tee /tmp/pytest.log
           ! grep -q "skipped" /tmp/pytest.log
 

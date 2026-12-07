@@ -108,6 +108,34 @@ output "observability" {
   } : null
 }
 
+output "document_parsing" {
+  description = "DOCUMENTS__BDA_PROJECT_ARN, __BDA_PROFILE_ARN y __AWS_REGION, y la política para el indexer (null si document_parsing_enabled = false)."
+  value = var.document_parsing_enabled ? {
+    project_arn = aws_bedrockdataautomation_project.documents[0].arn
+    profile_arn = local.bda_profile_arn
+    region      = var.region
+    policy_arn  = aws_iam_policy.document_parsing[0].arn
+  } : null
+}
+
+output "document_events" {
+  description = "DOCUMENTS__S3_BUCKET y regla de EventBridge que avisa a la cola del indexer (null si document_events_enabled = false)."
+  value = var.document_events_enabled ? {
+    bucket = aws_s3_bucket.documents[0].bucket
+    rule   = aws_cloudwatch_event_rule.document_published[0].name
+  } : null
+}
+
+output "event_log" {
+  description = "KAFKA__BOOTSTRAP_SERVERS (IAM, 9098) y políticas del worker y de quien crea los temas (null si event_log_enabled = false)."
+  value = var.event_log_enabled ? {
+    bootstrap_servers = aws_msk_serverless_cluster.log[0].bootstrap_brokers_sasl_iam
+    cluster_arn       = aws_msk_serverless_cluster.log[0].arn
+    client_policy_arn = aws_iam_policy.event_log_client[0].arn
+    admin_policy_arn  = aws_iam_policy.event_log_admin[0].arn
+  } : null
+}
+
 output "comprehend_pii" {
   description = "COMPREHEND__REGION y roles con el permiso (null si comprehend_pii_enabled = false)."
   value = var.comprehend_pii_enabled ? {

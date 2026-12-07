@@ -232,6 +232,19 @@ class IngestionLedgerRow(Base):
     indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ParsedDocumentRow(Base):
+    """Caché del parsing gestionado (3.P2): un fichero idéntico no se vuelve a pagar."""
+
+    __tablename__ = "parsed_documents"
+
+    parser: Mapped[str] = mapped_column(Text, primary_key=True)
+    source_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    markdown: Mapped[str] = mapped_column(Text)
+    pages: Mapped[int] = mapped_column(Integer)
+    tables: Mapped[int] = mapped_column(Integer)
+    parsed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ApprovalRow(Base):
     __tablename__ = "approval_requests"
     __table_args__ = (

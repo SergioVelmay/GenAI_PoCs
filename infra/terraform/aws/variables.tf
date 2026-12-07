@@ -56,6 +56,24 @@ variable "bedrock_guardrail_enabled" {
   default     = false
 }
 
+variable "document_parsing_enabled" {
+  description = "Pasada 3.P3: proyecto de Bedrock Data Automation (SYNC, Markdown) y su política para el indexer (0,010 $/página, sin coste fijo)."
+  type        = bool
+  default     = false
+}
+
+variable "document_events_enabled" {
+  description = "Pasada 3.P5: bucket de documentos con avisos S3 -> EventBridge -> cola del indexer (~0 $: eventos gratis, se paga el almacenamiento)."
+  type        = bool
+  default     = false
+}
+
+variable "event_log_enabled" {
+  description = "Pasada 3.P7: MSK Serverless (IAM) para el log tipo Kafka. ~0,75 $/h por clúster (~550 $/mes): solo efímero."
+  type        = bool
+  default     = false
+}
+
 variable "comprehend_pii_enabled" {
   description = "Pasada 8.P3: permiso comprehend:DetectPiiEntities para los roles del agente (pago por uso, sin recurso)."
   type        = bool

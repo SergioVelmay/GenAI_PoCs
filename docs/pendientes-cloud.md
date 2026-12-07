@@ -185,6 +185,96 @@ terraform -chdir=infra/terraform/gcp plan     # pubsub.tf: 2 temas, 2 suscripcio
 - [ ] **Agent Retrieval** (3.G2): `vector_search_enabled = true`, `apply` (añade la API `vectorsearch.googleapis.com`, la colección y `roles/vectorsearch.dataObjectWriter`), `uv run python -m indexer.forget_ledger gcp_vector_search` y el carril B completo (`INDEXER__BROKER=pubsub`, `INDEXER__EMBEDDINGS=gcp`, `INDEXER__VECTOR_STORE=gcp_vector_search`) con el corpus clasificado. Medir como en Azure (ingesta, republicar = 0 embeddings, 1 cambio = 1, latencia p50/p95 con `indexer.search`). Comprobar: si `batch_create` es atómico ante un `AlreadyExists`, que la distancia `COSINE_DISTANCE` es `1 - coseno`, que los filtros funcionan sin índice y si hay algún coste fijo sin índice ANN (facturación por SKU al día siguiente). Capturar respuestas reales para `test_gcp_vector_search.py`. Al terminar, `vector_search_enabled = false`.
 - [ ] **RAG Engine** (3.G3): `rag_engine_enabled = true` y `apply` (Spanner de 100 PU **por horas**: hacerlo en la misma sesión que el carril B), salidas `rag_docs_bucket` y `rag_corpora` al `.env` (`GCP_RAG_ENGINE__*`) y `managed_ingestion.py gcp --source data/synthetic/knowledge-classified.jsonl --apply`. Medir como en Azure: 116 documentos → chunks por corpus (114 públicos y 2 internos), republicar sin cambios = 0 subidos y todos omitidos, 1 cambio = 1 subido y ¿1 reimportado? (comprobar si `import_files` reimporta un objeto **modificado** con la misma ruta; si no, borrar su `RagFile` antes). Comprobar también: que RAG Engine admite `gemini-embedding-001` en `europe-west4` (si no, `rag_embedding_model = "text-multilingual-embedding-002"`), qué URI devuelve cada `RagFile` al importar un prefijo (lo usa `prune`), mover un documento de `public` a `internal` y ver que sale del corpus público, y el orden al apagar (corpus borrados y `Unprovisioned`). Al terminar, `rag_engine_enabled = false` y `apply`; confirmar en la facturación que Spanner deja de cobrar.
 
+<a id="fase-3-paridad"></a>
+
+### Paridad (pasada 3.P)
+
+Coste: céntimos (3 documentos pequeños; ~10 $ por 1.000 páginas en Azure y GCP, 0,010 $ por
+página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
+`DOCUMENTS__PARSER=<nube>` y el worker leyendo de `data/documents/` (claim-check local).
+
+- [ ] **Recursos del parsing** (3.P3), todos con `document_parsing_enabled = true`, `plan`
+  revisado y `apply`:
+  - Azure: cuenta `di-genaipocs-dev-swc-001` (`FormRecognizer` F0, sin claves) y rol
+    `Cognitive Services User` para quien despliega. Antes, `checkDomainAvailability` del
+    subdominio y comprobar que la suscripción no tiene ya un F0 de Document Intelligence (uno por
+    suscripción; si lo hay, `document_intelligence_sku = "S0"`). Output
+    `document_intelligence_endpoint` → `DOCUMENTS__AZURE_ENDPOINT`. F0 solo analiza las dos
+    primeras páginas: el PDF de ejemplo tiene dos.
+  - AWS: proyecto `genaipocs-dev-documents` (BDA `SYNC`, Markdown, sin campos generativos) y
+    política `genaipocs-dev-document-parsing`, adjuntada a la identidad de `DOCUMENTS__AWS_PROFILE`.
+    Output `document_parsing` → `DOCUMENTS__BDA_PROJECT_ARN` y `__BDA_PROFILE_ARN`. Comprobar: que
+    la acción IAM es `bedrock:InvokeDataAutomation` (si da `AccessDenied`, mirar CloudTrail), que el
+    proyecto queda en la etapa `LIVE` (la que usa el adaptador) y si el perfil de la UE necesita
+    permiso en las seis regiones a las que enruta o basta con la propia.
+  - GCP: procesador Layout Parser en `eu` y `roles/documentai.apiUser` para `genaipocs-dev-app`
+    (la API `documentai.googleapis.com` entra en `var.services`). Output `document_ai_processor`
+    → `DOCUMENTS__GCP_PROCESSOR`. Comprobar qué versión queda por defecto en `eu`.
+  - Al terminar, `document_parsing_enabled = false` y `apply` (no tienen coste fijo, pero así no
+    queda nada sin usar).
+
+- [ ] **Parsing real** (3.P2): `indexer.producer --documents data/documents` con cada parser y
+  la caché activa. Capturar la respuesta real de los tres (Markdown de Document Intelligence,
+  `standardOutput` de BDA, `document_layout` de Document AI) y sustituir los dobles de
+  `test_document_parsers_cloud.py` si la forma difiere. Comprobar: que la tabla de zonas sale igual
+  en las tres (el test de paridad), cuántas páginas y tablas cuenta cada una, que republicar el PDF
+  da un acierto de la caché (`parsed_documents`) sin llamar al servicio, y el coste por página en
+  la facturación. AWS: si `invoke_data_automation` (síncrona) admite PDF de 2 páginas en la región
+  y con el perfil `eu.data-automation-v1`; si no, pasar a `invoke_data_automation_async` por S3.
+  GCP: qué región documenta la v3.5 del Layout Parser y si mejora las tablas frente a la v1.0.
+
+- [ ] **Eventos "documento publicado"** (3.P4, con el Terraform de la 3.P5): subir y borrar
+  `data/documents/` en el bucket de cada nube con el worker escuchando (`INDEXER__BROKER=servicebus|
+  sqs|pubsub`) y comprobar que el índice sigue al bucket sin publicar comandos. Capturar un aviso
+  real de cada nube y sustituir los de `services/indexer/tests/storage_events/` si la forma difiere.
+  Comprobar: Azure, que Event Grid entrega a Service Bus un CloudEvent por mensaje (cuerpo JSON, no
+  una lista) y si una subida grande por bloques da un solo `BlobCreated` (`PutBlockList`); AWS, si
+  EventBridge manda la clave **sin codificar** (el emulador sí; S3 → SQS directo la codifica con
+  `+`) y si sobrescribir da un solo `Object Created`; GCP, que la notificación lleva el recurso del
+  objeto en `JSON_API_V1` también al borrar y el par FINALIZE + DELETE al sobrescribir. Medir la
+  latencia subida → indexado en las tres.
+  Recursos (3.P5), con `document_events_enabled = true`, `plan` revisado y `apply`:
+  - Azure: contenedor `documents` en la cuenta del carril A, system topic `evgt-genaipocs-dev-swc-001`
+    (identidad del sistema) con rol `Azure Service Bus Data Sender` sobre `knowledge.documents` y
+    suscripción `document-published` (CloudEvents, filtro por el contenedor). Output
+    `document_events` → `DOCUMENTS__BLOB_ACCOUNT_URL` y `__BLOB_CONTAINER`. Si el primer aviso no
+    llega, mirar las métricas de entrega del system topic (un 401 es el rol propagándose).
+  - AWS: bucket `genaipocs-dev-documents-<cuenta>` con notificaciones a EventBridge, regla
+    `genaipocs-dev-document-published` → `knowledge-documents` y política de la cola limitada a la
+    regla (`aws:SourceArn`); la política del worker gana `s3:GetObject` sobre el bucket. Output
+    `document_events` → `DOCUMENTS__S3_BUCKET`. Ya aplicado contra el AWS Emulator en la CI.
+  - GCP: bucket `<proyecto>-documents` con notificación `JSON_API_V1` (FINALIZE, DELETE y
+    METADATA_UPDATE) a `knowledge.documents`, `roles/pubsub.publisher` para el agente de servicio
+    de Cloud Storage y `roles/storage.objectViewer` para `genaipocs-dev-app`. Output
+    `document_events` → `DOCUMENTS__GCS_BUCKET`.
+  - Al terminar, vaciar los buckets (en GCP es obligatorio: `force_destroy = false`), poner
+    `document_events_enabled = false` y `apply`.
+
+- [ ] **Log tipo Kafka** (3.P6, con el Terraform de la 3.P7): el mismo worker con
+  `INDEXER__BROKER=kafka` contra Event Hubs Standard (9093, SASL_SSL), MSK Serverless y GCP
+  Managed Kafka, con autenticación sin claves (3.P7). Repetir el contrato de brokers y la relectura
+  (`indexer.replay`), y comprobar: cuántas particiones y qué retención da cada uno, que el commit
+  después del handler y la DLQ se comportan igual que en el emulador, y la latencia publicar →
+  indexado. Event Hubs: si el grupo de consumidores Kafka se crea solo (en el emulador sí).
+  Recursos (3.P7), con `event_log_enabled = true`, `plan` revisado, `apply` y, al terminar,
+  `event_log_enabled = false` y `apply` en la misma sesión:
+  - Azure (el más barato y el único público: se prueba desde el portátil): namespace
+    `evhns-genaipocs-dev-swc-001` Standard sin SAS, temas `knowledge.documents` (2) y `.dlq` (1),
+    roles Data Sender y Data Receiver. `.env`: `KAFKA__BOOTSTRAP_SERVERS` = output `event_log`,
+    `KAFKA__SECURITY_PROTOCOL=SASL_SSL`, `KAFKA__SASL_MECHANISM=OAUTHBEARER`,
+    `KAFKA__OAUTH_PROVIDER=azure`. Antes, comprobar el nombre (`az eventhubs namespace exists`).
+  - AWS (~0,75 $/h: una o dos horas como mucho, con el presupuesto de 100 $): MSK Serverless con
+    IAM en la VPC por defecto. **Privado**: se prueba desde dentro de la VPC (tarea de ECS de la
+    fase 13 o CloudShell en la VPC). Crear los temas con `scripts/provision_kafka_topics.py --apply`
+    (MSK Serverless no tiene API de temas) con la política `event_log_admin`; el worker, con
+    `event_log_client`. Comprobar que `aws_msk_serverless_cluster` coge 3 subredes de la VPC por
+    defecto en zonas distintas y que el token del firmador basta (`KAFKA__OAUTH_PROVIDER=aws`).
+  - GCP (~0,3 $/h con el mínimo de 3 vCPU; mirar el precio real): Managed Kafka **privado** en la
+    subred `default` de `europe-west4` (comprobar que existe; si no, `event_log_subnet`). Se prueba
+    desde la VPC (Cloud Run con salida a la VPC, fase 15, o una VM). Comprobar el formato del token
+    (`KAFKA__OAUTH_PROVIDER=gcp`, con ADC de usuario `KAFKA__GCP_PRINCIPAL`), el puerto del
+    `bootstrap_address` y si `public_cluster_config` (IPs permitidas) permitiría probar desde fuera.
+
 ## Fase 4 · Retrieval ([doc](fase-4-retrieval.md))
 
 Requiere antes los pendientes de las fases 2 y 3.

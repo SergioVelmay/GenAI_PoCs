@@ -114,6 +114,24 @@ output "rag_corpora" {
   value       = { for acl, corpus in google_vertex_ai_rag_corpus.knowledge : acl => corpus.name }
 }
 
+output "document_ai_processor" {
+  description = "DOCUMENTS__GCP_PROCESSOR del parser gcp (null mientras document_parsing_enabled = false)."
+  value       = one(google_document_ai_processor.layout[*].id)
+}
+
+output "document_events" {
+  description = "DOCUMENTS__GCS_BUCKET: bucket que avisa al tema del indexer (null mientras document_events_enabled = false)."
+  value       = one(google_storage_bucket.documents[*].name)
+}
+
+output "event_log" {
+  description = "KAFKA__BOOTSTRAP_SERVERS del clúster de Managed Kafka (null mientras event_log_enabled = false)."
+  value = var.event_log_enabled ? {
+    bootstrap_servers = google_managed_kafka_cluster.log[0].bootstrap_address
+    topics            = sort(keys(google_managed_kafka_topic.log))
+  } : null
+}
+
 output "guardrails_env" {
   description = "Plantillas del harness con GUARDRAILS__SHIELD=gcp y GUARDRAILS__PII=gcp (vacías mientras model_armor_enabled = false)."
   value = {

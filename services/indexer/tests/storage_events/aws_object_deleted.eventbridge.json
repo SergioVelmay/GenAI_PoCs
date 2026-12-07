@@ -1,0 +1,23 @@
+{
+  "version": "0",
+  "id": "18eef2fb-73cb-f996-0000-000000000001",
+  "detail-type": "Object Deleted",
+  "source": "aws.s3",
+  "account": "000000000000",
+  "time": "2026-12-07T10:47:43Z",
+  "region": "eu-west-1",
+  "resources": ["arn:aws:s3:::genaipocs-dev-documents"],
+  "detail": {
+    "version": "0",
+    "bucket": {"name": "genaipocs-dev-documents"},
+    "object": {
+      "key": "faq/faq-accessibility-en.md",
+      "sequencer": "18EEF2FB73A14254"
+    },
+    "request-id": "00017UDEU8U4POOS",
+    "requester": "000000000000",
+    "source-ip-address": "127.0.0.1",
+    "reason": "DeleteObject",
+    "deletion-type": "Permanently Deleted"
+  }
+}

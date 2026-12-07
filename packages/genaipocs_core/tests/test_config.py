@@ -477,3 +477,21 @@ def test_managed_mlflow_is_off_by_default() -> None:
     """12.P3: sin el ARN de la MLflow App ni la URI del workspace, solo el MLflow local."""
     llmops = Settings(_env_file=None).llmops
     assert (llmops.sagemaker_mlflow_arn, llmops.azureml_mlflow_uri) == ("", "")
+
+
+def test_documents_are_local_only_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in [k for k in os.environ if k.startswith("DOCUMENTS__")]:
+        monkeypatch.delenv(key)
+    default = Settings(_env_file=None).documents
+    assert default.parser == "local"
+    assert str(default.local_root) == os.path.join("data", "documents")
+    assert (default.s3_bucket, default.blob_account_url, default.gcs_bucket) == ("", "", "")
+    assert default.blob_connection_string is None
+
+    monkeypatch.setenv("DOCUMENTS__BLOB_CONNECTION_STRING", "UseDevelopmentStorage=true")
+    monkeypatch.setenv("DOCUMENTS__S3_BUCKET", "genaipocs-documents")
+
+    documents = Settings(_env_file=None).documents
+
+    assert documents.s3_bucket == "genaipocs-documents"
+    assert "UseDevelopmentStorage" not in repr(documents)

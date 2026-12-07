@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -325,6 +326,32 @@ class ServiceBusSettings(BaseModel):
     max_wait_s: int = 5
 
 
+class KafkaSettings(BaseModel):
+    """Log tipo Kafka (3.P6): Event Hubs, MSK y GCP Managed Kafka por el mismo protocolo.
+
+    Por defecto, el emulador de Event Hubs (`docker compose --profile eventhubs up -d`): SASL PLAIN
+    con `$ConnectionString` y la cadena de conexión pública del emulador. En la nube, SASL_SSL.
+    """
+
+    bootstrap_servers: str = "127.0.0.1:9092"
+    security_protocol: Literal["PLAINTEXT", "SASL_PLAINTEXT", "SASL_SSL"] = "SASL_PLAINTEXT"
+    sasl_mechanism: Literal["PLAIN", "OAUTHBEARER"] = "PLAIN"
+    sasl_username: str = "$ConnectionString"
+    # Solo para el emulador (su clave es pública y fija). En la nube, sin claves (3.P7).
+    sasl_password: SecretStr | None = None
+    # OAUTHBEARER sin claves (3.P7): token de Entra ID (Event Hubs), firma IAM de MSK o token de
+    # Google (Managed Kafka). Vacío con PLAIN.
+    oauth_provider: Literal["", "azure", "aws", "gcp"] = ""
+    aws_region: str = "eu-west-1"
+    aws_profile: str | None = None
+    # GCP con ADC de usuario: el correo de quien se conecta (con cuenta de servicio, vacío).
+    gcp_principal: str = ""
+    # Vacío = `<tema>.worker`. Un grupo nuevo lee el log desde el principio (relectura).
+    consumer_group: str = ""
+    # Campo del mensaje que hace de clave: misma clave, misma partición y, por tanto, en orden.
+    key_field: str = "document_id"
+
+
 class AzureSearchSettings(BaseModel):
     endpoint: str = ""  # https://<servicio>.search.windows.net
     index_name: str = "knowledge"
@@ -491,6 +518,41 @@ class FoundryMemorySettings(BaseModel):
     # Retención de cada memoria: se renueva al cambiar la preferencia. Solo se fija al crear el
     # almacén (cambiarla exige recrearlo). 0 = sin caducidad.
     ttl_days: int = Field(default=365, ge=0)
+
+
+class DocumentsSettings(BaseModel):
+    """Origen y parsing de documentos del *claim-check* (pasada 3.P; `DOCUMENTS__*`).
+
+    Local siempre; cada nube, solo si se configura su bucket o contenedor (salidas de Terraform).
+    """
+
+    # Única carpeta que el origen `file://` puede leer (los mensajes vienen de una cola).
+    local_root: Path = Path("data/documents")
+    # AWS (origen S3 y Bedrock Data Automation): región y perfil compartidos.
+    aws_region: str = "eu-west-1"
+    aws_profile: str | None = None
+    s3_bucket: str = ""
+    blob_account_url: str = ""  # https://<cuenta>.blob.core.windows.net (Entra ID)
+    blob_container: str = "documents"
+    # Solo Azurite (`UseDevelopmentStorage=true`); en Azure, vacío = Entra ID.
+    blob_connection_string: SecretStr | None = None
+    gcs_bucket: str = ""
+    # local = Markdown, texto y HTML sin coste. Con coste por página (3.P2): azure (Document
+    # Intelligence prebuilt-layout), aws (Bedrock Data Automation) y gcp (Layout Parser).
+    parser: Literal["local", "azure", "aws", "gcp"] = "local"
+    # Parsers gestionados: el mismo fichero no se paga dos veces (tabla `parsed_documents`).
+    parse_cache: bool = True
+    # https://<recurso>.cognitiveservices.azure.com (Entra ID: "Cognitive Services User").
+    azure_endpoint: str = ""
+    azure_model: str = "prebuilt-layout"
+    # Proyecto de BDA (salida estándar en Markdown) y perfil de inferencia entre regiones de la UE
+    # (`arn:aws:bedrock:<región>:<cuenta>:data-automation-profile/eu.data-automation-v1`).
+    bda_project_arn: str = ""
+    bda_profile_arn: str = ""
+    # projects/<p>/locations/eu/processors/<id> (LAYOUT_PARSER_PROCESSOR); vacío = sin parser.
+    gcp_processor: str = ""
+    # Vacío = versión por defecto del procesador (v1.0 estable en `eu`).
+    gcp_processor_version: str = ""
 
 
 class AzureManagedIngestionSettings(BaseModel):
@@ -771,6 +833,7 @@ class Settings(BaseSettings):
     sqs: SqsSettings = SqsSettings()
     service_bus: ServiceBusSettings = ServiceBusSettings()
     pubsub: PubSubSettings = PubSubSettings()
+    kafka: KafkaSettings = KafkaSettings()
     azure_search: AzureSearchSettings = AzureSearchSettings()
     s3_vectors: S3VectorsSettings = S3VectorsSettings()
     gcp_vector_search: GcpVectorSearchSettings = GcpVectorSearchSettings()
@@ -783,6 +846,7 @@ class Settings(BaseSettings):
     agent_memory: AgentMemorySettings = AgentMemorySettings()
     agentcore: AgentCoreSettings = AgentCoreSettings()
     foundry_memory: FoundryMemorySettings = FoundryMemorySettings()
+    documents: DocumentsSettings = DocumentsSettings()
     azure_managed: AzureManagedIngestionSettings = AzureManagedIngestionSettings()
     bedrock_kb: BedrockKnowledgeBaseSettings = BedrockKnowledgeBaseSettings()
     foundry_iq: FoundryIQSettings = FoundryIQSettings()

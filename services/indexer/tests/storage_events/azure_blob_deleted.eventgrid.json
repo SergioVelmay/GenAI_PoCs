@@ -1,0 +1,20 @@
+{
+  "topic": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-genaipocs-dev/providers/Microsoft.Storage/storageAccounts/stgenaipocsdevswc001",
+  "subject": "/blobServices/default/containers/documents/blobs/faq/faq-accessibility-en.md",
+  "eventType": "Microsoft.Storage.BlobDeleted",
+  "id": "831e1650-001e-001b-66ab-eeb76e069631",
+  "data": {
+    "api": "DeleteBlob",
+    "requestId": "831e1650-001e-001b-66ab-eeb76e000000",
+    "contentType": "text/markdown",
+    "blobType": "BlockBlob",
+    "url": "https://stgenaipocsdevswc001.blob.core.windows.net/documents/faq/faq-accessibility-en.md",
+    "sequencer": "0000000000000281000000000002F5CA",
+    "storageDiagnostics": {
+      "batchId": "b68529f3-68cd-4744-baa4-3c0498ec19f0"
+    }
+  },
+  "dataVersion": "",
+  "metadataVersion": "1",
+  "eventTime": "2026-12-07T10:52:01.0000000Z"
+}

@@ -36,6 +36,7 @@ from genaipocs_core.ports import (
     MessageBusPort,
     MessageHandler,
     MetadataValue,
+    ParsedDocument,
     PermanentMessageError,
     RateLimitDecision,
     RateLimitRequest,
@@ -280,6 +281,17 @@ class InMemoryIngestionLedger:
         for key in keys:
             del self._entries[key]
         return len(keys)
+
+
+class InMemoryParseCache:
+    def __init__(self) -> None:
+        self._entries: dict[tuple[str, str], ParsedDocument] = {}
+
+    async def get(self, parser: str, source_sha256: str) -> ParsedDocument | None:
+        return self._entries.get((parser, source_sha256))
+
+    async def put(self, source_sha256: str, parsed: ParsedDocument) -> None:
+        self._entries[(parsed.parser, source_sha256)] = parsed
 
 
 class InMemoryCustomerRepository:

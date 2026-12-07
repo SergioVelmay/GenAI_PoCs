@@ -1,3 +1,12 @@
+from genaipocs_core.ports.documents import (
+    DocumentNotFoundError,
+    DocumentParserPort,
+    DocumentRejectedError,
+    DocumentSourcePort,
+    ParseCachePort,
+    ParsedDocument,
+    SourceObject,
+)
 from genaipocs_core.ports.ingestion import IngestionLedgerPort, LedgerEntry
 from genaipocs_core.ports.llm import (
     ChatMessage,
@@ -64,6 +73,10 @@ __all__ = [
     "ChatMessage",
     "ConflictError",
     "CustomerRepository",
+    "DocumentNotFoundError",
+    "DocumentParserPort",
+    "DocumentRejectedError",
+    "DocumentSourcePort",
     "EmbeddingPort",
     "EventRepository",
     "GenerationObservation",
@@ -84,6 +97,8 @@ __all__ = [
     "MessageHandler",
     "MetadataValue",
     "OrderRepository",
+    "ParseCachePort",
+    "ParsedDocument",
     "PermanentMessageError",
     "RateLimitDecision",
     "RateLimitRequest",
@@ -96,6 +111,7 @@ __all__ = [
     "Role",
     "SearchResult",
     "SessionRepository",
+    "SourceObject",
     "SpanKind",
     "SpanPort",
     "StreamingLLMPort",

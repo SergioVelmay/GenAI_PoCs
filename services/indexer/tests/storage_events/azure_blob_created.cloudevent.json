@@ -1,0 +1,24 @@
+{
+  "specversion": "1.0",
+  "type": "Microsoft.Storage.BlobCreated",
+  "source": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-genaipocs-dev/providers/Microsoft.Storage/storageAccounts/stgenaipocsdevswc001",
+  "id": "9aeb0fdf-c01e-0131-0922-9eb54906e209",
+  "time": "2026-12-07T10:47:43.1234567Z",
+  "subject": "/blobServices/default/containers/documents/blobs/faq/faq-accessibility-en.md",
+  "datacontenttype": "application/json",
+  "data": {
+    "api": "PutBlob",
+    "clientRequestId": "4c5dd7fb-2c48-4a27-bb30-5361b5de920a",
+    "requestId": "9aeb0fdf-c01e-0131-0922-9eb549000000",
+    "eTag": "0x8D4BCC2E4835CD0",
+    "contentType": "text/markdown",
+    "contentLength": 524,
+    "blobType": "BlockBlob",
+    "accessTier": "Default",
+    "url": "https://stgenaipocsdevswc001.blob.core.windows.net/documents/faq/faq-accessibility-en.md",
+    "sequencer": "00000000000004420000000000028963",
+    "storageDiagnostics": {
+      "batchId": "b68529f3-68cd-4744-baa4-3c0498ec19f0"
+    }
+  }
+}

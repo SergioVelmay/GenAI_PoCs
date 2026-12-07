@@ -5,6 +5,8 @@ Uso:
     uv run python -m indexer.producer --limit 10
     uv run python -m indexer.producer --delete faq-madrid-es
     uv run python -m indexer.producer --poison                # demo de la DLQ
+    uv run python -m indexer.producer --uri s3://<bucket>/faq/faq-madrid-es.pdf   # claim-check
+    uv run python -m indexer.producer --documents data/documents  # claim-check de una carpeta
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import asyncio
 from collections.abc import Iterator
 from pathlib import Path
 
+from genaipocs_core.adapters.document_sources import SIDECAR_SUFFIX
 from genaipocs_core.config import get_settings
 from indexer.messages import DocumentPayload, IndexingCommand
 from indexer.messaging import open_bus
@@ -29,9 +32,20 @@ def read_corpus(path: Path) -> Iterator[DocumentPayload]:
                 yield DocumentPayload.model_validate_json(line)
 
 
+def local_uris(root: Path) -> list[str]:
+    """`file://` de cada documento de `<root>/<doc_type>/` (los sidecars no son documentos)."""
+    files = sorted(
+        p for p in root.glob("*/*") if p.is_file() and not p.name.endswith(SIDECAR_SUFFIX)
+    )
+    return [p.resolve().as_uri() for p in files]
+
+
 def build_commands(args: argparse.Namespace) -> list[IndexingCommand]:
     if args.delete:
         return [IndexingCommand.delete(doc_id) for doc_id in args.delete]
+    if args.uri or args.documents:
+        uris = list(args.uri or []) + (local_uris(args.documents) if args.documents else [])
+        return [IndexingCommand.upsert_from(uri) for uri in uris[: args.limit]]
     documents = list(read_corpus(args.source))
     return [IndexingCommand.upsert(doc) for doc in documents[: args.limit]]
 
@@ -56,6 +70,8 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--delete", nargs="+", metavar="DOCUMENT_ID")
     parser.add_argument("--poison", action="store_true")
+    parser.add_argument("--uri", nargs="+", metavar="SOURCE_URI", help="Claim-check por ruta")
+    parser.add_argument("--documents", type=Path, help="Claim-check de cada fichero de la carpeta")
     asyncio.run(publish(parser.parse_args()))
 
 

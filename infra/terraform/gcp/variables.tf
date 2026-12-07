@@ -56,9 +56,11 @@ variable "services" {
     "compute.googleapis.com",
     "discoveryengine.googleapis.com",
     "dlp.googleapis.com",
+    "documentai.googleapis.com", # 3.P3: Layout Parser del indexer
     "eventarc.googleapis.com",
     "identitytoolkit.googleapis.com",
     "logging.googleapis.com",
+    "managedkafka.googleapis.com", # 3.P7: log tipo Kafka (el clúster, solo con event_log_enabled)
     "memorystore.googleapis.com",
     "modelarmor.googleapis.com",
     "monitoring.googleapis.com",
@@ -332,6 +334,30 @@ variable "case_reviewers" {
     condition     = alltrue([for m in var.case_reviewers : startswith(m, "serviceAccount:") || startswith(m, "group:")])
     error_message = "serviceAccount: (la consola) o group: (operaciones); nunca usuarios sueltos ni clientes."
   }
+}
+
+variable "document_parsing_enabled" {
+  description = "Pasada 3.P3: procesador Layout Parser de Document AI (en eu) para el indexer. Sin coste fijo: ~10 $ por 1.000 páginas."
+  type        = bool
+  default     = false
+}
+
+variable "document_events_enabled" {
+  description = "Pasada 3.P5: bucket de documentos con notificaciones de Cloud Storage al tema del indexer (~0 $; se paga el almacenamiento)."
+  type        = bool
+  default     = false
+}
+
+variable "event_log_enabled" {
+  description = "Pasada 3.P7: Managed Service for Apache Kafka (3 vCPU, 3 GiB) para el log del indexer. Cobra por horas (~0,3 $/h): solo efímero."
+  type        = bool
+  default     = false
+}
+
+variable "event_log_subnet" {
+  description = "Subred de los brokers (projects/<p>/regions/<r>/subnetworks/<s>). Vacío = la default de la región."
+  type        = string
+  default     = ""
 }
 
 variable "model_armor_enabled" {

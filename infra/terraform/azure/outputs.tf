@@ -45,6 +45,27 @@ output "language_endpoint" {
   value       = var.language_enabled ? azurerm_cognitive_account.language[0].endpoint : null
 }
 
+output "document_intelligence_endpoint" {
+  description = "Valor para DOCUMENTS__AZURE_ENDPOINT (null si document_parsing_enabled = false)."
+  value       = var.document_parsing_enabled ? azurerm_cognitive_account.document_intelligence[0].endpoint : null
+}
+
+output "document_events" {
+  description = "DOCUMENTS__BLOB_ACCOUNT_URL y __BLOB_CONTAINER del contenedor que avisa al indexer (null si document_events_enabled = false)."
+  value = var.document_events_enabled ? {
+    account_url = azurerm_storage_account.docs.primary_blob_endpoint
+    container   = azurerm_storage_container.documents[0].name
+  } : null
+}
+
+output "event_log" {
+  description = "KAFKA__BOOTSTRAP_SERVERS del namespace de Event Hubs (null si event_log_enabled = false)."
+  value = var.event_log_enabled ? {
+    bootstrap_servers = "${azurerm_eventhub_namespace.log[0].name}.servicebus.windows.net:9093"
+    topics            = sort(keys(azurerm_eventhub.log))
+  } : null
+}
+
 output "appinsights_connection_string" {
   description = "Valor para APPLICATIONINSIGHTS_CONNECTION_STRING del collector (null si observability_enabled = false). Con ingesta solo por Entra ID, no da permiso de escritura por sí sola."
   value       = var.observability_enabled ? azurerm_application_insights.main[0].connection_string : null

@@ -13,13 +13,14 @@ from genaipocs_core.application.telemetry.messaging import TracedMessageBus
 from genaipocs_core.config import Settings
 from genaipocs_core.ports import MessageBusPort
 
-type Broker = Literal["rabbitmq", "sqs", "servicebus", "pubsub"]
+type Broker = Literal["rabbitmq", "sqs", "servicebus", "pubsub", "kafka"]
 # Valores bien conocidos de `messaging.system` en la convención de OTel.
 MESSAGING_SYSTEMS: dict[Broker, str] = {
     "rabbitmq": "rabbitmq",
     "sqs": "aws_sqs",
     "servicebus": "servicebus",
     "pubsub": "gcp_pubsub",
+    "kafka": "kafka",
 }
 
 
@@ -32,8 +33,9 @@ async def open_message_bus(
     max_deliveries: int = 5,
     retry_delay_ms: int = 1_000,
 ) -> AsyncIterator[MessageBusPort]:
-    """`max_deliveries` y el retardo solo aplican a RabbitMQ: en SQS, Service Bus y Pub/Sub los
-    fija la infraestructura (redrive policy / MaxDeliveryCount / dead-letter y retry policy)."""
+    """`max_deliveries` y el retardo solo aplican a RabbitMQ y Kafka (reintentos en el cliente): en
+    SQS, Service Bus y Pub/Sub los fija la infraestructura (redrive policy / MaxDeliveryCount /
+    dead-letter y retry policy)."""
     bus: MessageBusPort
     match broker:
         case "rabbitmq":
@@ -63,6 +65,12 @@ async def open_message_bus(
                 settings.gcp,
                 project=settings.pubsub_project(),
                 max_messages=prefetch,
+            )
+        case "kafka":
+            from genaipocs_core.adapters.kafka import KafkaMessageBus
+
+            bus = KafkaMessageBus.from_settings(
+                settings.kafka, max_deliveries=max_deliveries, retry_delay_ms=retry_delay_ms
             )
     # Fase 11.3: la traza viaja con el mensaje. Sin telemetría configurada no hace nada.
     traced = TracedMessageBus(bus, system=MESSAGING_SYSTEMS[broker])
