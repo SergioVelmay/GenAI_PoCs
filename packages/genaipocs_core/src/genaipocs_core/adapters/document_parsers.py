@@ -8,6 +8,7 @@ troceo ingenuo destroza).
 
 from __future__ import annotations
 
+import mimetypes
 import re
 from html.parser import HTMLParser
 from pathlib import PurePosixPath
@@ -23,8 +24,37 @@ _SKIP = frozenset({"script", "style", "head", "nav"})
 _TABLE_RULE = re.compile(r"^\|\s*:?-{3,}", re.MULTILINE)
 
 
+_HTML_TABLE = re.compile(r"<table\b.*?</table>", re.IGNORECASE | re.DOTALL)
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_FIGURE_TAGS = re.compile(r"</?(figure|figcaption)\b[^>]*>", re.IGNORECASE)
+_BLANK_LINES = re.compile(r"\n{3,}")
+
+
 def extension(source: SourceObject) -> str:
     return PurePosixPath(urlsplit(source.uri).path).suffix.lower()
+
+
+def mime_type(source: SourceObject) -> str:
+    """El tipo que guarda el almacén o, si no lo hay, el de la extensión (Document AI lo exige)."""
+    if source.content_type and source.content_type != "application/octet-stream":
+        return source.content_type.split(";")[0].strip()
+    guessed = mimetypes.guess_type(f"x{extension(source)}")[0]
+    if guessed is None:
+        raise DocumentRejectedError(f"Tipo de fichero desconocido: {source.uri}")
+    return guessed
+
+
+def normalize_markdown(text: str) -> str:
+    """El mismo Markdown venga del parser que venga (3.P2).
+
+    Document Intelligence escribe las tablas en HTML dentro del Markdown y marca páginas y
+    cabeceras con comentarios (`<!-- PageBreak -->`, `<!-- PageHeader="..." -->`): las tablas
+    pasan a Markdown (así el troceo las reconoce y repite la cabecera) y los comentarios se van.
+    """
+    text = _HTML_TABLE.sub(lambda m: "\n\n" + html_to_markdown(m.group(0))[0] + "\n\n", text)
+    text = _FIGURE_TAGS.sub("", _HTML_COMMENT.sub("", text))
+    lines = [line.rstrip() for line in text.splitlines()]
+    return _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
 
 
 def decode_text(data: bytes) -> str:

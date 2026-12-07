@@ -185,6 +185,22 @@ terraform -chdir=infra/terraform/gcp plan     # pubsub.tf: 2 temas, 2 suscripcio
 - [ ] **Agent Retrieval** (3.G2): `vector_search_enabled = true`, `apply` (añade la API `vectorsearch.googleapis.com`, la colección y `roles/vectorsearch.dataObjectWriter`), `uv run python -m indexer.forget_ledger gcp_vector_search` y el carril B completo (`INDEXER__BROKER=pubsub`, `INDEXER__EMBEDDINGS=gcp`, `INDEXER__VECTOR_STORE=gcp_vector_search`) con el corpus clasificado. Medir como en Azure (ingesta, republicar = 0 embeddings, 1 cambio = 1, latencia p50/p95 con `indexer.search`). Comprobar: si `batch_create` es atómico ante un `AlreadyExists`, que la distancia `COSINE_DISTANCE` es `1 - coseno`, que los filtros funcionan sin índice y si hay algún coste fijo sin índice ANN (facturación por SKU al día siguiente). Capturar respuestas reales para `test_gcp_vector_search.py`. Al terminar, `vector_search_enabled = false`.
 - [ ] **RAG Engine** (3.G3): `rag_engine_enabled = true` y `apply` (Spanner de 100 PU **por horas**: hacerlo en la misma sesión que el carril B), salidas `rag_docs_bucket` y `rag_corpora` al `.env` (`GCP_RAG_ENGINE__*`) y `managed_ingestion.py gcp --source data/synthetic/knowledge-classified.jsonl --apply`. Medir como en Azure: 116 documentos → chunks por corpus (114 públicos y 2 internos), republicar sin cambios = 0 subidos y todos omitidos, 1 cambio = 1 subido y ¿1 reimportado? (comprobar si `import_files` reimporta un objeto **modificado** con la misma ruta; si no, borrar su `RagFile` antes). Comprobar también: que RAG Engine admite `gemini-embedding-001` en `europe-west4` (si no, `rag_embedding_model = "text-multilingual-embedding-002"`), qué URI devuelve cada `RagFile` al importar un prefijo (lo usa `prune`), mover un documento de `public` a `internal` y ver que sale del corpus público, y el orden al apagar (corpus borrados y `Unprovisioned`). Al terminar, `rag_engine_enabled = false` y `apply`; confirmar en la facturación que Spanner deja de cobrar.
 
+### Paridad (pasada 3.P)
+
+Coste: céntimos (3 documentos pequeños; ~10 $ por 1.000 páginas en Azure y GCP, 0,010 $ por
+página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
+`DOCUMENTS__PARSER=<nube>` y el worker leyendo de `data/documents/` (claim-check local).
+
+- [ ] **Parsing real** (3.P2): `indexer.producer --documents data/documents` con cada parser y
+  la caché activa. Capturar la respuesta real de los tres (Markdown de Document Intelligence,
+  `standardOutput` de BDA, `document_layout` de Document AI) y sustituir los dobles de
+  `test_document_parsers_cloud.py` si la forma difiere. Comprobar: que la tabla de zonas sale igual
+  en las tres (el test de paridad), cuántas páginas y tablas cuenta cada una, que republicar el PDF
+  da un acierto de la caché (`parsed_documents`) sin llamar al servicio, y el coste por página en
+  la facturación. AWS: si `invoke_data_automation` (síncrona) admite PDF de 2 páginas en la región
+  y con el perfil `eu.data-automation-v1`; si no, pasar a `invoke_data_automation_async` por S3.
+  GCP: qué región documenta la v3.5 del Layout Parser y si mejora las tablas frente a la v1.0.
+
 ## Fase 4 · Retrieval ([doc](fase-4-retrieval.md))
 
 Requiere antes los pendientes de las fases 2 y 3.

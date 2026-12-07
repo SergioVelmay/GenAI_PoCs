@@ -14,6 +14,7 @@ Convenciones comunes a las tres nubes y al disco local (pasada 3.P):
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -26,6 +27,9 @@ from genaipocs_core.ports import (
     DocumentParserPort,
     DocumentRejectedError,
     DocumentSourcePort,
+    ParseCachePort,
+    ParsedDocument,
+    SourceObject,
 )
 
 # Lo que el loader rellena por su cuenta: un metadato del objeto no puede sobrescribirlo.
@@ -73,6 +77,33 @@ def decode_metadata(values: Mapping[str, str]) -> dict[str, str]:
 def first_heading(markdown: str) -> str | None:
     match = _HEADING.search(markdown)
     return match.group(1) if match else None
+
+
+class CachingDocumentParser:
+    """Decorador: antes de pagar un parser gestionado, mira si ese mismo fichero ya se parseó.
+
+    La clave es el contenido (sha256), no la ruta: un PDF renombrado o subido a otro bucket
+    tampoco se vuelve a pagar. Solo se guarda lo que salió bien (un fallo se reintenta).
+    """
+
+    def __init__(self, parser: DocumentParserPort, cache: ParseCachePort) -> None:
+        self._parser = parser
+        self._cache = cache
+        self.hits = 0
+
+    @property
+    def name(self) -> str:
+        return self._parser.name
+
+    async def parse(self, source: SourceObject) -> ParsedDocument:
+        digest = hashlib.sha256(source.data).hexdigest()
+        cached = await self._cache.get(self._parser.name, digest)
+        if cached is not None:
+            self.hits += 1
+            return cached
+        parsed = await self._parser.parse(source)
+        await self._cache.put(digest, parsed)
+        return parsed
 
 
 class DocumentLoader:

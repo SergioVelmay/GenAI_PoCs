@@ -502,16 +502,31 @@ class DocumentsSettings(BaseModel):
 
     # Única carpeta que el origen `file://` puede leer (los mensajes vienen de una cola).
     local_root: Path = Path("data/documents")
+    # AWS (origen S3 y Bedrock Data Automation): región y perfil compartidos.
+    aws_region: str = "eu-west-1"
+    aws_profile: str | None = None
     s3_bucket: str = ""
-    s3_region: str = "eu-west-1"
-    s3_profile: str | None = None
     blob_account_url: str = ""  # https://<cuenta>.blob.core.windows.net (Entra ID)
     blob_container: str = "documents"
     # Solo Azurite (`UseDevelopmentStorage=true`); en Azure, vacío = Entra ID.
     blob_connection_string: SecretStr | None = None
     gcs_bucket: str = ""
-    # local = Markdown, texto y HTML sin coste; los parsers gestionados llegan en la 3.P2.
-    parser: Literal["local"] = "local"
+    # local = Markdown, texto y HTML sin coste. Con coste por página (3.P2): azure (Document
+    # Intelligence prebuilt-layout), aws (Bedrock Data Automation) y gcp (Layout Parser).
+    parser: Literal["local", "azure", "aws", "gcp"] = "local"
+    # Parsers gestionados: el mismo fichero no se paga dos veces (tabla `parsed_documents`).
+    parse_cache: bool = True
+    # https://<recurso>.cognitiveservices.azure.com (Entra ID: "Cognitive Services User").
+    azure_endpoint: str = ""
+    azure_model: str = "prebuilt-layout"
+    # Proyecto de BDA (salida estándar en Markdown) y perfil de inferencia entre regiones de la UE
+    # (`arn:aws:bedrock:<región>:<cuenta>:data-automation-profile/eu.data-automation-v1`).
+    bda_project_arn: str = ""
+    bda_profile_arn: str = ""
+    # projects/<p>/locations/eu/processors/<id> (LAYOUT_PARSER_PROCESSOR); vacío = sin parser.
+    gcp_processor: str = ""
+    # Vacío = versión por defecto del procesador (v1.0 estable en `eu`).
+    gcp_processor_version: str = ""
 
 
 class AzureManagedIngestionSettings(BaseModel):

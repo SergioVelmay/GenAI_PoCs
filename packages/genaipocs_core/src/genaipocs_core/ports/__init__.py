@@ -3,6 +3,7 @@ from genaipocs_core.ports.documents import (
     DocumentParserPort,
     DocumentRejectedError,
     DocumentSourcePort,
+    ParseCachePort,
     ParsedDocument,
     SourceObject,
 )
@@ -96,6 +97,7 @@ __all__ = [
     "MessageHandler",
     "MetadataValue",
     "OrderRepository",
+    "ParseCachePort",
     "ParsedDocument",
     "PermanentMessageError",
     "RateLimitDecision",

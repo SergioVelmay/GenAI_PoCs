@@ -83,7 +83,7 @@ class S3DocumentSource:
         import boto3
 
         session = boto3.Session(
-            profile_name=settings.s3_profile or None, region_name=settings.s3_region
+            profile_name=settings.aws_profile or None, region_name=settings.aws_region
         )
         return cls(session.client("s3"), settings.s3_bucket)
 

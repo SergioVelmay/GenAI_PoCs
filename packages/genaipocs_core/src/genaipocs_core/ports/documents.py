@@ -54,3 +54,15 @@ class DocumentParserPort(Protocol):
         ...
 
     async def parse(self, source: SourceObject) -> ParsedDocument: ...
+
+
+class ParseCachePort(Protocol):
+    """Resultado de un parser gestionado por (parser, sha256 del fichero): se paga una vez.
+
+    El ledger evita reembeber, pero solo después de parsear (su hash es el del Markdown). Sin
+    esta caché, cada reentrega o republicación de un PDF sin cambios volvería a pagar el parsing.
+    """
+
+    async def get(self, parser: str, source_sha256: str) -> ParsedDocument | None: ...
+
+    async def put(self, source_sha256: str, parsed: ParsedDocument) -> None: ...
