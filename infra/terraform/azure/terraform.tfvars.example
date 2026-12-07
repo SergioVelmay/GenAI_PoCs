@@ -50,3 +50,7 @@ llm_daily_budget_usd       = 20
 # código se despliega aparte (services/review_functions; pendientes-cloud.md).
 case_review_enabled = false
 review_sla_seconds  = 43200
+
+# Pasada 12.P4: workspace de Azure ML como MLflow gestionado de los A/B (Basic, sin cómputo; ~0 €
+# en reposo). Output azureml_mlflow_tracking_uri -> LLMOPS__AZUREML_MLFLOW_URI.
+llmops_enabled = false

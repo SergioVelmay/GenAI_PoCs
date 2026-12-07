@@ -547,7 +547,8 @@ Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
 |---|---|---|
 | 12.P1 | `f75a0e8` | Prompts en Bedrock Prompt Management (`publish --store aws`), probado con los 22 prompts reales en el AWS Emulator. Antes, `b8676fb` (`fix:`): cada versión del almacén guarda su versión de Git |
 | 12.P2 | `50ce153` | Prompts en Foundry como *prompt agents* versionados (`publish --store azure`), con un doble sobre los modelos reales del SDK y un `Protocol` que mypy contrasta con `azure-ai-projects` 2.4 |
-| 12.P3 | (este commit) | MLflow gestionado con el mismo tracker: `--tracker sagemaker` (MLflow App serverless, SigV4) y `--tracker azureml` (sin plugin, token de Entra ID); probado con MLflow real contra un servidor REST local |
+| 12.P3 | `335bb8e` | MLflow gestionado con el mismo tracker: `--tracker sagemaker` (MLflow App serverless, SigV4) y `--tracker azureml` (sin plugin, token de Entra ID); probado con MLflow real contra un servidor REST local. Después, `b800dba` (`fix:`): SageMaker tampoco sube artefactos |
+| 12.P4 | (este commit) | Terraform (`llmops_enabled`, desactivado): MLflow App, bucket, rol y política de LLMOps en AWS; workspace de Azure ML sin claves en Azure. `terraform test` con `mock_provider`; la App, sondeada en el AWS Emulator |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -697,6 +698,52 @@ Hay dos niveles de prueba:
   - En SageMaker, cada petición va firmada con SigV4 (`.../eu-west-1/sagemaker/aws4_request`) y
     lleva la cabecera `x-sm-mlflow-app-arn`. El endpoint se redirige al servidor local con
     `SAGEMAKER_MLFLOW_CUSTOM_ENDPOINT`.
+
+### 8.5 12.P4 · Terraform del MLflow gestionado y permisos de LLMOps
+
+Un flag por nube, `llmops_enabled = false`, en `llmops.tf`. Con él, la 12.P3 pasa de «dame una
+URI» a «`terraform output` te la da». GCP no necesita nada: Vertex AI Experiments y el registro
+de prompts van con `roles/aiplatform.user`, que la cuenta de servicio ya tiene.
+
+| | AWS (`infra/terraform/aws/llmops.tf`) | Azure (`infra/terraform/azure/llmops.tf`) |
+|---|---|---|
+| Registro de MLflow | `aws_sagemaker_mlflow_app` (serverless, sin registro de modelos ni ser la App por defecto de la cuenta) | `azurerm_machine_learning_workspace` Basic, sin cómputo |
+| Lo que exige el servicio | Bucket de artefactos y un rol que SageMaker asume **mientras la App exista** | Storage, Key Vault y Application Insights (con su Log Analytics), propios del workspace |
+| Identidad del servicio | Rol con confianza en `sagemaker.amazonaws.com` y `aws:SourceAccount`; solo su bucket (la guía de AWS da `s3:*` sobre `*`) | Identidad del sistema del workspace con *Storage Blob Data Contributor* y *Storage File Data Privileged Contributor*: Storage sin claves (`storage_account_access_type = "Identity"`) |
+| Quien publica y experimenta | Política `llmops`: `CreatePrompt`/`ListPrompts` (no admiten recurso), `GetPrompt`, `UpdatePrompt` y `CreatePromptVersion` sobre `prompt/*`, y `sagemaker:CallMlflowAppApi` solo sobre la App. Sin `DeletePrompt` | Rol *AzureML Data Scientist* en el workspace. Publicar en Foundry ya lo cubre *Foundry User* sobre el proyecto (fase 2) |
+| Output | `sagemaker_mlflow_app_arn`, `llmops_policy_arn` | `azureml_mlflow_tracking_uri` (`azureml://<región>.api.azureml.ms/mlflow/v1.0/<id de ARM>`) |
+| Coste en reposo | 0 (la App no cobra por horas); S3, céntimos | 0 el workspace; Storage, Key Vault y Log Analytics (tope de 0,1 GB/día), céntimos |
+
+Lo que se aprendió por el camino:
+- **Las MLflow Apps no usan el prefijo `sagemaker-mlflow`.** La guía de permisos de AWS mezcla las
+  dos generaciones. La [referencia de autorización](https://servicereference.us-east-1.amazonaws.com/v1/sagemaker/sagemaker.json)
+  (el JSON que AWS publica por servicio) lo aclara: las 61 acciones `sagemaker-mlflow:*` tienen
+  como recurso `mlflow-tracking-server`. Las Apps se autorizan con una sola acción,
+  `sagemaker:CallMlflowAppApi`, sobre `mlflow-app/<id>`. Con `sagemaker-mlflow:*` la política
+  habría parecido correcta y habría fallado con 403 en la nube.
+- **Escribir el IAM destapó un fallo de la 12.P3** (`b800dba`). Al preguntarse «¿necesita el
+  cliente permisos sobre el bucket?», se vio que MLflow sube los artefactos con su propio cliente
+  de S3, ajeno a la sesión del plugin (ver 8.4). El mínimo privilegio sirvió como revisión de
+  diseño.
+- **AWS Emulator 1.0.569 y MLflow Apps** (sonda con boto3): `CreateMlflowApp` y
+  `DescribeMlflowApp` funcionan, pero la App se queda en `Creating`, y `DeleteMlflowApp` y
+  `ListMlflowApps` responden `NotImplemented`. `terraform test` no podría destruirla, así que no
+  entra en `tests-emulator/`: se prueba con `mock_provider` (`tests/llmops.tftest.hcl`), como los
+  `queue_workers`.
+- **Sin `aws:SourceArn` en la confianza de la App.** El ARN de la App lleva un id generado y la
+  documentación no dice que SageMaker envíe esa clave. Si falta, `ArnLike` deniega y la App falla
+  con `PERMISSION_DENIED`. Se queda `aws:SourceAccount`: protege del diputado confundido entre
+  cuentas.
+- **Key Vault con *access policies*,** como en los ejemplos del provider: Azure ML añade la del
+  workspace al crearlo. Sin *purge protection*, para poder recrearlo con el mismo nombre.
+
+Verificación: `terraform fmt -check -recursive`, `validate` y `terraform test` en los dos módulos
+(AWS, 23 de 23; Azure, 21 de 21), con tres pruebas nuevas en cada uno: desactivado por defecto,
+recursos y nombres, y mínimo privilegio. Las pruebas comprueban sobre todo lo que no se ve en un
+`validate`:
+- la URI de Azure ML que lee `azureml_rest_uri`;
+- las acciones exactas de la política de AWS;
+- que el rol de la App solo toca su bucket.
 
 ## 9. Preguntas y respuestas
 
