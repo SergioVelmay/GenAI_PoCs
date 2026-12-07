@@ -1,0 +1,12 @@
+{
+  "name": "booking_agent_online",
+  "description": "Calidad, fidelidad, uso de tools y seguridad del booking agent con tráfico real.",
+  "sampling_percentage": 10.0,
+  "session_timeout_minutes": 15,
+  "evaluators": [
+    "Builtin.Helpfulness",
+    "Builtin.Faithfulness",
+    "Builtin.ToolSelectionAccuracy",
+    "Builtin.Harmfulness"
+  ]
+}

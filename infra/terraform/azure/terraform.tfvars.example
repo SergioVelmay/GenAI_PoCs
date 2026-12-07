@@ -54,3 +54,7 @@ review_sla_seconds  = 43200
 # Pasada 12.P4: workspace de Azure ML como MLflow gestionado de los A/B (Basic, sin cómputo; ~0 €
 # en reposo). Output azureml_mlflow_tracking_uri -> LLMOPS__AZUREML_MLFLOW_URI.
 llmops_enabled = false
+
+# Pasada 12.P5: evaluación continua del booking agent en Foundry (requiere foundry_enabled). Solo el
+# rol de la identidad del proyecto; la regla, con scripts/provision_foundry_online_eval.py --apply.
+online_eval_enabled = false

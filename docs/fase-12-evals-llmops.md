@@ -548,7 +548,8 @@ Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
 | 12.P1 | `f75a0e8` | Prompts en Bedrock Prompt Management (`publish --store aws`), probado con los 22 prompts reales en el AWS Emulator. Antes, `b8676fb` (`fix:`): cada versión del almacén guarda su versión de Git |
 | 12.P2 | `50ce153` | Prompts en Foundry como *prompt agents* versionados (`publish --store azure`), con un doble sobre los modelos reales del SDK y un `Protocol` que mypy contrasta con `azure-ai-projects` 2.4 |
 | 12.P3 | `335bb8e` | MLflow gestionado con el mismo tracker: `--tracker sagemaker` (MLflow App serverless, SigV4) y `--tracker azureml` (sin plugin, token de Entra ID); probado con MLflow real contra un servidor REST local. Después, `b800dba` (`fix:`): SageMaker tampoco sube artefactos |
-| 12.P4 | (este commit) | Terraform (`llmops_enabled`, desactivado): MLflow App, bucket, rol y política de LLMOps en AWS; workspace de Azure ML sin claves en Azure. `terraform test` con `mock_provider`; la App, sondeada en el AWS Emulator |
+| 12.P4 | `49153fa` | Terraform (`llmops_enabled`, desactivado): MLflow App, bucket, rol y política de LLMOps en AWS; workspace de Azure ML sin claves en Azure. `terraform test` con `mock_provider`; la App, sondeada en el AWS Emulator |
+| 12.P5 | (este commit) | Evaluación online gestionada desde una especificación común (`evals/online/booking-agent.yaml`): AgentCore Evaluations y Online Monitors con Terraform, evaluación continua de Foundry con un script. Cada criterio propio, a un evaluador predefinido de cada nube |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -744,6 +745,92 @@ recursos y nombres, y mínimo privilegio. Las pruebas comprueban sobre todo lo q
 - la URI de Azure ML que lee `azureml_rest_uri`;
 - las acciones exactas de la política de AWS;
 - que el rol de la App solo toca su bucket.
+
+### 8.6 12.P5 · Evaluación online gestionada en las tres nubes
+
+La 12.3 montó un juez propio sobre una muestra del tráfico real (`AgentOnlineEvaluator`). Las tres
+nubes venden ya lo mismo como servicio. La 12.P5 los configura **desde una sola especificación**,
+`evals/online/booking-agent.yaml`, para poder compararlos con el juez propio con los mismos
+criterios y el mismo presupuesto:
+
+```yaml
+name: booking-agent-online
+agent: booking
+sampling_percent: 10      # % de turnos juzgados
+max_per_hour: 60          # freno de coste
+session_timeout_minutes: 15
+criteria: [response_quality, grounded, tool_use, safety]
+```
+
+`rag_evals/llmops/online_eval.py` traduce cada criterio al evaluador predefinido de cada nube
+(`CRITERIA`, verificado el 07-12-2026 en la documentación de cada servicio):
+
+| Criterio (juez de la 12.3) | AWS · AgentCore Evaluations | Azure · evaluación continua de Foundry | GCP · Online Monitors |
+|---|---|---|---|
+| `response_quality` (`acceptable`) | `Builtin.Helpfulness` | `builtin.task_adherence` | `final_response_quality_v1` |
+| `grounded` | `Builtin.Faithfulness` | `builtin.groundedness` | `hallucination_v1` |
+| `tool_use` (trayectoria) | `Builtin.ToolSelectionAccuracy` | `builtin.tool_call_accuracy` | `tool_use_quality_v1` |
+| `safety` (lo cubre el harness) | `Builtin.Harmfulness` | `builtin.violence` (sin juez: Content Safety) | `safety_v1` |
+
+Cómo llega cada nube a su configuración:
+
+| | AWS | Azure | GCP |
+|---|---|---|---|
+| Recurso | `aws_bedrockagentcore_online_evaluation_config` | Evaluación de OpenAI Evals + regla `evaluation_rules` (plano de datos) | `google_vertex_ai_online_evaluator` |
+| Cómo se crea | Terraform (`online_eval.tf`), JSON generado | `scripts/provision_foundry_online_eval.py [--apply]`, idempotente | Terraform (`online_eval.tf`), JSON generado |
+| Qué lee | Spans (`aws/spans`) y logs del Runtime en CloudWatch | Las respuestas que guarda el propio Agent Service | Cloud Trace y Cloud Logging, cada ~10 min |
+| Muestreo | % de sesiones (decimal) | % de respuestas y tope por hora (`maxHourlyRuns`) | % entero de trazas y tope por ejecución (el de la hora entre 6) |
+| Identidad | Rol con confianza en `bedrock-agentcore` (cuenta, cuenta del recurso y ARN de evaluador o configuración); solo Logs | *Foundry User* para la identidad del proyecto | Agente de servicio de Vertex AI (P4SA), sin cuenta propia |
+| Activación | `online_eval_enabled` + agente en AgentCore Runtime | `online_eval_enabled` + `foundry_enabled`, y el script | `online_eval_enabled` + agente en Agent Runtime |
+
+**Frente al juez propio** (`AgentOnlineEvaluator`, 12.3), que es lo que se medirá con tráfico real
+(pendientes):
+
+| | Juez propio (12.3) | Evaluación gestionada (12.P5) |
+|---|---|---|
+| Rúbrica | La nuestra: hechos respaldados por la evidencia del turno, acciones dadas por hechas, resolución; el dominio decide `acceptable` | La de cada nube: tres rúbricas distintas para el mismo criterio |
+| Calibración | Kappa contra las etiquetas de Sergio (12.2) | No se puede calibrar la rúbrica; solo contrastar sus notas con las del juez propio |
+| Qué ve el juez | Lo mismo que el agente, ya redactado (regla de la 12.3) | Lo que haya en las trazas o en el Agent Service: exige el canal de evaluación en AWS y GCP |
+| Freno de coste | Muestreo, cola acotada y presupuesto por minuto en el proceso | Muestreo y tope del servicio (AgentCore no tiene tope por hora) |
+| Dónde quedan las notas | Métrica `genaipocs.eval.agent_verdicts` y scores en Langfuse | El panel de cada nube (CloudWatch, Monitor de Foundry, Cloud Logging) |
+| Coste de operación | Código nuestro que mantener | Configuración; la nube mantiene el juez |
+
+La recomendación de Technical Lead: el juez propio sigue siendo **la fuente de verdad** (calibrado y
+con nuestra definición de «aceptable»). El gestionado aporta paneles sin mantenimiento y una
+segunda opinión. Si sus notas se correlacionan con las del juez propio, puede sustituirlo en las
+nubes donde el agente ya corre gestionado.
+
+Lo que se aprendió por el camino:
+- **Los evaluadores gestionados de AWS y GCP leen el contenido de las trazas, y nuestros
+  collectors lo borran.** AgentCore Evaluations reconstruye cada sesión con los spans y eventos de
+  CloudWatch. Los Online Monitors exigen los eventos `gen_ai.client.inference.operation.details`
+  con `gen_ai.input.messages` y `gen_ai.output.messages` (`EVENT_ONLY`). La regla de la fase 11
+  (`attributes/no-content`) los deja sin nada que juzgar. Foundry no tiene el problema: juzga las
+  respuestas que guarda el propio Agent Service. Sergio decidió un **canal de evaluación** (12.P6)
+  en lugar de aflojar la regla para todo.
+- **Los ámbitos no se mezclan en GCP.** Un Online Monitor es de traza o de sesión, y las métricas
+  predefinidas deben coincidir con el ámbito (`*_v1` de traza; `multi_turn_*` de sesión). Se usa
+  el de traza: el juez de la 12.3 y los evaluadores de AWS y Azure también juzgan turno a turno.
+- **Ninguna nube tiene el mismo freno.** Azure limita por hora, GCP por ejecución (cada ~10 min) y
+  AgentCore solo por muestreo. La especificación fija un tope por hora y la traducción lo reparte
+  (`ceil(60 / 6) = 10` por ejecución en GCP). En AWS el freno es solo el porcentaje, y así queda
+  documentado.
+- **El rol de AgentCore solo lee y escribe Logs.** La guía añade `bedrock:InvokeModel`, pero solo
+  lo necesitan los evaluadores personalizados: los predefinidos usan el modelo del servicio.
+- **AWS Emulator 1.0.569:** crea la configuración, pero `DeleteOnlineEvaluationConfig` responde
+  `NotImplemented`: se prueba con `mock_provider`, como la MLflow App.
+
+Verificación (coste 0):
+- 18 tests de Python, entre ellos:
+  - el JSON generado está al día (como las políticas MCP de la 6.P2);
+  - cada criterio tiene evaluador en las tres nubes;
+  - la especificación rechaza lo que alguna nube no aceptaría (muestreo decimal, tope por debajo
+    de 6 por hora, más de 60 minutos de sesión);
+  - la regla de Foundry se deserializa en los modelos reales del SDK;
+  - el aprovisionamiento es idempotente con dobles: misma especificación, misma evaluación; si
+    cambia, una nueva y la regla apunta a ella.
+- `terraform test` en las tres nubes: AWS 26, Azure 24 y GCP 35, con tres pruebas nuevas en cada
+  módulo.
 
 ## 9. Preguntas y respuestas
 

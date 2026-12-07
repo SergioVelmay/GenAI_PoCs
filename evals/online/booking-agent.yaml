@@ -1,0 +1,25 @@
+# Evaluación online gestionada del booking agent (pasada 12.P5): una especificación y tres nubes.
+#
+#   uv run python -m rag_evals.llmops.online_eval            # comprueba que lo generado está al día
+#   uv run python -m rag_evals.llmops.online_eval --update   # regenera infra/terraform/{aws,gcp}/generated
+#   uv run python scripts/provision_foundry_online_eval.py   # Azure (sin Terraform): dry-run
+#
+# Es el equivalente gestionado del juez propio de la 12.3 (AgentOnlineEvaluator): mismos criterios,
+# pero el juez y el muestreo los pone cada nube. Los criterios se traducen a sus evaluadores
+# predefinidos en rag_evals/llmops/online_eval.py (CRITERIA).
+name: booking-agent-online
+description: Calidad, fidelidad, uso de tools y seguridad del booking agent con tráfico real.
+agent: booking
+# Porcentaje de turnos que se juzgan (el juez propio usa ORCHESTRATOR__ONLINE_EVAL_RATE=0.2).
+# Entero: Agent Platform no admite decimales.
+sampling_percent: 10
+# Tope de turnos juzgados por hora: freno de coste. Azure lo aplica tal cual (max_hourly_runs) y
+# GCP por ejecución (~cada 10 min: el tope entre 6). AgentCore no tiene tope: solo el muestreo.
+max_per_hour: 60
+# AgentCore agrupa los spans en sesiones y da una por cerrada tras este silencio.
+session_timeout_minutes: 15
+criteria:
+  - response_quality
+  - grounded
+  - tool_use
+  - safety

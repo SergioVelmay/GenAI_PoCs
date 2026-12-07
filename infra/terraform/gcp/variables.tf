@@ -675,3 +675,11 @@ variable "partner_endpoint_urn" {
   type        = string
   default     = ""
 }
+
+# ---------- Pasada 12.P5: evaluación online gestionada (online_eval.tf) ----------
+
+variable "online_eval_enabled" {
+  description = "Online Monitor de Agent Platform sobre el booking agent (requiere Agent Runtime). Pago por evaluación."
+  type        = bool
+  default     = false
+}

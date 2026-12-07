@@ -172,8 +172,12 @@ dobles en local y coste 0.
   Entra ID delante de `decide`, a la fase 14.
 - **12.P (en curso, rama `fase/12-p`):** subfases acordadas el 06-12-2026: 12.P1 Bedrock Prompt
   Management, 12.P2 prompts de Foundry, 12.P3 MLflow gestionado (MLflow App serverless de
-  SageMaker y Azure ML), 12.P4 Terraform, 12.P5 evaluación online gestionada en las tres nubes y
-  12.P6 cierre. **Cambio del plan:** el Foundry nuevo no tiene registro de prompts, así que cada
+  SageMaker y Azure ML), 12.P4 Terraform, 12.P5 evaluación online gestionada en las tres nubes,
+  12.P6 canal de evaluación y 12.P7 cierre. El 07-12-2026 la 12.P5 se partió en dos: AgentCore y
+  Agent Platform juzgan leyendo prompts y respuestas en las trazas de la nube, que nuestros
+  collectors borran. Sergio eligió un **canal de evaluación**: un flag apagado por defecto que deja
+  pasar, solo para el agente evaluado, el contenido ya redactado, en eventos aparte y con
+  retención corta (12.P6). **Cambio del plan:** el Foundry nuevo no tiene registro de prompts, así que cada
   prompt se publica como un *prompt agent* versionado (decisión de Sergio). Azure ML va sin el
   plugin `azureml-mlflow`, porque bajaría `azure-storage-blob`; usa token de Entra ID y los
   artefactos van como parámetro, como en Vertex. **Ampliación:** la evaluación online gestionada

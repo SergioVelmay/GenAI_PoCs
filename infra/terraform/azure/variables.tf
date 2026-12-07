@@ -387,3 +387,11 @@ variable "llmops_enabled" {
   type        = bool
   default     = false
 }
+
+# ---------- Pasada 12.P5: evaluación continua de Foundry (online_eval.tf) ----------
+
+variable "online_eval_enabled" {
+  description = "Foundry User para la identidad del proyecto (la regla la crea provision_foundry_online_eval.py). Pago por evaluación."
+  type        = bool
+  default     = false
+}

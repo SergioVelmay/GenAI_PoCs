@@ -319,3 +319,11 @@ variable "llmops_enabled" {
   type        = bool
   default     = false
 }
+
+# ---------- Pasada 12.P5: evaluación online gestionada (online_eval.tf) ----------
+
+variable "online_eval_enabled" {
+  description = "AgentCore Evaluations online sobre el booking agent (requiere el Runtime). Pago por evaluación."
+  type        = bool
+  default     = false
+}
