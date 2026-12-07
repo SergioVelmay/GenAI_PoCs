@@ -191,6 +191,26 @@ Coste: céntimos (3 documentos pequeños; ~10 $ por 1.000 páginas en Azure y GC
 página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
 `DOCUMENTS__PARSER=<nube>` y el worker leyendo de `data/documents/` (claim-check local).
 
+- [ ] **Recursos del parsing** (3.P3), todos con `document_parsing_enabled = true`, `plan`
+  revisado y `apply`:
+  - Azure: cuenta `di-genaipocs-dev-swc-001` (`FormRecognizer` F0, sin claves) y rol
+    `Cognitive Services User` para quien despliega. Antes, `checkDomainAvailability` del
+    subdominio y comprobar que la suscripción no tiene ya un F0 de Document Intelligence (uno por
+    suscripción; si lo hay, `document_intelligence_sku = "S0"`). Output
+    `document_intelligence_endpoint` → `DOCUMENTS__AZURE_ENDPOINT`. F0 solo analiza las dos
+    primeras páginas: el PDF de ejemplo tiene dos.
+  - AWS: proyecto `genaipocs-dev-documents` (BDA `SYNC`, Markdown, sin campos generativos) y
+    política `genaipocs-dev-document-parsing`, adjuntada a la identidad de `DOCUMENTS__AWS_PROFILE`.
+    Output `document_parsing` → `DOCUMENTS__BDA_PROJECT_ARN` y `__BDA_PROFILE_ARN`. Comprobar: que
+    la acción IAM es `bedrock:InvokeDataAutomation` (si da `AccessDenied`, mirar CloudTrail), que el
+    proyecto queda en la etapa `LIVE` (la que usa el adaptador) y si el perfil de la UE necesita
+    permiso en las seis regiones a las que enruta o basta con la propia.
+  - GCP: procesador Layout Parser en `eu` y `roles/documentai.apiUser` para `genaipocs-dev-app`
+    (la API `documentai.googleapis.com` entra en `var.services`). Output `document_ai_processor`
+    → `DOCUMENTS__GCP_PROCESSOR`. Comprobar qué versión queda por defecto en `eu`.
+  - Al terminar, `document_parsing_enabled = false` y `apply` (no tienen coste fijo, pero así no
+    queda nada sin usar).
+
 - [ ] **Parsing real** (3.P2): `indexer.producer --documents data/documents` con cada parser y
   la caché activa. Capturar la respuesta real de los tres (Markdown de Document Intelligence,
   `standardOutput` de BDA, `document_layout` de Document AI) y sustituir los dobles de

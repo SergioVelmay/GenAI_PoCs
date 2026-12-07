@@ -1,9 +1,10 @@
 """Parser gestionado de Azure (3.P2): Document Intelligence `prebuilt-layout` con salida Markdown.
 
 Equivalencias: Bedrock Data Automation (`adapters/bedrock_data_automation.py`) y Layout Parser de
-Document AI (`adapters/gcp_layout_parser.py`). API v4.0 (`2024-11-30`, GA), en `francecentral`
-como AI Search. Content Understanding (`prebuilt-documentSearch`) haría lo mismo, pero no está
-en `francecentral` (verificado el 07-12-2026).
+Document AI (`adapters/gcp_layout_parser.py`). API v4.0 (`2024-11-30`, GA), en `swedencentral`
+como el resto del módulo de Azure (cuenta `FormRecognizer` de `infra/terraform/azure`, 3.P3).
+Content Understanding (`prebuilt-documentSearch`) haría lo mismo, pero no tiene nivel gratuito y
+Document Intelligence F0 da 500 páginas al mes (las dos primeras de cada documento).
 
 Document Intelligence devuelve las tablas en **HTML** dentro del Markdown y marca páginas con
 comentarios: `normalize_markdown` lo deja igual que los otros dos parsers. Coste: ~10 $ por

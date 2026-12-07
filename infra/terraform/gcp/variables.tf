@@ -56,6 +56,7 @@ variable "services" {
     "compute.googleapis.com",
     "discoveryengine.googleapis.com",
     "dlp.googleapis.com",
+    "documentai.googleapis.com", # 3.P3: Layout Parser del indexer
     "eventarc.googleapis.com",
     "identitytoolkit.googleapis.com",
     "logging.googleapis.com",
@@ -332,6 +333,12 @@ variable "case_reviewers" {
     condition     = alltrue([for m in var.case_reviewers : startswith(m, "serviceAccount:") || startswith(m, "group:")])
     error_message = "serviceAccount: (la consola) o group: (operaciones); nunca usuarios sueltos ni clientes."
   }
+}
+
+variable "document_parsing_enabled" {
+  description = "Pasada 3.P3: procesador Layout Parser de Document AI (en eu) para el indexer. Sin coste fijo: ~10 $ por 1.000 páginas."
+  type        = bool
+  default     = false
 }
 
 variable "model_armor_enabled" {

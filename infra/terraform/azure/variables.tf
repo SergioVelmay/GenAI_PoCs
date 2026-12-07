@@ -316,6 +316,23 @@ variable "language_sku" {
   }
 }
 
+variable "document_parsing_enabled" {
+  description = "Pasada 3.P3: crea Document Intelligence (FormRecognizer) para el parser prebuilt-layout del indexer."
+  type        = bool
+  default     = false
+}
+
+variable "document_intelligence_sku" {
+  description = "F0 (500 páginas al mes, solo las dos primeras de cada documento) o S0 (~10 $ por 1.000 páginas de layout)."
+  type        = string
+  default     = "F0"
+
+  validation {
+    condition     = contains(["F0", "S0"], var.document_intelligence_sku)
+    error_message = "document_intelligence_sku debe ser F0 o S0."
+  }
+}
+
 variable "queue_workers_enabled" {
   description = "Fase 10.6: workers de casos en Container Apps con autoescalado KEDA por la cola support.emails."
   type        = bool

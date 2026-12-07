@@ -33,6 +33,11 @@ content_safety_enabled = true
 # Antes del primer apply, aceptar los términos de IA responsable en el portal (pendientes-cloud.md).
 language_enabled = false
 
+# Pasada 3.P: Document Intelligence F0 para el parser del indexer (500 páginas al mes, solo las dos
+# primeras de cada documento; 1 por suscripción). S0: ~10 $ por 1.000 páginas, sin coste fijo.
+document_parsing_enabled = false
+# document_intelligence_sku = "S0"
+
 # Fase 6.4: APIM como MCP gateway (~50 $/mes). Requiere los servidores MCP en HTTPS (fase 14).
 apim_enabled = false
 

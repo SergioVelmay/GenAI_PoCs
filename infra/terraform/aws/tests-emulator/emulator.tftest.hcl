@@ -44,6 +44,7 @@ provider "aws" {
     bedrock                = "https://127.0.0.1:9297"
     bedrockagent           = "https://127.0.0.1:9297"
     bedrockagentcore       = "https://127.0.0.1:9297"
+    bedrockdataautomation  = "https://127.0.0.1:9297"
     budgets                = "https://127.0.0.1:9297"
     cloudwatch             = "https://127.0.0.1:9297"
     ec2                    = "https://127.0.0.1:9297"
@@ -97,6 +98,23 @@ run "case_review" {
   assert {
     condition     = endswith(output.case_review.queues.reviews, "/case-reviews")
     error_message = "El resultado va a la cola que consume el rol review del worker."
+  }
+}
+
+# 3.P3: proyecto SYNC de Bedrock Data Automation (salida estándar en Markdown) y su política.
+run "document_parsing" {
+  variables {
+    document_parsing_enabled = true
+  }
+
+  assert {
+    condition     = aws_bedrockdataautomation_project.documents[0].type == "SYNC"
+    error_message = "El emulador acepta el proyecto síncrono que usa InvokeDataAutomation."
+  }
+
+  assert {
+    condition     = startswith(output.document_parsing.project_arn, "arn:aws:bedrock:eu-west-1:000000000000:data-automation-project/")
+    error_message = "El ARN del proyecto es el valor de DOCUMENTS__BDA_PROJECT_ARN."
   }
 }
 

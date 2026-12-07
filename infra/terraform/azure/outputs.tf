@@ -45,6 +45,11 @@ output "language_endpoint" {
   value       = var.language_enabled ? azurerm_cognitive_account.language[0].endpoint : null
 }
 
+output "document_intelligence_endpoint" {
+  description = "Valor para DOCUMENTS__AZURE_ENDPOINT (null si document_parsing_enabled = false)."
+  value       = var.document_parsing_enabled ? azurerm_cognitive_account.document_intelligence[0].endpoint : null
+}
+
 output "appinsights_connection_string" {
   description = "Valor para APPLICATIONINSIGHTS_CONNECTION_STRING del collector (null si observability_enabled = false). Con ingesta solo por Entra ID, no da permiso de escritura por sí sola."
   value       = var.observability_enabled ? azurerm_application_insights.main[0].connection_string : null

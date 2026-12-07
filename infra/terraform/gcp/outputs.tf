@@ -114,6 +114,11 @@ output "rag_corpora" {
   value       = { for acl, corpus in google_vertex_ai_rag_corpus.knowledge : acl => corpus.name }
 }
 
+output "document_ai_processor" {
+  description = "DOCUMENTS__GCP_PROCESSOR del parser gcp (null mientras document_parsing_enabled = false)."
+  value       = one(google_document_ai_processor.layout[*].id)
+}
+
 output "guardrails_env" {
   description = "Plantillas del harness con GUARDRAILS__SHIELD=gcp y GUARDRAILS__PII=gcp (vacías mientras model_armor_enabled = false)."
   value = {

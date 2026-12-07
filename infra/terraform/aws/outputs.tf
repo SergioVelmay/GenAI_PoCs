@@ -108,6 +108,16 @@ output "observability" {
   } : null
 }
 
+output "document_parsing" {
+  description = "DOCUMENTS__BDA_PROJECT_ARN, __BDA_PROFILE_ARN y __AWS_REGION, y la política para el indexer (null si document_parsing_enabled = false)."
+  value = var.document_parsing_enabled ? {
+    project_arn = aws_bedrockdataautomation_project.documents[0].arn
+    profile_arn = local.bda_profile_arn
+    region      = var.region
+    policy_arn  = aws_iam_policy.document_parsing[0].arn
+  } : null
+}
+
 output "comprehend_pii" {
   description = "COMPREHEND__REGION y roles con el permiso (null si comprehend_pii_enabled = false)."
   value = var.comprehend_pii_enabled ? {
