@@ -12,6 +12,7 @@ mismo contrato en los tres carriles (gestionado, SDK nativo y framework) y en la
 | Carril A Azure | `a9b9fc1` | Foundry IQ y Agent Service (offline) |
 | Composición cloud | `1bd0633` | Composición cloud explícita, rutas `/managed/*` y aprovisionamiento de Foundry IQ |
 | 4.G1–4.G3 | `0b3e2c3`, `248d2ba`, `9beaf31` | Pasada GCP ([sección GCP](#gcp-pasada-4g)); cierre en `2209ca2` |
+| 4.P1–4.P7 | (en curso) | Pasada de paridad ([sección Paridad](#paridad-pasada-4p)): retrieval en vivo sobre PostgreSQL y Cosmos DB |
 
 ## Arquitectura
 
@@ -30,7 +31,7 @@ flowchart LR
 |---|---|---|
 | Puertos | `ports/retrieval.py` | `RetrievalPort`, `RerankerPort`, `ManagedKnowledgePort` |
 | Caso de uso | `application/retrieval.py` | `RetrievalService`: RRF, ACL, filtros, estrategias, parent-child y citas |
-| Carril B | `adapters/` | Local (BM25 + hashing), `azure_retrieval.py` (`AzureSearchRetrieval`), `gcp_retrieval.py` (`AgentRetrievalSearch`); en AWS no hay backend propio en esta fase (S3 Vectors no tiene BM25: Bedrock Rerank sobre el corpus local y la KB del carril A) |
+| Carril B | `adapters/` | Local (BM25 + hashing), `azure_retrieval.py` (`AzureSearchRetrieval`), `gcp_retrieval.py` (`AgentRetrievalSearch`) y, desde la 4.P1, `postgres/retrieval.py` (`PgRetrieval`: pgvector, Aurora, Flexible Server o AlloyDB). Hasta la 4.P1 AWS no tenía backend propio (S3 Vectors no tiene BM25) |
 | Carril C | `adapters/llamaindex_retrieval.py` | `LlamaIndexRetrieval` (BM25, vector, fusión y auto-merging) |
 | Rerankers | `adapters/` | Cobertura léxica local, `bedrock_retrieval.py` (`BedrockReranker`), `gcp_retrieval.py` (`VertexRankingReranker`) |
 | Carril A | `adapters/` | `foundry_iq.py` (`FoundryIQKnowledge`), `bedrock_retrieval.py` (`BedrockKnowledgeBase`), `gcp_rag_retrieval.py` (`RagEngineKnowledge`), `gcp_agent_search.py` (`AgentSearchKnowledge`) |
@@ -393,7 +394,7 @@ en silencio a local, y lo ya construido se cierra. Los clientes se cierran al ap
 
 | Variable | Valores | Efecto |
 |---|---|---|
-| `RETRIEVAL__BACKEND` | `local` \| `azure_search` \| `gcp_vector_search` | Corpus en memoria o carril B en AI Search (`AZURE_SEARCH__*`) o Agent Retrieval (`GCP__*`, `GCP_VECTOR_SEARCH__*`) |
+| `RETRIEVAL__BACKEND` | `local` \| `pgvector` \| `azure_search` \| `gcp_vector_search` | Corpus en memoria o carril B en PostgreSQL en vivo (`POSTGRES__*`, 4.P1; sin coste con hashing en Docker), AI Search (`AZURE_SEARCH__*`) o Agent Retrieval (`GCP__*`, `GCP_VECTOR_SEARCH__*`) |
 | `RETRIEVAL__EMBEDDINGS` | `hashing` \| `azure` \| `bedrock` \| `gcp` | Encoder de consulta; debe ser el de la ingesta. `local` exige `hashing` |
 | `RETRIEVAL__SEMANTIC_RANKER` | `false` \| `true` | Ranker integrado en el backend: Semantic Ranker (AI Search) o VertexRanker (Agent Retrieval) |
 | `RETRIEVAL__RERANKER` | `token-coverage` \| `bedrock` \| `gcp` | `/search/rerank` con Bedrock Rerank (`BEDROCK__RERANK_MODEL_ARN`) o la Ranking API (`GCP_RANKING__*`) |
@@ -813,6 +814,90 @@ con el corpus de evals: 114 documentos públicos y 2 internos). La validación r
   los segmentos de Gemini, `struct_data` en los fragmentos de Agent Search y qué modelos de
   Gemini sirven la herramienta de RAG Engine en `europe-west4` están sin confirmar: van a
   [pendientes](pendientes-cloud.md#fase-4-gcp) con su forma de comprobarlo.
+
+<a id="paridad-pasada-4p"></a>
+
+## Paridad (pasada 4.P)
+
+**Objetivo:** buscar en la **base de datos que ya se opera** en lugar de en un buscador aparte, con
+el mismo `RetrievalPort` en las tres nubes: PostgreSQL con vectores (Aurora, Flexible Server con
+DiskANN y AlloyDB con ScaNN) y Cosmos DB for NoSQL. La verificación previa destapó además un
+**hueco de paridad**: AWS no tenía carril B en este servicio. El caso de uso, la ACL y las citas no
+cambian. Coste 0: Docker y dobles; lo real va a [pendientes](pendientes-cloud.md).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 4.P1 | (este) | `PgRetrieval`: léxico (`tsvector`), vector (HNSW) e híbrida (RRF) en una consulta SQL, ACL y padres; `RETRIEVAL__BACKEND=pgvector` |
+
+```mermaid
+flowchart LR
+  API["Servicio retrieval"] --> RS["RetrievalService"]
+  RS -->|"RetrievalPort"| PG["PgRetrieval"]
+  PG -->|"una consulta SQL"| DB[("knowledge_chunks<br/>tsvector + vector")]
+  W["Worker de ingesta"] -->|"PgVectorStore"| DB
+```
+
+| Pieza | Dónde vive | Qué hace |
+|---|---|---|
+| Columna de texto completo | `migrations/versions/0010_knowledge_full_text.py`, `tables.py` | `search_vector`, generada por PostgreSQL (diccionario `spanish`, `english` o `simple` según `language`, con el título delante), e índice GIN |
+| Adaptador | `adapters/postgres/retrieval.py` | `PgRetrieval` (`RetrievalPort`): `bm25`, `vector`, `hybrid` y `get` (con padres reconstruidos) |
+| Composición | `services/retrieval/src/retrieval/cloud.py`, `settings.py` | `RETRIEVAL__BACKEND=pgvector` con cualquier encoder (hashing en local; en la nube, el de la ingesta) |
+
+### Verificación previa (07-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| Carril B de AWS en `services/retrieval` | No existía: `RETRIEVAL__BACKEND` solo admitía `local`, `azure_search` y `gcp_vector_search`, y PostgreSQL solo se leía como instantánea en memoria | `PgRetrieval` en vivo cubre el hueco de AWS (Aurora) y sirve igual en Azure y GCP (4.P1) |
+| pgvector en Docker | 0.8.7 (`iterative_scan` existe desde la 0.8) | Filtros en HNSW sin perder resultados |
+| [pg_diskann](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-use-pgdiskann) (Flexible Server) | GA (0.6.x); se habilita con el parámetro `azure.extensions`; no hay imagen local | La 4.P2 genera el DDL y se prueba por el SQL; el índice real, en la nube |
+| [ScaNN de AlloyDB](https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index) | GA (`alloydb_scann`); no se crea sobre una tabla vacía o pequeña sin creación diferida | Índice después de la carga. AlloyDB Omni en local, **descartado** (su licencia gratuita es solo para desarrollo no comercial; decisión de Sergio) |
+| [Aurora serverless](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html) | Escala a 0 ACU (`seconds_until_auto_pause` en el provider 6.75); un pool de conexiones abierto impide la pausa | Coste ~0 mientras está parada; el pool no debe retener conexiones ociosas (4.P3) |
+| [Emulador vNext de Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/emulator-linux) | GA (06-2026); solo índice DiskANN, **sin full-text ni híbrida**; la imagen `vnext-EN20261123` falla con producto escalar ([#394](https://github.com/Azure/azure-cosmos-db-emulator-docker/issues/394)) | Imagen fijada y distancia coseno; full-text y RRF, con dobles y en la nube (4.P4) |
+| [Full-text e híbrida de Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/gen-ai/hybrid-search) | GA en inglés; español en preview; `ORDER BY RANK RRF(...)` exige `TOP` | El corpus en español depende de una preview: riesgo documentado |
+| `azurerm_cosmosdb_sql_container` (4.81) | Sin `vector_embedding_policy` ni `full_text_policy` | Contenedor con `azapi` (4.P5) |
+| [GraphRAG de Bedrock KB](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-build-graphs.html) | GA, pero Neptune Analytics se cobra por horas; Azure no tiene equivalente gestionado y Spanner Graph exige la edición Enterprise | **Fuera de la 4.P** (decisión de Sergio, cambio del plan): pasa a la [fase 16+](plan-fases.md#fase-16--extras) |
+
+### 4.P1 · Carril B en vivo sobre PostgreSQL
+
+```powershell
+docker compose up -d                                                 # PostgreSQL + RabbitMQ
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head   # 0010: search_vector
+# Ingesta nativa con hashing del corpus clasificado (con ACL explícita)
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python -m indexer.worker
+$env:RETRIEVAL__BACKEND = "pgvector"                                 # con RETRIEVAL__EMBEDDINGS=hashing
+uv run uvicorn retrieval.app:create_app --factory --host 127.0.0.1 --port 8012
+uv run pytest packages/genaipocs_core/tests/integration/test_pg_retrieval_live.py -m integration
+```
+
+- **Una consulta SQL por búsqueda.** Léxico: `search_vector @@ to_tsquery(...)`, ordenado por
+  `ts_rank_cd`. Vector: `ORDER BY embedding <=> :embedding` con el índice HNSW, en un CTE
+  `MATERIALIZED` que se reordena fuera (con `iterative_scan = relaxed_order`, el índice puede
+  devolver los vecinos algo desordenados). Híbrida: las dos listas y `sum(1 / (60 + posición))`,
+  el mismo RRF que AI Search y Agent Retrieval hacen en su servidor.
+- **No es BM25.** `ts_rank_cd` premia la densidad de términos, pero no usa IDF ni satura la
+  frecuencia. Hay extensiones para tener BM25 real dentro de PostgreSQL (ParadeDB `pg_search`,
+  `pg_textsearch`), pero no están igual en los tres servicios gestionados. Por eso se mantiene
+  `ts_rank_cd` y se mide en la comparativa (4.P6).
+- **La consulta es un OR de palabras.** `plainto_tsquery` exigiría todas (AND), y una pregunta
+  natural casi nunca casaría. Las palabras se extraen en Python (`[^\W_]+`), sin la sintaxis de
+  `tsquery` que escriba el usuario, y `to_tsquery` las normaliza con el diccionario del idioma
+  filtrado o, sin filtro, con los dos (`spanish || english`). Los diccionarios van como
+  parámetros.
+- **El texto completo lo calcula la base de datos.** `search_vector` es una columna generada: la
+  ingesta (`PgVectorStore`) no cambia, y el texto de una fila y su índice léxico no pueden quedar
+  desalineados.
+- **ACL como en la nube.** Filtro `attributes->>'acl' = ANY(:acls)` en el `WHERE` (un chunk sin
+  `acl` explícita no se devuelve), y la ACL y los filtros se vuelven a comprobar en cada fila.
+- **Padres sin tabla nueva.** `<document_id>::parent` se reconstruye uniendo los chunks del
+  documento en orden, y la estrategia `parent-child` del servicio funciona sin cambios.
+- **Coste:** `pgvector` con hashing no llama a la nube (`/health` devuelve `cloud_calls: false`).
+  Con un encoder de nube (el de la ingesta), sí.
+
+Resultado (local, embeddings `hashing`, 07-12-2026): 116 documentos y 131 chunks indexados desde
+`knowledge-classified.jsonl`; el servicio responde por HTTP en `bm25`, `vector`, `hybrid` y
+`parent-child`. Para "refund policy candlelit" (`language=en`), los cuatro modos devuelven primero
+`policy-candlelit-en` (en la híbrida, 0,0328 = 2/61: primero en las dos listas).
 
 ## Pendiente con coste
 

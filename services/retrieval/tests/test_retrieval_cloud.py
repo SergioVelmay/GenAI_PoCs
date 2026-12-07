@@ -17,6 +17,7 @@ from genaipocs_core.adapters.gcp_rag_retrieval import RagEngineKnowledge
 from genaipocs_core.adapters.gcp_retrieval import AgentRetrievalSearch, VertexRankingReranker
 from genaipocs_core.adapters.local_retrieval import LocalRetrieval
 from genaipocs_core.adapters.memory import HashingEmbedding
+from genaipocs_core.adapters.postgres import PgRetrieval
 from genaipocs_core.application.retrieval import RetrievalService
 from genaipocs_core.config import Settings
 from genaipocs_core.domain.retrieval import AccessScope
@@ -82,11 +83,38 @@ def test_defaults_are_local_only() -> None:
         {"backend": "gcp_vector_search"},
         {"embeddings": "gcp"},
         {"backend": "bogus"},
+        {"backend": "pgvector", "semantic_ranker": True},
     ],
 )
 def test_incoherent_compositions_fail_at_startup(values: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         config(**values)
+
+
+def test_pgvector_with_hashing_is_composed_but_free() -> None:
+    local = config(backend="pgvector")
+    managed = config(backend="pgvector", embeddings="bedrock")
+    assert local.composed and not local.uses_cloud
+    assert managed.composed and managed.uses_cloud
+
+
+@pytest.mark.parametrize(
+    ("embeddings", "encoder"),
+    [("hashing", "HashingEmbedding"), ("bedrock", "BedrockTitanEmbedding")],
+)
+async def test_pgvector_composition_builds_without_network(embeddings: str, encoder: str) -> None:
+    runtime = await build_runtime(
+        config(backend="pgvector", embeddings=embeddings, index_name="knowledge"),
+        cloud_settings(),
+    )
+    try:
+        backend = runtime.service._backend
+        assert isinstance(backend, PgRetrieval)
+        assert type(backend._embeddings).__name__ == encoder
+        assert runtime.components == {"backend": f"pgvector:{embeddings}"}
+        assert (runtime.source, runtime.cloud_calls) == ("pgvector", embeddings != "hashing")
+    finally:
+        await runtime.aclose()
 
 
 async def test_full_cloud_composition_builds_without_network() -> None:

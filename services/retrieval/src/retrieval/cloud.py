@@ -46,6 +46,11 @@ def _require(value: str, variable: str) -> str:
 
 
 def build_embeddings(config: RetrievalSettings, settings: Settings) -> EmbeddingPort:
+    if config.embeddings == "hashing":
+        from genaipocs_core.adapters.memory import HashingEmbedding
+
+        # Solo con `pgvector`: el mismo hashing de 1024 que la ingesta nativa en local.
+        return HashingEmbedding(EMBEDDING_DIMENSIONS)
     if config.embeddings == "azure":
         from genaipocs_core.adapters.cloud_embeddings import AzureOpenAIEmbedding
 
@@ -245,6 +250,21 @@ def _compose(config: RetrievalSettings, settings: Settings, parts: CloudParts) -
         )
         ranker = "+semantic-ranker" if config.semantic_ranker else ""
         parts.components["backend"] = f"azure_search:{config.embeddings}{ranker}"
+    elif config.backend == "pgvector":
+        from genaipocs_core.adapters.postgres import (
+            PgRetrieval,
+            create_engine,
+            create_session_factory,
+        )
+
+        engine = create_engine(settings.postgres, application_name="retrieval")
+        parts.closers.append(engine.dispose)
+        parts.backend = PgRetrieval(
+            create_session_factory(engine),
+            index_name=config.index_name,
+            embeddings=build_embeddings(config, settings),
+        )
+        parts.components["backend"] = f"pgvector:{config.embeddings}"
     elif config.backend == "gcp_vector_search":
         parts.backend = _agent_retrieval(config, settings, parts)
         ranker = "+vertex-ranker" if config.semantic_ranker else ""

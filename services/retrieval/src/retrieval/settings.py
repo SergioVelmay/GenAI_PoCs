@@ -6,6 +6,9 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Buscadores de nube del carril B; `pgvector` puede ser local (Docker) o gestionado.
+CLOUD_SEARCH = frozenset({"azure_search", "gcp_vector_search"})
+
 
 class RetrievalSettings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -23,8 +26,9 @@ class RetrievalSettings(BaseSettings):
     index_name: str = "knowledge"
     chunk_max_words: int = Field(default=80, ge=10, le=1000)
     chunk_overlap_words: int = Field(default=15, ge=0)
-    # Composicion cloud (carril B/A). Cada opcion distinta del valor por defecto tiene coste.
-    backend: Literal["local", "azure_search", "gcp_vector_search"] = "local"
+    # Composicion cloud (carril B/A). Cada opcion distinta del valor por defecto tiene coste,
+    # salvo `pgvector` con hashing: busca en vivo en el PostgreSQL de Docker (4.P1).
+    backend: Literal["local", "pgvector", "azure_search", "gcp_vector_search"] = "local"
     embeddings: Literal["hashing", "azure", "bedrock", "gcp"] = "hashing"
     # Ranker integrado en el backend: Semantic Ranker (AI Search) o VertexRanker (Agent Retrieval).
     semantic_ranker: bool = False
@@ -36,15 +40,24 @@ class RetrievalSettings(BaseSettings):
     def validate_composition(self) -> Self:
         if self.backend == "local" and (self.embeddings != "hashing" or self.semantic_ranker):
             raise ValueError("El backend local solo usa hashing y no tiene ranker integrado")
-        if self.backend != "local" and self.embeddings == "hashing":
+        if self.backend == "pgvector" and self.semantic_ranker:
+            raise ValueError("PostgreSQL no tiene ranker integrado: usa RETRIEVAL__RERANKER")
+        if self.backend in CLOUD_SEARCH and self.embeddings == "hashing":
             raise ValueError("El backend cloud necesita el mismo encoder cloud que la ingesta")
         return self
 
     @property
     def uses_cloud(self) -> bool:
+        """Alguna pieza llama a un servicio de nube (con coste)."""
         return (
-            self.backend != "local"
+            self.backend in CLOUD_SEARCH
+            or self.embeddings != "hashing"
             or self.reranker != "token-coverage"
             or self.llm != "none"
             or self.managed != "none"
         )
+
+    @property
+    def composed(self) -> bool:
+        """El backend no es el corpus en memoria: hay piezas que construir y cerrar."""
+        return self.uses_cloud or self.backend == "pgvector"
