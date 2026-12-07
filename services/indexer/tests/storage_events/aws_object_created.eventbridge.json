@@ -1,0 +1,24 @@
+{
+  "version": "0",
+  "id": "18eef2fb-73cb-f6d0-0000-000000000002",
+  "detail-type": "Object Created",
+  "source": "aws.s3",
+  "account": "000000000000",
+  "time": "2026-12-07T10:47:43Z",
+  "region": "eu-west-1",
+  "resources": ["arn:aws:s3:::genaipocs-dev-documents"],
+  "detail": {
+    "version": "0",
+    "bucket": {"name": "genaipocs-dev-documents"},
+    "object": {
+      "key": "faq/faq-accessibility-en.md",
+      "sequencer": "18EEF2FB7378A2FA",
+      "size": 524,
+      "etag": "3703b3ee1a8c9c071169ab4c6aa87b42"
+    },
+    "request-id": "0000WVS24OMLJ9IL",
+    "requester": "000000000000",
+    "source-ip-address": "127.0.0.1",
+    "reason": "PutObject"
+  }
+}

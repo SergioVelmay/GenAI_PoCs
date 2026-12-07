@@ -37,7 +37,9 @@ class DocumentPayload(BaseModel):
 class IndexingCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    action: Literal["upsert", "delete"]
+    # `sync` (3.P4): "mira esta ruta y deja el índice como esté el objeto" (si existe, se indexa;
+    # si no, se retira). Es lo que producen los eventos de almacenamiento (`indexer/events.py`).
+    action: Literal["upsert", "delete", "sync"]
     document_id: str = Field(min_length=1, max_length=200)
     document: DocumentPayload | None = None
     # Claim-check (3.P1): la ruta del objeto (`s3://`, `gs://`, URL de Blob o `file://`) en vez
@@ -50,6 +52,8 @@ class IndexingCommand(BaseModel):
             if self.document is not None or self.source_uri is not None:
                 raise ValueError("Un delete no lleva documento ni ruta.")
             return self
+        if self.action == "sync" and (self.document is not None or self.source_uri is None):
+            raise ValueError("Un sync lleva solo la ruta (source_uri), nunca el documento.")
         if (self.document is None) == (self.source_uri is None):
             raise ValueError("Un upsert lleva el documento o su ruta (source_uri), no ambos.")
         if self.document is not None and self.document.id != self.document_id:
@@ -71,6 +75,14 @@ class IndexingCommand(BaseModel):
     def upsert_from(cls, source_uri: str) -> Self:
         return cls(
             action="upsert",
+            document_id=object_reference(source_uri).document_id,
+            source_uri=source_uri,
+        )
+
+    @classmethod
+    def sync_from(cls, source_uri: str) -> Self:
+        return cls(
+            action="sync",
             document_id=object_reference(source_uri).document_id,
             source_uri=source_uri,
         )

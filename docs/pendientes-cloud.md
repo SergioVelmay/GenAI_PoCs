@@ -221,6 +221,17 @@ página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
   y con el perfil `eu.data-automation-v1`; si no, pasar a `invoke_data_automation_async` por S3.
   GCP: qué región documenta la v3.5 del Layout Parser y si mejora las tablas frente a la v1.0.
 
+- [ ] **Eventos "documento publicado"** (3.P4, con el Terraform de la 3.P5): subir y borrar
+  `data/documents/` en el bucket de cada nube con el worker escuchando (`INDEXER__BROKER=servicebus|
+  sqs|pubsub`) y comprobar que el índice sigue al bucket sin publicar comandos. Capturar un aviso
+  real de cada nube y sustituir los de `services/indexer/tests/storage_events/` si la forma difiere.
+  Comprobar: Azure, que Event Grid entrega a Service Bus un CloudEvent por mensaje (cuerpo JSON, no
+  una lista) y si una subida grande por bloques da un solo `BlobCreated` (`PutBlockList`); AWS, si
+  EventBridge manda la clave **sin codificar** (el emulador sí; S3 → SQS directo la codifica con
+  `+`) y si sobrescribir da un solo `Object Created`; GCP, que la notificación lleva el recurso del
+  objeto en `JSON_API_V1` también al borrar y el par FINALIZE + DELETE al sobrescribir. Medir la
+  latencia subida → indexado en las tres.
+
 ## Fase 4 · Retrieval ([doc](fase-4-retrieval.md))
 
 Requiere antes los pendientes de las fases 2 y 3.

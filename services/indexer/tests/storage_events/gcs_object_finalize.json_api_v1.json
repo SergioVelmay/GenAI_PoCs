@@ -1,0 +1,21 @@
+{
+  "kind": "storage#object",
+  "id": "genaipocs-dev-documents/faq/faq-accessibility-en.md/1765104463123456",
+  "selfLink": "https://www.googleapis.com/storage/v1/b/genaipocs-dev-documents/o/faq%2Ffaq-accessibility-en.md",
+  "name": "faq/faq-accessibility-en.md",
+  "bucket": "genaipocs-dev-documents",
+  "generation": "1765104463123456",
+  "metageneration": "1",
+  "contentType": "text/markdown",
+  "timeCreated": "2026-12-07T10:47:43.123Z",
+  "updated": "2026-12-07T10:47:43.123Z",
+  "storageClass": "STANDARD",
+  "size": "524",
+  "md5Hash": "NwOz7hqMnAcRaatMaqp7Qg==",
+  "crc32c": "yZRlqg==",
+  "etag": "CMDh0Zq0kZEDEAE=",
+  "metadata": {
+    "acl": "public",
+    "language": "en"
+  }
+}
