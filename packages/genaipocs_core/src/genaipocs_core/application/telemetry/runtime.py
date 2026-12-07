@@ -114,6 +114,14 @@ class NullTelemetry:
     def content(self, text: str) -> str | None:
         return None
 
+    def evaluating(self) -> bool:
+        return False
+
+    def evaluation_event(
+        self, span: SpanPort, *, model: str, input_messages: str, output_messages: str
+    ) -> None:
+        return None
+
 
 @contextmanager
 def _null_span() -> Iterator[SpanPort]:

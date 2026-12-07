@@ -296,6 +296,11 @@ class TelemetrySettings(BaseModel):
     sample_ratio: float = Field(default=1.0, ge=0.0, le=1.0)
     # Guardar prompts y respuestas en los spans (redactados). Más PII y más volumen: opt-in.
     capture_content: bool = False
+    # Canal de evaluación (12.P6): nombre del agente (`gen_ai.agent.name`) cuyas llamadas al
+    # modelo emiten, redactadas, un evento `gen_ai.client.inference.operation.details` por el
+    # pipeline de logs (scope `genaipocs.evaluation`). Es lo que leen AgentCore Evaluations y los
+    # Online Monitors. Los spans siguen sin contenido. Vacío = apagado.
+    eval_agent: str = ""
     # Cada cuánto se envían las métricas al collector (fase 11.4).
     metrics_interval_seconds: float = Field(default=15.0, gt=0)
     # text: para leer en local. json: una línea JSON con trace_id/span_id (Azure, AWS).

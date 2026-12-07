@@ -6,6 +6,8 @@ mismo span sirve a Jaeger, a App Insights, a X-Ray y a Langfuse (el collector lo
 
 El contenido de los mensajes solo se guarda si la telemetría lo permite (`content()`, con
 `TELEMETRY__CAPTURE_CONTENT=true`), y redactado: es la parte con más PII y la que más pesa.
+Aparte, el canal de evaluación (12.P6, `TELEMETRY__EVAL_AGENT`) emite el contenido del agente
+evaluado, también redactado, como registro de log enlazado al span, no dentro de él.
 """
 
 from __future__ import annotations
@@ -75,11 +77,19 @@ def _output_messages(response: LLMResponse) -> str:
 
 class _SpanGeneration:
     def __init__(
-        self, span: SpanPort, telemetry: TelemetryPort, metric_attributes: dict[str, AttributeValue]
+        self,
+        span: SpanPort,
+        telemetry: TelemetryPort,
+        metric_attributes: dict[str, AttributeValue],
+        *,
+        evaluation_input: str | None = None,
     ) -> None:
         self._span = span
         self._telemetry = telemetry
         self._metric_attributes = metric_attributes
+        # Mensajes de entrada para el canal de evaluación (12.P6), solo si el agente es el
+        # evaluado. Se decide al empezar: en streaming, `finish` puede ir en otra tarea.
+        self._evaluation_input = evaluation_input
         self._started = time.perf_counter()
 
     def first_token(self) -> None:
@@ -107,6 +117,14 @@ class _SpanGeneration:
             attributes[genai.OUTPUT_MESSAGES] = output
             attributes[genai.LANGFUSE_OUTPUT] = output
         span.set_attributes(attributes)
+        if self._evaluation_input is not None:
+            # Antes de cerrar el span: el evento lleva su contexto (trace_id y span_id).
+            self._telemetry.evaluation_event(
+                span,
+                model=response.model,
+                input_messages=self._evaluation_input,
+                output_messages=_output_messages(response),
+            )
         span.end()
         metrics.llm_call(
             seconds=time.perf_counter() - self._started,
@@ -178,4 +196,7 @@ class TelemetryLLMTracer:
         }
         if genai.PROVIDER_NAME in attributes:
             metric_attributes[genai.PROVIDER_NAME] = attributes[genai.PROVIDER_NAME]
-        return _SpanGeneration(span, telemetry, metric_attributes)
+        evaluation_input = _input_messages(messages) if telemetry.evaluating() else None
+        return _SpanGeneration(
+            span, telemetry, metric_attributes, evaluation_input=evaluation_input
+        )

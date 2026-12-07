@@ -23,6 +23,13 @@ processors:
     spike_limit_mib: 100
   batch:
     timeout: 2s
+  # Canal de evaluación (12.P6): por el pipeline de logs solo pasan los eventos del scope
+  # `genaipocs.evaluation`; cualquier otro log por OTLP se descarta.
+  filter/evaluation-only:
+    error_mode: ignore
+    logs:
+      log_record:
+        - instrumentation_scope.name != "genaipocs.evaluation"
   # Los backends genéricos no reciben prompts ni respuestas aunque un servicio los capture:
   # ese contenido solo va a Langfuse, que tiene su control de acceso por proyecto.
   attributes/no-content:
@@ -54,6 +61,10 @@ processors:
           - delete_key(attributes, "gen_ai.system_instructions")
 
 exporters:
+  # Canal de evaluación (12.P6): en local no hay evaluador gestionado; el collector solo cuenta
+  # los eventos (`basic`, sin contenido) para probar el pipeline de punta a punta.
+  debug/evaluation:
+    verbosity: basic
   otlp_grpc/jaeger:
     endpoint: jaeger:4317
     tls:
@@ -84,3 +95,7 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/evaluation-only, batch]
+      exporters: [debug/evaluation]

@@ -142,3 +142,17 @@ class TelemetryPort(Protocol):
         """Texto apto para un atributo (prompt, argumentos, resultado): redactado si la captura
         de contenido está activa; `None` si no lo está (y entonces no se guarda)."""
         ...
+
+    # Canal de evaluación (pasada 12.P6): el contenido de un turno para los evaluadores
+    # gestionados (AgentCore Evaluations, Online Monitors), fuera de los spans.
+    def evaluating(self) -> bool:
+        """¿El agente que se ejecuta ahora es el que se evalúa? Barato: se pregunta antes de
+        serializar los mensajes."""
+        ...
+
+    def evaluation_event(
+        self, span: SpanPort, *, model: str, input_messages: str, output_messages: str
+    ) -> None:
+        """Emite, redactado y enlazado a `span` (el `chat`), el evento de la llamada al modelo.
+        Sin el canal activo no hace nada."""
+        ...

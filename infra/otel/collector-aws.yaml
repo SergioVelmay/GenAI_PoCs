@@ -6,7 +6,10 @@
 #   servicios ──OTLP──▶ collector ──OTLP + SigV4──▶ X-Ray (Transaction Search: spans en el
 #                                 │                 grupo de logs aws/spans, con todos los
 #                                 │                 atributos gen_ai.* sin traducir)
-#                                 └──EMF──────────▶ CloudWatch Logs → métricas Genaipocs/GenAI
+#                                 ├──EMF──────────▶ CloudWatch Logs → métricas Genaipocs/GenAI
+#                                 └──OTLP + SigV4──▶ CloudWatch Logs /genaipocs/<env>/agent-eval
+#                                                   (canal de evaluación, 12.P6: 7 días, lo lee
+#                                                   AgentCore Evaluations)
 #
 # Por qué OTLP a X-Ray y no el exporter `awsxray`: el formato de segmentos de X-Ray solo indexa
 # unas pocas anotaciones y convierte el resto en metadatos; el endpoint OTLP guarda el span tal
@@ -24,6 +27,10 @@ extensions:
   sigv4auth/xray:
     region: ${env:AWS_REGION}
     service: xray
+  # Endpoint OTLP de CloudWatch Logs (servicio `logs`): el del canal de evaluación.
+  sigv4auth/logs:
+    region: ${env:AWS_REGION}
+    service: logs
 
 receivers:
   otlp:
@@ -67,6 +74,14 @@ processors:
           - delete_key(attributes, "gen_ai.input.messages")
           - delete_key(attributes, "gen_ai.output.messages")
           - delete_key(attributes, "gen_ai.system_instructions")
+  # Canal de evaluación (12.P6): por el pipeline de logs solo pasan los eventos del scope
+  # `genaipocs.evaluation` (contenido ya redactado del agente evaluado, TELEMETRY__EVAL_AGENT).
+  # Cualquier otro log por OTLP se descarta: el contenido no tiene otra puerta de salida.
+  filter/evaluation-only:
+    error_mode: ignore
+    logs:
+      log_record:
+        - instrumentation_scope.name != "genaipocs.evaluation"
   resourcedetection:
     detectors: [env, ecs, ec2]
     timeout: 2s
@@ -77,6 +92,17 @@ exporters:
     traces_endpoint: https://xray.${env:AWS_REGION}.amazonaws.com/v1/traces
     auth:
       authenticator: sigv4auth/xray
+    compression: gzip
+
+  # Canal de evaluación (12.P6): log group propio con retención corta (online_eval.tf). Lo
+  # añade la configuración de evaluación online de AgentCore a sus fuentes, junto a aws/spans.
+  otlphttp/evaluation:
+    logs_endpoint: https://logs.${env:AWS_REGION}.amazonaws.com/v1/logs
+    headers:
+      x-aws-log-group: /genaipocs/${env:ENVIRONMENT}/agent-eval
+      x-aws-log-stream: default
+    auth:
+      authenticator: sigv4auth/logs
     compression: gzip
 
   # Métricas como EMF: CloudWatch las extrae de los logs. Cada combinación de dimensiones es una
@@ -113,7 +139,7 @@ exporters:
           - ^messaging\..*
 
 service:
-  extensions: [health_check, sigv4auth/xray]
+  extensions: [health_check, sigv4auth/xray, sigv4auth/logs]
   pipelines:
     traces:
       receivers: [otlp]
@@ -123,3 +149,7 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, resourcedetection, batch]
       exporters: [awsemf]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/evaluation-only, resourcedetection, batch]
+      exporters: [otlphttp/evaluation]

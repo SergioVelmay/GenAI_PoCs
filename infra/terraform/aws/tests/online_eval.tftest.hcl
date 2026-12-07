@@ -26,6 +26,13 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_cloudwatch_log_group" {
+    override_during = plan
+    defaults = {
+      arn = "arn:aws:logs:eu-west-1:000000000000:log-group:/genaipocs/dev/agent-eval"
+    }
+  }
+
   mock_resource "aws_bedrockagentcore_agent_runtime" {
     override_during = plan
     defaults = {
@@ -45,7 +52,7 @@ run "online_eval_disabled_by_default" {
   command = plan
 
   assert {
-    condition     = length(aws_bedrockagentcore_online_evaluation_config.booking) == 0 && output.online_eval == null
+    condition     = length(aws_bedrockagentcore_online_evaluation_config.booking) == 0 && length(aws_cloudwatch_log_group.agent_eval) == 0 && output.online_eval == null
     error_message = "Sin online_eval_enabled no hay configuración, rol ni coste."
   }
 }
@@ -94,6 +101,15 @@ run "config_follows_the_common_spec" {
       && contains(aws_bedrockagentcore_online_evaluation_config.booking[0].data_source_config[0].cloudwatch_logs[0].log_group_names, "/aws/bedrock-agentcore/runtimes/genaipocs_dev_booking-test-DEFAULT")
     )
     error_message = "Lee las trazas del Runtime del booking agent (<runtime>.DEFAULT)."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.agent_eval[0].name == "/genaipocs/dev/agent-eval"
+      && aws_cloudwatch_log_group.agent_eval[0].retention_in_days == 7
+      && contains(aws_bedrockagentcore_online_evaluation_config.booking[0].data_source_config[0].cloudwatch_logs[0].log_group_names, "/genaipocs/dev/agent-eval")
+    )
+    error_message = "Canal de evaluación (12.P6): log group propio de 7 días entre las fuentes de la evaluación."
   }
 
   assert {

@@ -54,9 +54,13 @@ data "aws_iam_policy_document" "otel_collector" {
   }
 
   statement {
-    sid       = "LogsAndEmfMetrics"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
-    resources = [for g in concat(aws_cloudwatch_log_group.app, aws_cloudwatch_log_group.metrics) : "${g.arn}:*"]
+    sid     = "LogsAndEmfMetrics"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+    # Más el canal de evaluación (12.P6, online_eval.tf), al que escribe por el endpoint OTLP.
+    resources = [
+      for g in concat(aws_cloudwatch_log_group.app, aws_cloudwatch_log_group.metrics, aws_cloudwatch_log_group.agent_eval) :
+      "${g.arn}:*"
+    ]
   }
 }
 

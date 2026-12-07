@@ -31,6 +31,14 @@ mock_provider "google" {
 
 mock_provider "google-beta" {}
 
+override_resource {
+  target          = google_logging_project_bucket_config.agent_eval
+  override_during = plan
+  values = {
+    id = "projects/genaipocs-test/locations/global/buckets/genaipocs-dev-agent-eval"
+  }
+}
+
 variables {
   project_id                   = "genaipocs-test"
   billing_account              = "000000-000000-000000"
@@ -43,7 +51,7 @@ run "online_eval_disabled_by_default" {
   command = plan
 
   assert {
-    condition     = length(google_vertex_ai_online_evaluator.booking) == 0 && output.online_eval == null
+    condition     = length(google_vertex_ai_online_evaluator.booking) == 0 && length(google_logging_project_bucket_config.agent_eval) == 0 && output.online_eval == null
     error_message = "Sin online_eval_enabled no hay Online Monitor ni coste."
   }
 }
@@ -99,5 +107,16 @@ run "monitor_follows_the_common_spec" {
       && length(google_vertex_ai_online_evaluator.booking[0].cloud_observability[0].trace_scope) == 1
     )
     error_message = "Ámbito de traza (turno a turno) con la convención GenAI 1.39.0."
+  }
+
+  assert {
+    condition = (
+      google_logging_project_bucket_config.agent_eval[0].retention_days == 7
+      && google_logging_project_sink.agent_eval[0].filter == google_logging_project_exclusion.agent_eval[0].filter
+      && google_logging_project_sink.agent_eval[0].filter == "log_id(\"gen_ai.client.inference.operation.details\")"
+      && google_logging_project_sink.agent_eval[0].destination == "logging.googleapis.com/projects/genaipocs-test/locations/global/buckets/genaipocs-dev-agent-eval"
+      && google_vertex_ai_online_evaluator.booking[0].cloud_observability[0].log_view == "projects/genaipocs-test/locations/global/buckets/genaipocs-dev-agent-eval/views/_AllLogs"
+    )
+    error_message = "Canal de evaluación (12.P6): bucket de 7 días, fuera de _Default, y la vista que lee el monitor."
   }
 }

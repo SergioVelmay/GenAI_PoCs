@@ -549,7 +549,8 @@ Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
 | 12.P2 | `50ce153` | Prompts en Foundry como *prompt agents* versionados (`publish --store azure`), con un doble sobre los modelos reales del SDK y un `Protocol` que mypy contrasta con `azure-ai-projects` 2.4 |
 | 12.P3 | `335bb8e` | MLflow gestionado con el mismo tracker: `--tracker sagemaker` (MLflow App serverless, SigV4) y `--tracker azureml` (sin plugin, token de Entra ID); probado con MLflow real contra un servidor REST local. Después, `b800dba` (`fix:`): SageMaker tampoco sube artefactos |
 | 12.P4 | `49153fa` | Terraform (`llmops_enabled`, desactivado): MLflow App, bucket, rol y política de LLMOps en AWS; workspace de Azure ML sin claves en Azure. `terraform test` con `mock_provider`; la App, sondeada en el AWS Emulator |
-| 12.P5 | (este commit) | Evaluación online gestionada desde una especificación común (`evals/online/booking-agent.yaml`): AgentCore Evaluations y Online Monitors con Terraform, evaluación continua de Foundry con un script. Cada criterio propio, a un evaluador predefinido de cada nube |
+| 12.P5 | `6a596df` | Evaluación online gestionada desde una especificación común (`evals/online/booking-agent.yaml`): AgentCore Evaluations y Online Monitors con Terraform, evaluación continua de Foundry con un script. Cada criterio propio, a un evaluador predefinido de cada nube |
+| 12.P6 | (este commit) | Canal de evaluación (`TELEMETRY__EVAL_AGENT`, apagado): solo el agente evaluado emite el contenido, redactado, como evento `gen_ai.client.inference.operation.details` por el pipeline de logs; destino de 7 días en AWS y GCP; los spans siguen sin contenido |
 
 ### 8.1 Verificación previa (06-12-2026)
 
@@ -806,8 +807,8 @@ Lo que se aprendió por el camino:
   CloudWatch. Los Online Monitors exigen los eventos `gen_ai.client.inference.operation.details`
   con `gen_ai.input.messages` y `gen_ai.output.messages` (`EVENT_ONLY`). La regla de la fase 11
   (`attributes/no-content`) los deja sin nada que juzgar. Foundry no tiene el problema: juzga las
-  respuestas que guarda el propio Agent Service. Sergio decidió un **canal de evaluación** (12.P6)
-  en lugar de aflojar la regla para todo.
+  respuestas que guarda el propio Agent Service. Sergio decidió un **canal de evaluación** (12.P6,
+  §8.7) en lugar de aflojar la regla para todo.
 - **Los ámbitos no se mezclan en GCP.** Un Online Monitor es de traza o de sesión, y las métricas
   predefinidas deben coincidir con el ámbito (`*_v1` de traza; `multi_turn_*` de sesión). Se usa
   el de traza: el juez de la 12.3 y los evaluadores de AWS y Azure también juzgan turno a turno.
@@ -831,6 +832,68 @@ Verificación (coste 0):
     cambia, una nueva y la regla apunta a ella.
 - `terraform test` en las tres nubes: AWS 26, Azure 24 y GCP 35, con tres pruebas nuevas en cada
   módulo.
+
+### 8.7 12.P6 · Canal de evaluación
+
+La 12.P5 dejó a AgentCore Evaluations y a los Online Monitors **sin nada que juzgar**: leen el
+contenido de los turnos en la telemetría, y la regla de la fase 11 lo borra. Había dos salidas:
+aflojar la regla (el contenido en todos los spans, a todos los backends y con la retención de las
+trazas) o abrir **una puerta estrecha** solo para lo que se evalúa. Sergio eligió la segunda
+(decisión 5 de la PR): es la excepción documentada a la regla de la fase 11.
+
+```mermaid
+flowchart LR
+    A["booking agent<br/>(TELEMETRY__EVAL_AGENT)"] -->|"spans sin contenido"| C[Collector]
+    A -->|"evento redactado<br/>scope genaipocs.evaluation"| C
+    C -->|"trazas: attributes/no-content"| T["X-Ray / Cloud Trace"]
+    C -->|"logs: filter/evaluation-only"| L["agent-eval (7 días)<br/>CloudWatch Logs / bucket de Cloud Logging"]
+    T --> E["AgentCore Evaluations<br/>Online Monitor"]
+    L --> E
+```
+
+Las cinco barreras, de dentro afuera:
+
+| Barrera | Dónde | Qué garantiza |
+|---|---|---|
+| Flag apagado | `TELEMETRY__EVAL_AGENT` vacío por defecto | Sin configurarlo, ningún proceso emite contenido |
+| Solo un agente | `OTelTelemetry.evaluating()` compara `current_agent()` (lo fija `TracedAgent`) con el flag | El triaje o el orquestador no se cuelan aunque compartan proceso |
+| Redactado | `evaluation_event` pasa entrada y salida por el redactor de PII del proceso | El evaluador gestionado ve lo mismo que el juez propio de la 12.3 |
+| Scope propio | Proveedor de logs **no global**, con scope `genaipocs.evaluation`; los collectors solo dejan pasar ese scope (`filter/evaluation-only`) | Ningún otro log (un framework con contenido sin redactar) sale por OTLP |
+| Destino propio | AWS: log group `/genaipocs/<env>/agent-eval` de 7 días, añadido a las fuentes de AgentCore. GCP: bucket `<nombre>-agent-eval` de 7 días con su sink, excluido de `_Default` (30 días), y `log_view` del Online Monitor | El contenido no vive en los almacenes generales ni más de una semana |
+
+Por qué un **registro de log** y no un atributo o un evento del span: los spans siguen limpios para
+todos los backends (la regla de la fase 11 no cambia), el evento se une a su traza por
+`trace_id`/`span_id` (se emite con el contexto del `chat` antes de cerrarlo) y el collector lo
+separa por scope sin tocar el pipeline de trazas. Es además lo que piden los dos servicios: los
+Online Monitors leen `gen_ai.client.inference.operation.details` (`EVENT_ONLY`) y la Telemetry API
+usa el nombre del evento como `logName`, que es lo que filtran el sink y la exclusión.
+
+Azure no lo necesita: la evaluación continua de Foundry juzga las respuestas que guarda el propio
+Agent Service. Allí `TELEMETRY__EVAL_AGENT` se queda vacío (su collector no tiene pipeline de logs).
+
+Lo que se aprendió por el camino:
+- **La decisión de evaluar se toma al empezar la llamada**, no al terminarla: en streaming, el
+  cierre puede ir en otra tarea. `_SpanGeneration` guarda la entrada serializada solo si
+  `evaluating()` era cierto; el resto de llamadas no paga ni la serialización.
+- **El proveedor de logs no es global.** Si lo fuera, cualquier librería que use el API de logs de
+  OTel podría escribir por el canal; el filtro del collector es la segunda barrera, no la primera.
+- **Los contenedores gestionados aún no envuelven el agente en `TracedAgent`** (`create_runtime_app`
+  de AgentCore y Agent Runtime): sin `agent_scope`, el canal no emite. Es trabajo de las fases 13 y
+  15, apuntado en pendientes junto con `TELEMETRY__SERVICE_NAME` = `<runtime>.DEFAULT` en AgentCore.
+
+Verificación (coste 0):
+- 6 tests nuevos (`test_evaluation_channel.py`) con el exportador de logs en memoria:
+  - solo emite dentro del `agent_scope` del agente evaluado;
+  - el contenido va redactado y enlazado al span `chat`, y el span sigue sin contenido;
+  - en streaming, un solo evento;
+  - apagado por defecto;
+  - el recurso del servicio viaja en el evento;
+  - sin exportador no se abre el canal.
+- Collectors de local, AWS y GCP validados con `otelcol-contrib` 0.163.1 (como la CI).
+- **E2E con el collector local real** (`docker compose --profile telemetry`): de tres envíos (un turno
+  del agente evaluado, uno sin agente y un log de otro scope) llega **un** registro al exportador.
+- `terraform test`: AWS 26 y GCP 35, con aserciones nuevas para el log group y el bucket, el sink,
+  la exclusión y la vista.
 
 ## 9. Preguntas y respuestas
 

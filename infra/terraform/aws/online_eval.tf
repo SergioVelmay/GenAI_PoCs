@@ -9,8 +9,10 @@
 # (online_eval.tf del módulo de GCP).
 #
 # El servicio juzga lo que hay en CloudWatch Logs: necesita el contenido (prompts y respuestas)
-# de los turnos, que nuestros collectors borran. Hasta el canal de evaluación (12.P6) los
-# evaluadores no tendrían qué juzgar.
+# de los turnos, que nuestros collectors borran de los spans. Lo pone el canal de evaluación
+# (12.P6): con TELEMETRY__EVAL_AGENT, el agente evaluado emite cada llamada al modelo, redactada,
+# como evento gen_ai.client.inference.operation.details, y el collector la escribe por OTLP en el
+# log group agent-eval (7 días), que se añade aquí a las fuentes.
 #
 # Hueco del AWS Emulator 1.0.569: crea la configuración, pero DeleteOnlineEvaluationConfig
 # responde NotImplemented: se prueba con mock_provider (tests/online_eval.tftest.hcl).
@@ -18,6 +20,16 @@
 locals {
   online_eval      = var.online_eval_enabled && local.agentcore_runtime == 1 ? 1 : 0
   online_eval_spec = jsondecode(file("${path.module}/generated/online_eval.json"))
+}
+
+# ---------- Canal de evaluación (12.P6): el único sitio con contenido, y por poco tiempo ----------
+
+resource "aws_cloudwatch_log_group" "agent_eval" {
+  count = local.online_eval
+  name  = "/genaipocs/${var.environment}/agent-eval"
+  # Lo justo para que el servicio evalúe las sesiones (se cierran a los 15 min) y para revisar
+  # un veredicto raro; los resultados viven en su propio log group.
+  retention_in_days = 7
 }
 
 # ---------- Rol que asume el servicio para leer las trazas y escribir los resultados ----------
@@ -105,10 +117,11 @@ resource "aws_bedrockagentcore_online_evaluation_config" "booking" {
 
   data_source_config {
     cloudwatch_logs {
-      # Spans (Transaction Search) y los logs del propio Runtime.
+      # Spans (Transaction Search), los logs del propio Runtime y el canal de evaluación.
       log_group_names = [
         "aws/spans",
         "/aws/bedrock-agentcore/runtimes/${aws_bedrockagentcore_agent_runtime.booking[0].agent_runtime_id}-DEFAULT",
+        aws_cloudwatch_log_group.agent_eval[0].name,
       ]
       # En AgentCore Runtime, service.name es <runtime>.<endpoint>.
       service_names = ["${local.agentcore_name}.DEFAULT"]
