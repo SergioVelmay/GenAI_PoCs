@@ -551,7 +551,7 @@ Coste 0: dobles, el AWS Emulator y `terraform test`. Lo real va a
 | 12.P4 | `49153fa` | Terraform (`llmops_enabled`, desactivado): MLflow App, bucket, rol y política de LLMOps en AWS; workspace de Azure ML sin claves en Azure. `terraform test` con `mock_provider`; la App, sondeada en el AWS Emulator |
 | 12.P5 | `6a596df` | Evaluación online gestionada desde una especificación común (`evals/online/booking-agent.yaml`): AgentCore Evaluations y Online Monitors con Terraform, evaluación continua de Foundry con un script. Cada criterio propio, a un evaluador predefinido de cada nube |
 | 12.P6 | `e38a409` | Canal de evaluación (`TELEMETRY__EVAL_AGENT`, apagado): solo el agente evaluado emite el contenido, redactado, como evento `gen_ai.client.inference.operation.details` por el pipeline de logs; destino de 7 días en AWS y GCP; los spans siguen sin contenido |
-| 12.P7 | (este commit) | Cierre: comparativa de las tres nubes, recomendación, preguntas y respuestas, chuleta, estado y lecciones |
+| 12.P7 | `98eac34` | Cierre: comparativa de las tres nubes, recomendación, preguntas y respuestas, chuleta, estado y lecciones |
 
 ### 8.1 Verificación previa (06-12-2026)
 
