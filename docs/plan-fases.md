@@ -200,7 +200,7 @@ dobles en local y coste 0.
   en un hilo (`AIOProducer` no admite cabeceras) y temas de MSK Serverless con AdminClient (sus
   APIs de temas son solo de clústeres provisionados). Queda la 4.P, que se decide antes de la
   fase 13.
-- **4.P (en curso, desde el 07-12-2026):** subfases acordadas con Sergio: 4.P1 retrieval en vivo
+- **4.P (✅ Hecha\*, 07-12-2026, PR #29):** subfases acordadas con Sergio: 4.P1 retrieval en vivo
   sobre PostgreSQL (`PgRetrieval`: léxico con `tsvector`, vector e híbrida con RRF en SQL), 4.P2
   índices gestionados (HNSW, DiskANN y ScaNN) y autenticación sin contraseña, 4.P3 su Terraform
   (Aurora serverless, Flexible Server y AlloyDB), 4.P4 Cosmos DB for NoSQL (vector, full-text e
@@ -209,7 +209,13 @@ dobles en local y coste 0.
   lo cubre. **Cambio del plan** (decisión de Sergio): GraphRAG sale de la pasada y pasa a la
   [fase 16+](#fase-16--extras) (Neptune Analytics se cobra por horas y Azure no tiene equivalente
   gestionado). DocumentDB y Firestore se documentan como equivalentes de Cosmos DB, sin
-  adaptador, y no se usa AlloyDB Omni en local (licencia).
+  adaptador, y no se usa AlloyDB Omni en local (licencia). **Resultados (local, golden v2,
+  `hashing`):** la híbrida de PostgreSQL es la mejor (MRR 0,981 frente a 0,953 en memoria) y el
+  vector es idéntico en memoria, PostgreSQL y Cosmos (0,974). Hallazgos: `ts_rank_cd` no es BM25
+  (falla «Los Angeles» en español), el emulador de Cosmos no tiene full-text y su DiskANN filtra
+  después del `TOP` (distancia exacta en local), su imagen trae una EULA que la documentación no
+  menciona y azurerm no admite la *capability* del full-text en español (`azapi`). Con la 4.P se
+  cierra la pasada de paridad; lo siguiente es la fase 13.
 - **Detalle**, comprobación contra el repo y lo que se queda en los despliegues:
   [conectores-candidatos.md](conectores-candidatos.md).
 - **Cubre:** equivalencia de nubes (Azure → AWS → GCP) con código, no solo con chuletas.

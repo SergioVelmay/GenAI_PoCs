@@ -339,6 +339,12 @@ los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerl
   (si no, activar *New features for full-text search* en el portal) y que un segundo `plan` no
   tiene cambios; que el rol de datos basta para la ingesta (sin claves) y cuánto tarda en
   propagarse; y `terraform destroy` al terminar.
+- [ ] **Comparativa de la 4.P6 en la nube**, con las bases de datos anteriores vivas y los
+  embeddings de la ingesta (no `hashing`): `pgvector` con HNSW, DiskANN y ScaNN, y `cosmos` en
+  `bm25`, `vector` e `hybrid`, con el golden v2. Hoy `rag_evals/databases.py` solo acepta el
+  PostgreSQL de Docker y el emulador (a propósito: crea y borra un índice temporal); para la
+  nube hace falta un modo explícito contra el índice ya cargado. Comprobar si la híbrida de
+  Cosmos (BM25 real) mejora a la de PostgreSQL en las preguntas de «Los Angeles».
 
 ## Fase 5 · Evals ([doc](fase-5-evals.md))
 

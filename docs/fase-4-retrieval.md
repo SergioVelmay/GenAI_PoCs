@@ -12,7 +12,7 @@ mismo contrato en los tres carriles (gestionado, SDK nativo y framework) y en la
 | Carril A Azure | `a9b9fc1` | Foundry IQ y Agent Service (offline) |
 | Composición cloud | `1bd0633` | Composición cloud explícita, rutas `/managed/*` y aprovisionamiento de Foundry IQ |
 | 4.G1–4.G3 | `0b3e2c3`, `248d2ba`, `9beaf31` | Pasada GCP ([sección GCP](#gcp-pasada-4g)); cierre en `2209ca2` |
-| 4.P1–4.P7 | (en curso) | Pasada de paridad ([sección Paridad](#paridad-pasada-4p)): retrieval en vivo sobre PostgreSQL y Cosmos DB |
+| 4.P1–4.P7 | `03ec47f`…`3de98be` y cierre | Pasada de paridad ([sección Paridad](#paridad-pasada-4p)): retrieval en vivo sobre PostgreSQL y Cosmos DB |
 
 ## Arquitectura
 
@@ -832,7 +832,8 @@ cambian. Coste 0: Docker y dobles; lo real va a [pendientes](pendientes-cloud.md
 | 4.P3 | `b7c92ac` | Terraform de Aurora serverless, Flexible Server y AlloyDB (`vector_db_enabled`, desactivado), solo IAM y TLS, acceso para una IP; Aurora probada en el AWS Emulator |
 | 4.P4 | `a038512` | Cosmos DB for NoSQL: `CosmosVectorStore` (ingesta) y `CosmosRetrieval` (vector DiskANN, BM25 y RRF en el servidor), emulador vNext fijado con candado de EULA |
 | 4.P5 | `c8ba2e7` | Terraform de Cosmos DB (`cosmos_enabled`, desactivado): cuenta serverless solo con Entra ID, contenedor con `azapi` y las políticas de Python, rol de datos y full-text en español (preview) |
-| 4.P6 | (este) | Comparativa con el golden de la fase 5: los mismos chunks en memoria, en PostgreSQL y en el emulador de Cosmos (`--engine pgvector --engine cosmos`) |
+| 4.P6 | `3de98be` | Comparativa con el golden de la fase 5: los mismos chunks en memoria, en PostgreSQL y en el emulador de Cosmos (`--engine pgvector --engine cosmos`) |
+| 4.P7 | (este) | Cierre: comparativa de las tres nubes, decisiones y límites, preguntas y respuestas, pendientes y estado |
 
 ```mermaid
 flowchart LR
@@ -1146,6 +1147,52 @@ distancia exacta.)
 - **Cosmos solo puede compararse en vector** en local; su BM25 (que sí es BM25) y su RRF, en la
   nube (pendientes de la 4.P5), con las mismas evals.
 
+### Comparativa de las tres nubes
+
+El carril B de la pasada es **el mismo código en las tres nubes**: `PgRetrieval` cambia solo el
+índice ANN (`POSTGRES__VECTOR_INDEX`) y la autenticación (`POSTGRES__AUTH`); `CosmosRetrieval` es
+de Azure, y en AWS y GCP su papel lo harían DocumentDB y Firestore, sin adaptador.
+
+| | AWS | Azure | GCP |
+|---|---|---|---|
+| PostgreSQL gestionado con vectores (4.P3) | Aurora PostgreSQL serverless v2 (pausa a 0 ACU) | Flexible Server (Burstable B1ms) | AlloyDB (clúster TRIAL); Cloud SQL como alternativa |
+| Índice ANN (4.P2) | HNSW de pgvector (`hnsw.iterative_scan`) | DiskANN (`pg_diskann`: `diskann.l_value_is`, `relaxed_order`) | ScaNN (`alloydb_scann`, creado después de la carga) |
+| Búsqueda léxica | `tsvector` + `ts_rank_cd` (igual en las tres: es PostgreSQL) | Igual | Igual |
+| Conexión sin contraseña (4.P2) | Token de IAM de RDS (15 min, rol `rds_iam`) | Token de Entra ID (`pgaadauth_create_principal`) | Token OAuth de IAM de AlloyDB (usuario = correo) |
+| Base de datos de documentos con vectores | DocumentDB (solo vector; sin adaptador) | **Cosmos DB for NoSQL**: vector DiskANN, BM25 y RRF en el motor (4.P4) | Firestore (solo vector KNN; sin adaptador) |
+| Terraform (desactivado por defecto) | `vector_db.tf` | `vector_db.tf`, `cosmos.tf` (contenedor con `azapi`) | `vector_db.tf` |
+| Local, coste 0 | pgvector en Docker (todo); Aurora en el AWS Emulator (plan y apply) | pgvector en Docker; emulador vNext de Cosmos (solo vector, EULA) | pgvector en Docker (sin AlloyDB Omni) |
+
+Por carriles: el **A** (Foundry IQ, Bedrock KB, RAG Engine y Agent Search) no cambia en la 4.P;
+el **B** suma `pgvector` y `cosmos` a `RETRIEVAL__BACKEND` (antes: `local`, `azure_search` y
+`gcp_vector_search`), y con ello AWS tiene por fin un carril B en el servicio; el **C**
+(LlamaIndex, 4.2) se queda como estaba: sus integraciones de PostgreSQL y Cosmos DB no aportan
+nada que los puertos no hagan ya.
+
+### Decisiones y límites
+
+- **Buscar en la base de datos que ya se opera**: un sistema menos que pagar, asegurar y
+  sincronizar, y la ACL en el mismo `WHERE` que el resto de los datos. El precio: sin ranker
+  semántico integrado (el reranker va aparte, con `RerankerPort`), y la relevancia léxica depende del motor (`ts_rank_cd` no es
+  BM25: 2 fallos sobre «Los Angeles» en la 4.P6 que la híbrida compensa).
+- **Errores explícitos, no degradaciones silenciosas**: el emulador de Cosmos no tiene full-text
+  ni RRF, así que `bm25` y `hybrid` responden 503 con el motivo en lugar de caer a vector; y en el
+  emulador se pide distancia exacta porque su DiskANN filtra después del `TOP` y perdía resultados.
+- **El contrato del contenedor vive en Python**: `container_definition` genera
+  `cosmos_container.json` y un test comprueba que Terraform aplica lo mismo; la política vectorial
+  es inmutable y cambiarla obliga a recrear y reindexar.
+- **Descartado o aplazado**: GraphRAG pasa a la [fase 16+](plan-fases.md#fase-16--extras) (Neptune
+  Analytics por horas, sin equivalente gestionado en Azure; cambio del plan); AlloyDB Omni en local
+  (licencia de desarrollo no comercial); adaptadores de DocumentDB y Firestore (solo vector, nada
+  que Cosmos no enseñe ya). `parent-child` en PostgreSQL es un N+1 (72 ms): un `get` por lotes
+  queda para cuando la latencia lo pida.
+- **Límites conocidos**: DiskANN de Cosmos solo construye el índice desde ~1000 vectores (con 131
+  chunks, también en la nube es búsqueda completa); el full-text en español es preview y el nombre
+  de su *capability* (`EnableNoSQLFullTextSearchPreviewFeatures`) sale de ejemplos de la
+  comunidad, no de la documentación; el filtrado de ScaNN y DiskANN con filtros selectivos, el
+  alta de usuarios IAM y la pausa de Aurora se comprueban en la nube
+  ([pendientes](pendientes-cloud.md#fase-4-paridad)).
+
 ## Pendiente con coste
 
 - Azure: hecho (18-10-2026, [resultados](#resultados-en-azure-18-10-2026)).
@@ -1153,6 +1200,9 @@ distancia exacta.)
   y repetir la comparativa ([pendientes-cloud.md](pendientes-cloud.md)).
 - GCP: Agent Retrieval con la Ranking API, RAG Engine y Agent Search, todos efímeros
   ([pendientes de la 4.G](pendientes-cloud.md#fase-4-gcp)).
+- Paridad (4.P): PostgreSQL sin contraseña e índices gestionados en las tres nubes, Cosmos DB
+  con BM25 e híbrida y la comparativa de la 4.P6 con embeddings reales, todo efímero
+  ([pendientes de la 4.P](pendientes-cloud.md#fase-4-paridad)).
 
 ## Preguntas y respuestas
 
