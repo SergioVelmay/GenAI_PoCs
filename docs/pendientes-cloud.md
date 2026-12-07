@@ -316,6 +316,19 @@ los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerl
   Comprobar con `EXPLAIN` que la búsqueda usa el índice, que con un filtro selectivo (p. ej.
   `document_id`) siguen llegando `top_k` resultados (DiskANN `relaxed_order`; ScaNN, filtrado
   *inline* o `scann.num_leaves_to_search` mayor) y el recall frente a HNSW con las evals de la 4.P6.
+- [ ] **Base de datos de cada nube** (4.P3), efímera: `vector_db_enabled = true` y
+  `vector_db_client_cidr` con la IP propia, `terraform apply`, `terraform output vector_db` al
+  `.env`, migraciones, ingesta, índice y búsqueda; después, `destroy`. Comprobar en cada una:
+  - **Aurora:** que la versión 17.4 existe en `eu-west-1` con pgvector ≥ 0.8
+    (`aws rds describe-db-engine-versions --engine aurora-postgresql`); el alta del usuario IAM con
+    el usuario maestro de Secrets Manager (`CREATE ROLE genaipocs_app LOGIN; GRANT rds_iam TO
+    genaipocs_app;` y los `GRANT` sobre las tablas) y que la pausa a 0 ACU llega con el servicio
+    parado.
+  - **Flexible Server:** que `pg_diskann` se puede crear en Burstable B1ms (si no, `vector_db_sku =
+    "GP_Standard_D2ds_v5"`, ~0,17 $/h) y el alta de identidades de aplicación con
+    `pgaadauth_create_principal`.
+  - **AlloyDB:** si el clúster TRIAL admite PSC e IP pública, `CREATE DATABASE genaipocs` (o
+    `POSTGRES__DATABASE=postgres`) y los `GRANT` al usuario de la app tras la migración.
 
 ## Fase 5 · Evals ([doc](fase-5-evals.md))
 

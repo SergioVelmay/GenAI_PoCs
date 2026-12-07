@@ -53,6 +53,7 @@ provider "aws" {
     iam                    = "https://127.0.0.1:9297"
     logs                   = "https://127.0.0.1:9297"
     pipes                  = "https://127.0.0.1:9297"
+    rds                    = "https://127.0.0.1:9297"
     s3                     = "https://127.0.0.1:9297"
     s3control              = "https://127.0.0.1:9297"
     s3vectors              = "https://127.0.0.1:9297"
@@ -235,5 +236,29 @@ run "mcp_gateway_without_targets" {
   assert {
     condition     = aws_bedrockagentcore_gateway.mcp[0].policy_engine_configuration[0].arn == aws_bedrockagentcore_policy_engine.mcp[0].policy_engine_arn
     error_message = "El gateway debe llevar el policy engine de Cedar."
+  }
+}
+
+# 4.P3: Aurora PostgreSQL serverless con IAM para PgRetrieval (crear y borrar el clúster, el grupo
+# de parámetros con TLS obligatorio y la política rds-db:connect).
+run "vector_db" {
+  # Sin refresh: el estado aún tiene AgentCore del run anterior (ListTagsForResource da 501).
+  plan_options {
+    refresh = false
+  }
+
+  variables {
+    vector_db_enabled     = true
+    vector_db_client_cidr = "203.0.113.7/32"
+  }
+
+  assert {
+    condition     = aws_rds_cluster.vector_db[0].iam_database_authentication_enabled && aws_rds_cluster.vector_db[0].cluster_resource_id != ""
+    error_message = "Aurora con autenticación IAM y su resource id (lo usa la política rds-db:connect)."
+  }
+
+  assert {
+    condition     = output.vector_db.host != "" && output.vector_db.user == "genaipocs_app"
+    error_message = "El output da POSTGRES__HOST y POSTGRES__USER."
   }
 }

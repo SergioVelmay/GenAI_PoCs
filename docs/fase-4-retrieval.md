@@ -828,7 +828,8 @@ cambian. Coste 0: Docker y dobles; lo real va a [pendientes](pendientes-cloud.md
 | Subfase | Commit | Qué |
 |---|---|---|
 | 4.P1 | `03ec47f` | `PgRetrieval`: léxico (`tsvector`), vector (HNSW) e híbrida (RRF) en una consulta SQL, ACL y padres; `RETRIEVAL__BACKEND=pgvector` |
-| 4.P2 | (este) | Índice ANN de cada nube (HNSW, DiskANN, ScaNN: DDL y parámetros de sesión, `provision_vector_index.py`) y PostgreSQL sin contraseña (Entra ID, IAM de RDS, IAM de AlloyDB) |
+| 4.P2 | `b6234f7` | Índice ANN de cada nube (HNSW, DiskANN, ScaNN: DDL y parámetros de sesión, `provision_vector_index.py`) y PostgreSQL sin contraseña (Entra ID, IAM de RDS, IAM de AlloyDB) |
+| 4.P3 | (este) | Terraform de Aurora serverless, Flexible Server y AlloyDB (`vector_db_enabled`, desactivado), solo IAM y TLS, acceso para una IP; Aurora probada en el AWS Emulator |
 
 ```mermaid
 flowchart LR
@@ -845,6 +846,7 @@ flowchart LR
 | Composición | `services/retrieval/src/retrieval/cloud.py`, `settings.py` | `RETRIEVAL__BACKEND=pgvector` con cualquier encoder (hashing en local; en la nube, el de la ingesta) |
 | Índice ANN | `adapters/postgres/vector_index.py`, `scripts/provision_vector_index.py` | DDL y parámetros de sesión de HNSW, DiskANN y ScaNN (`POSTGRES__VECTOR_INDEX`) |
 | Conexión sin contraseña | `adapters/postgres/auth.py`, `database.py`, `migrations/env.py` | Token de la nube como contraseña de cada conexión nueva y TLS (`POSTGRES__AUTH`, `POSTGRES__SSL`) |
+| Base de datos de cada nube | `infra/terraform/{aws,azure,gcp}/vector_db.tf` | Aurora serverless, Flexible Server y AlloyDB con `vector_db_enabled` (desactivado); output `vector_db` con `POSTGRES__HOST` y `POSTGRES__USER` |
 
 ### Verificación previa (07-12-2026)
 
@@ -945,6 +947,52 @@ integración conecta con la contraseña servida por una función asíncrona (el 
 tokens) y otro comprueba que los parámetros de DiskANN en un servidor sin `pg_diskann` no rompen la
 consulta. Los tokens de las tres nubes se prueban con dobles de sus SDK.
 
+
+### 4.P3 · La base de datos de cada nube en Terraform
+
+```powershell
+# infra/terraform/<nube>/terraform.tfvars (ver .example); coste por horas: solo efímero
+vector_db_enabled     = true
+vector_db_client_cidr = "203.0.113.7/32"                      # tu IP pública, nunca 0.0.0.0/0
+terraform test                                                # plan simulado de las tres nubes
+terraform test -test-directory=tests-emulator                 # AWS: apply y destroy reales en el emulador
+terraform output vector_db                                    # POSTGRES__HOST, __DATABASE, __USER
+```
+
+| | AWS | Azure | GCP |
+|---|---|---|---|
+| Servicio | Aurora PostgreSQL serverless v2 (17.4) | Flexible Server (17), Burstable B1ms | AlloyDB (POSTGRES_17), primaria zonal de 2 vCPU |
+| Índice | HNSW (pgvector) | DiskANN (`azure.extensions = VECTOR,PG_DISKANN`) | ScaNN (`alloydb_scann`) |
+| Identidad | IAM de RDS: política `rds-db:connect` y `GRANT rds_iam` (a mano, con el usuario maestro de Secrets Manager) | Solo Entra ID: quien despliega es el administrador | Solo IAM: usuario de la cuenta de servicio de la app y desarrolladores como `alloydbsuperuser` |
+| Red | VPC por defecto, `publicly_accessible`, grupo de seguridad para una IP | Pública con regla de firewall para el rango del CIDR | PSC (sin VPC) e IP pública con red autorizada, sin Auth Proxy |
+| TLS | `rds.force_ssl = 1` | `require_secure_transport` (por defecto) | `ENCRYPTED_ONLY` |
+| Coste orientativo | ~0 en pausa (0 ACU tras 5 min); ~0,15 $/ACU·h encendida | ~0,02 $/h + disco (~17 $/mes) | ~0,3 $/h (~220 $/mes); o clúster TRIAL gratis 30 días |
+
+- **Tres bases de datos, un adaptador.** Lo que cambia entre nubes está en Terraform y en tres
+  variables (`POSTGRES__AUTH`, `POSTGRES__VECTOR_INDEX`, `POSTGRES__HOST`); `PgRetrieval` y la
+  ingesta son los mismos.
+- **Ninguna contraseña de aplicación existe.** Aurora guarda la del usuario maestro en Secrets
+  Manager (`manage_master_user_password`: nunca en el estado ni en el `.env`) y solo sirve para el
+  alta del usuario IAM; Flexible Server y AlloyDB ni siquiera tienen contraseña
+  (`password_auth_enabled = false`, `alloydb.iam_authentication`).
+- **Pública, pero para una IP y con TLS.** Hasta las fases 13–15 no hay red privada ni servicios
+  desplegados que la usen: se prueba desde el equipo de quien despliega. Una `precondition` rechaza
+  un CIDR inválido o `0.0.0.0/0` en las tres nubes.
+- **Aurora es la única que escala a cero.** Con `min_capacity = 0` se pausa tras 5 minutos sin
+  conexiones; Flexible Server se puede parar 7 días (el disco se sigue pagando) y AlloyDB cobra por
+  horas mientras existe. Por eso las tres van desactivadas y son efímeras.
+- **AlloyDB sin VPC.** Private Service Connect en lugar de emparejar la VPC (no hay rangos que
+  reservar) y la IP pública, que exige `password.enforce_complexity` aunque no haya contraseñas.
+  AlloyDB no tiene recurso de base de datos: se usa `postgres` (o `CREATE DATABASE`).
+- **`for_each` con claves fijas.** Los permisos de login de AlloyDB se indexan por `app` y por el
+  miembro de cada desarrollador, no por el correo de la cuenta de servicio: en un proyecto nuevo
+  ese correo no se conoce en el plan y `for_each` no admite claves desconocidas.
+
+Resultado (07-12-2026): `terraform test` de las tres nubes en verde (plan simulado: desactivado por
+defecto, `precondition` de la IP y del administrador, IAM, TLS, red y outputs). Aurora entra en el
+`apply` y `destroy` **reales** del AWS Emulator (`run "vector_db"`, 8/8): el emulador validó el
+nombre del usuario maestro como AWS (`MasterUsername` solo admite letras y números; `genaipocs_admin`
+fallaba) y se corrigió antes de llegar a la nube.
 
 ## Pendiente con coste
 

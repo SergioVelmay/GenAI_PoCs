@@ -50,6 +50,7 @@ variable "services" {
     # Pasada GCP (2.G–12.G): habilitar una API es gratis; se paga el uso.
     "agentidentity.googleapis.com",
     "agentregistry.googleapis.com",
+    "alloydb.googleapis.com", # 4.P3: carril B sobre PostgreSQL (el clúster, solo con vector_db_enabled)
     "aiplatform.googleapis.com",
     "apigee.googleapis.com",
     "cloudtrace.googleapis.com",
@@ -708,4 +709,27 @@ variable "online_eval_enabled" {
   description = "Online Monitor de Agent Platform sobre el booking agent (requiere Agent Runtime). Pago por evaluación."
   type        = bool
   default     = false
+}
+
+variable "vector_db_enabled" {
+  description = "Pasada 4.P3: AlloyDB (primaria zonal de 2 vCPU, ~0,3 $/h) solo con IAM e IP pública restringida, para PgRetrieval con ScaNN. Solo efímero."
+  type        = bool
+  default     = false
+}
+
+variable "vector_db_subscription" {
+  description = "Pasada 4.P3: STANDARD (de pago, 2 vCPU) o TRIAL (gratis 30 días, uno por proyecto, 8 vCPU)."
+  type        = string
+  default     = "STANDARD"
+
+  validation {
+    condition     = contains(["STANDARD", "TRIAL"], var.vector_db_subscription)
+    error_message = "vector_db_subscription: STANDARD o TRIAL."
+  }
+}
+
+variable "vector_db_client_cidr" {
+  description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única red externa autorizada en AlloyDB."
+  type        = string
+  default     = ""
 }

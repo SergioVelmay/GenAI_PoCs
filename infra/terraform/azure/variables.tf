@@ -424,3 +424,27 @@ variable "online_eval_enabled" {
   type        = bool
   default     = false
 }
+
+variable "vector_db_enabled" {
+  description = "Pasada 4.P3: PostgreSQL Flexible Server (B1ms, ~13 $/mes + disco) solo con Entra ID, con pgvector y pg_diskann para PgRetrieval. Efímero."
+  type        = bool
+  default     = false
+}
+
+variable "vector_db_sku" {
+  description = "Pasada 4.P3: SKU del servidor. Si pg_diskann no está en Burstable, GP_Standard_D2ds_v5 (~0,17 $/h)."
+  type        = string
+  default     = "B_Standard_B1ms"
+}
+
+variable "vector_db_client_cidr" {
+  description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única con regla de firewall mientras no haya red privada (fase 14)."
+  type        = string
+  default     = ""
+}
+
+variable "vector_db_admin_principal_name" {
+  description = "Pasada 4.P3: UPN (correo) de quien despliega; administrador de Entra ID del servidor y POSTGRES__USER mientras pruebas."
+  type        = string
+  default     = ""
+}

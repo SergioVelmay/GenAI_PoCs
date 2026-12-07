@@ -69,3 +69,9 @@ llmops_enabled = false
 # Pasada 12.P5: evaluación continua del booking agent en Foundry (requiere foundry_enabled). Solo el
 # rol de la identidad del proyecto; la regla, con scripts/provision_foundry_online_eval.py --apply.
 online_eval_enabled = false
+
+# Pasada 4.P3: PostgreSQL Flexible Server solo con Entra ID, con pg_diskann (B1ms, ~13 $/mes + disco).
+# Output vector_db.
+vector_db_enabled              = false
+vector_db_client_cidr          = "" # Tu IP pública /32
+vector_db_admin_principal_name = "" # Tu UPN (correo de Entra ID)

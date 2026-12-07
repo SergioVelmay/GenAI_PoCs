@@ -122,3 +122,9 @@ load_test_signing_key_secret = "" # secret con la clave privada de los tokens de
 # Prometheus). Output observability.
 observability_enabled = false
 log_retention_days    = 30
+
+# Pasada 4.P3: AlloyDB con IAM para PgRetrieval (POSTGRES__VECTOR_INDEX=scann). Por horas
+# (~0,3 $/h): apply -> probar -> destroy, o TRIAL (gratis 30 días, uno por proyecto). Output vector_db.
+vector_db_enabled      = false
+vector_db_subscription = "STANDARD"
+vector_db_client_cidr  = "" # Tu IP pública /32
