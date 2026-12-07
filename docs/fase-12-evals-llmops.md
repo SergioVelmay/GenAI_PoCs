@@ -659,7 +659,7 @@ llamadas y si los artefactos se suben o van como parámetro:
 |---|---|---|---|---|
 | URI | `sqlite:///.mlflow/mlflow.db` | El ARN de la App (`LLMOPS__SAGEMAKER_MLFLOW_ARN`) | `https://<región>.api.azureml.ms/mlflow/v2.0/<workspace>`, calculada de la `azureml://` (`LLMOPS__AZUREML_MLFLOW_URI`) | No es MLflow: adaptador propio |
 | Autenticación | Ninguna | Plugin `sagemaker-mlflow`: SigV4 con la sesión de `BEDROCK__PROFILE` (`use_session`, solo mientras se registra) | Token de Entra ID para ARM en `MLFLOW_TRACKING_TOKEN`, pedido en cada registro y retirado al acabar | ADC |
-| Artefactos (el informe) | Se suben | Se suben (S3 de la App, con URL prefirmada) | Ruta relativa como parámetro `artifacts` | Ruta relativa como parámetro |
+| Artefactos (el informe) | Se suben | Ruta relativa como parámetro `artifacts` (ver la decisión de abajo) | Ruta relativa como parámetro `artifacts` | Ruta relativa como parámetro |
 | Coste | 0 | La App serverless no tiene coste adicional; S3, céntimos | El workspace no cobra en reposo; almacenamiento y Key Vault, céntimos | Metadatos, ~0 |
 
 Las decisiones, con su porqué:
@@ -677,6 +677,14 @@ Las decisiones, con su porqué:
   recién pedido (dura una hora), y se restaura al acabar. En SageMaker, `use_session` limita la
   sesión al bloque con una `ContextVar`. Ninguna credencial queda viva cuando acaba el
   experimento.
+- **SageMaker tampoco sube artefactos** (arreglo hecho al escribir el IAM de la 12.P4). El plugin
+  firma las llamadas a la App con la sesión de `use_session`, pero MLflow sube los artefactos a S3
+  con su propio `boto3.client("s3")`: usa la sesión por defecto y la guarda en caché
+  (`lru_cache`). Con un `BEDROCK__PROFILE` distinto del perfil por defecto, el run iría a la App
+  con una identidad y el informe a S3 con otra (o sin credenciales). El plugin trae una subida por
+  URL prefirmada (`SAGEMAKER_PRESIGNED_URL_UPLOAD_ENABLED`), desactivada por defecto y que no se
+  puede probar sin la App. Se descarta: el informe ya está en Git, las tres nubes quedan iguales y
+  el cliente solo necesita `sagemaker:CallMlflowAppApi`, sin permisos sobre el bucket.
 
 Hay dos niveles de prueba:
 - **En la CI, con un doble del módulo `mlflow`** (la CI no instala el extra). Se comprueba la URI,

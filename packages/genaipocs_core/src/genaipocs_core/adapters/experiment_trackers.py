@@ -112,7 +112,11 @@ class MlflowExperimentTracker:
     @classmethod
     def for_sagemaker(cls, settings: Settings, *, api: Any = None) -> Self:
         """MLflow App serverless de SageMaker: la URI es su ARN y el plugin firma con SigV4 con
-        la sesión de `BEDROCK__PROFILE` (`use_session`, solo durante el registro)."""
+        la sesión de `BEDROCK__PROFILE` (`use_session`, solo durante el registro).
+
+        Sin subir artefactos, como en Azure ML y Vertex: MLflow los sube a S3 con su propio
+        `boto3.client("s3")` (sesión por defecto, cacheado), que no ve la sesión del plugin.
+        Con otro perfil, el run iría a la App con uno y el informe a S3 con otro."""
         arn = settings.llmops.sagemaker_mlflow_arn
         if not arn.startswith("arn:aws:sagemaker:") or ":mlflow-app/" not in arn:
             raise ValueError("LLMOPS__SAGEMAKER_MLFLOW_ARN no es el ARN de una MLflow App")
@@ -121,7 +125,7 @@ class MlflowExperimentTracker:
 
         region = arn.split(":")[3]
         session = boto3.Session(profile_name=settings.bedrock.profile or None, region_name=region)
-        return cls(arn, auth=lambda: use_session(session), api=api)
+        return cls(arn, upload_artifacts=False, auth=lambda: use_session(session), api=api)
 
     @classmethod
     def for_azureml(cls, settings: Settings, *, api: Any = None, credential: Any = None) -> Self:

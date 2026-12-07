@@ -192,6 +192,7 @@ def test_sagemaker_uses_the_arn_and_the_bedrock_profile_session(tmp_path: Path) 
     class SessionSpy(FakeMlflow):
         def log_params(self, params: dict[str, str]) -> None:
             seen.append(_get_current_session())
+            super().log_params(params)
 
     api = SessionSpy()
     tracker = MlflowExperimentTracker.for_sagemaker(
@@ -203,7 +204,10 @@ def test_sagemaker_uses_the_arn_and_the_bedrock_profile_session(tmp_path: Path) 
     [session] = seen
     assert session is not None and session.region_name == "eu-west-1"
     assert _get_current_session() is None  # la sesión solo vale durante el registro
-    assert [c for c in api.calls if c[0] == "log_artifact"]  # la App guarda los artefactos
+    # Sin subida: MLflow subiría a S3 con la sesión por defecto, no con la del plugin.
+    assert not [c for c in api.calls if c[0] == "log_artifact"]
+    [params] = [c[1] for c in api.calls if c[0] == "log_params"]
+    assert "informe.md" in params["artifacts"]
 
 
 # ---------- MLflow real contra un servidor REST local (extra llmops) ----------
