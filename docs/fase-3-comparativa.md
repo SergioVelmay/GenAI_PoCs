@@ -8,7 +8,8 @@ delante, para decidir con datos qué carril usar en cada caso.
 Commits: `d6bf978` (3.1, indexación event-driven con RabbitMQ y pgvector), `1169d4a` (3.2, carril
 C con LlamaIndex), `1325956` (3.3, SQS y Service Bus con test de contrato común), `f15489f` (3.4,
 carril B en la nube y Terraform base) y `d222d22` (3.5, carril A gestionado, comparativa y cierre).
-Pasada GCP: [sección 7](#7-gcp-pasada-3g).
+Pasada GCP: [sección 7](#7-gcp-pasada-3g). Pasada de paridad (parsing gestionado, eventos
+"documento publicado" y log tipo Kafka en las tres nubes): [sección 8](#8-paridad-pasada-3p).
 
 > Estado: implementación, IaC y tests completos y verificados en local (sin coste). **Azure
 > validado en la nube** (18-10-2026, [sección 6](#6-resultados-en-azure-18-10-2026)); las cifras
@@ -409,15 +410,197 @@ mezclarlos rompería la asimetría `RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY` sin ni
   RAG Engine admite `gemini-embedding-001` en `europe-west4` están sin confirmar: van a
   [pendientes](pendientes-cloud.md#fase-3-gcp) con su forma de comprobarlo.
 
-## 8. Pendiente con coste
+## 8. Paridad (pasada 3.P)
+
+**Objetivo:** las tres **ampliaciones** de la ingesta que ninguna nube tenía
+([conectores candidatos §2.2](conectores-candidatos.md#pasada-p)), iguales en Azure, AWS y GCP:
+**parsing gestionado** (PDF y tablas antes del troceo), **eventos "documento publicado"** (el
+bucket avisa y el índice lo sigue, sin que nadie publique comandos) y un **log tipo Kafka** (que
+se puede releer) como alternativa a la cola. El caso de uso `DocumentIndexer`, el ledger y el
+contrato de brokers no cambian. Coste 0: dobles, el AWS Emulator y el emulador de Event Hubs; lo
+real va a [pendientes](pendientes-cloud.md#fase-3-paridad).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 3.P1 | `dce1efc` | *Claim-check*: el mensaje lleva la ruta del objeto (`source_uri`); orígenes `file://`, S3, Blob y Cloud Storage; parser local (Markdown, texto, HTML con tablas) |
+| 3.P2 | `7e549d0` | Parsers gestionados (Document Intelligence, Bedrock Data Automation, Layout Parser) con el mismo Markdown, caché de parseo en PostgreSQL y troceo de tablas |
+| 3.P3 | `de41b30` | Terraform del parsing en las tres nubes (`document_parsing_enabled`) |
+| 3.P4 | `4909267` | Avisos de Event Grid, EventBridge y Cloud Storage → acción `sync`; E2E en el AWS Emulator |
+| 3.P5 | `88cf0d1` | Terraform de los eventos (`document_events_enabled`); `apply` real en el AWS Emulator |
+| 3.P6 | `adb319f` | Adaptador Kafka (`confluent-kafka`), emulador de Event Hubs y relectura del log (`indexer.replay`) |
+| 3.P7 | `3c91485` | Terraform del log (Event Hubs, MSK Serverless, Managed Kafka; `event_log_enabled`) y Kafka sin claves (OAUTHBEARER) |
+
+```mermaid
+flowchart LR
+  ED["Editor"] -->|"sube o borra"| BK[("Bucket<br/>de documentos")]
+  BK -->|"aviso del objeto"| Q[["Cola o log<br/>knowledge.documents"]]
+  PR["producer --uri"] -->|"comando con la ruta"| Q
+  Q --> W["Worker<br/>(DocumentIndexer)"]
+  W -->|"descarga"| BK
+  W -->|"PDF y tablas"| P["Parser gestionado<br/>(con caché)"]
+  W -->|"chunks"| VS[("Vector store")]
+```
+
+### 8.1 Verificación previa (07-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| Document Intelligence y Content Understanding | Content Understanding no tiene nivel gratuito; Document Intelligence F0 da 500 páginas al mes (solo las dos primeras de cada documento) | `prebuilt-layout` con salida Markdown en una cuenta `FormRecognizer` F0 propia en `swedencentral` |
+| Bedrock Data Automation | Tiene API **síncrona** (`invoke_data_automation`, bytes en línea) además de la asíncrona por S3; perfil `eu.data-automation-v1` | Sin bucket intermedio (cambio frente a lo previsto); Textract solo como contraste |
+| Provider `aws` | `aws_bedrockdataautomation_project` pide la 6.72 o superior | Subida a `~> 6.72` (6.75.0), aprobada por Sergio |
+| Layout Parser de Document AI | La v1.0 es la estable en `eu`; la v1.6 solo existe en `global` | Procesador en `eu` con la versión por defecto (`DOCUMENTS__GCP_PROCESSOR_VERSION` vacío) |
+| Eventarc frente a notificación de Cloud Storage | Eventarc entrega por *push* (Cloud Run, Workflows); el worker consume por *pull* | **Cambio del plan:** notificación `JSON_API_V1` a Pub/Sub, el equivalente real de Event Grid → Service Bus y EventBridge → SQS |
+| `confluent-kafka` 2.16 | `AIOProducer` no admite cabeceras en modo batch, y la traza viaja en ellas | Producer y Consumer síncronos en `asyncio.to_thread` |
+| Emulador de Event Hubs 2.2.1 | Kafka en el 9092 con `SASL_PLAINTEXT` + `PLAIN` (`$ConnectionString`); temas fijos en `config.json`; anuncia `localhost` | Perfil `eventhubs` con Azurite propio; `broker.address.family=v4`; EULA aceptada por Sergio (solo local) |
+| APIs de temas de MSK (`CreateTopic`, `aws_msk_topic`) | Solo para clústeres **provisionados** | En MSK Serverless, temas con `scripts/provision_kafka_topics.py` (AdminClient, dry-run) |
+| MSK Serverless y GCP Managed Kafka | Solo accesibles desde la VPC; cobran por horas | Privados y **efímeros** (regla de coste de `AGENTS.md`); Event Hubs Standard es el único que se prueba desde el portátil |
+
+### 8.2 3.P1–3.P3 · Claim-check y parsing gestionado
+
+```powershell
+uv run python -m indexer.producer --documents data/documents     # claim-check local (file://)
+uv run pytest -k "document_loader or document_parsers"          # orígenes, parsers, paridad de tablas
+cd infra/terraform/aws ; terraform test                          # también azure y gcp
+```
+
+| Pieza | Dónde |
+|---|---|
+| Puertos `DocumentSourcePort` y `DocumentParserPort` | `genaipocs_core/ports/documents.py` |
+| Caso de uso `DocumentLoader` (descarga, parsea, convención de ruta) | `application/ingestion/documents.py` |
+| Orígenes `file://` (confinado a `DOCUMENTS__LOCAL_ROOT`), S3, Blob y Cloud Storage | `adapters/document_sources.py` |
+| Parser local y `CachingDocumentParser` | `adapters/document_parsers.py` |
+| Document Intelligence, BDA y Layout Parser | `adapters/azure_document_intelligence.py`, `adapters/bedrock_data_automation.py`, `adapters/gcp_layout_parser.py` |
+| Fábrica (`DOCUMENTS__PARSER=local\|azure\|aws\|gcp`) | `adapters/documents_factory.py` |
+| Caché de parseo (migración 0009, `parsed_documents`) | `adapters/postgres/parse_cache.py` |
+| Documentos de ejemplo (PDF de 2 páginas con tablas, HTML y Markdown) | `data/documents/` |
+| Terraform (`document_parsing.tf`) | `infra/terraform/{aws,azure,gcp}` |
+
+- **Claim-check**: el mensaje deja de llevar el texto y lleva `source_uri`. La convención es la
+  misma en las tres nubes y en local: `<doc_type>/<id>.<ext>`, metadatos del objeto codificados por
+  porcentaje y, sin `acl`, la decide `classify_acl`. Cada origen solo acepta **su** bucket o
+  contenedor (control de *confused deputy*: una URI de otro bucket va a la DLQ).
+- **El mismo Markdown en las tres nubes**: las tablas HTML de Document Intelligence, el
+  `standardOutput` de BDA y el árbol de bloques del Layout Parser se normalizan a Markdown. Un
+  **test de paridad** exige la misma tabla de la guía de recinto en las tres.
+- **Caché de parseo** (clave parser + sha256 del fichero): el ledger solo deduplica después de
+  parsear, así que sin la caché cada reentrega de un PDF volvería a pagar el servicio.
+- **Troceo de tablas**: el `SentenceChunker` cortaba entre filas y dejaba la cabecera en otro
+  chunk. Ahora agrupa filas y **repite la cabecera** en cada grupo; sin tablas trocea igual que
+  antes, por eso `pipeline_version` no cambia.
+- **Terraform** (todo apagado): Azure, cuenta `FormRecognizer` F0 sin claves (`di-<caf>`) y rol
+  `Cognitive Services User`; AWS, proyecto BDA `SYNC` (Markdown, sin campos generativos) y política
+  `bedrock:InvokeDataAutomation` sobre el proyecto y el perfil de las seis regiones a las que
+  enruta; GCP, Layout Parser en `eu` y `roles/documentai.apiUser` para la app.
+
+### 8.3 3.P4–3.P5 · Eventos "documento publicado"
+
+```powershell
+uv run pytest services/indexer/tests/test_storage_events.py      # avisos de las tres nubes, sin red
+docker compose --profile aws up -d
+uv run pytest -m integration services/indexer/tests/test_storage_events_emulator.py
+```
+
+| Nube | Aviso | Camino | Terraform (`document_events.tf`) |
+|---|---|---|---|
+| Azure | Event Grid (CloudEvents y esquema propio) | Blob → system topic → Service Bus | Contenedor `documents`, system topic con identidad del sistema, `Azure Service Bus Data Sender` sobre la cola, filtro por contenedor (Service Bus sin SAS) |
+| AWS | EventBridge `aws.s3` `Object Created/Deleted` | S3 → EventBridge → SQS | Bucket propio con `eventbridge = true`, regla → `knowledge-documents`, política de cola con `aws:SourceArn`, `s3:GetObject` para el worker |
+| GCP | Notificación `JSON_API_V1` (`storage#object`) | Cloud Storage → Pub/Sub | Bucket con `force_destroy = false`, FINALIZE/DELETE/METADATA_UPDATE, publisher para el agente de Cloud Storage, lectura para la app |
+
+- **Acción `sync`**: el aviso solo dice **dónde mirar**. Si el objeto existe se indexa y si no, se
+  retira. Así el índice sigue al bucket aunque los avisos lleguen desordenados o repetidos, y la
+  sobrescritura de GCS (FINALIZE + DELETE) no borra el documento.
+- Carpetas, sidecars `.metadata.json` y tipos ajenos se **ignoran** (registro en el log); rutas
+  fuera de la convención o de otro bucket van a la **DLQ**.
+- **E2E real** en el AWS Emulator con el adaptador SQS de producción: subir indexa, borrar retira y
+  la DLQ queda vacía. Va en el job `aws-emulator` de la CI, junto con el `apply` real del Terraform.
+  Azure y GCP no tienen emulador de sus avisos: se usan muestras de la documentación
+  (`services/indexer/tests/storage_events/`), que se sustituirán por avisos reales.
+
+### 8.4 3.P6–3.P7 · Log tipo Kafka
+
+```powershell
+docker compose --profile eventhubs up -d                         # emulador 2.2.1 (EULA) + Azurite
+uv run pytest -m integration -k kafka                           # contrato de brokers y relectura
+uv run python -m indexer.replay --group replay-1                # reconstruir un índice desde el log
+uv run python scripts/provision_kafka_topics.py [--apply]        # temas en MSK Serverless (dry-run)
+```
+
+| Pieza | Dónde |
+|---|---|
+| `KafkaMessageBus` (`INDEXER__BROKER=kafka`, `KAFKA__*`) | `adapters/kafka.py` |
+| OAUTHBEARER sin claves (`KAFKA__OAUTH_PROVIDER=azure\|aws\|gcp`) | `adapters/kafka_auth.py` |
+| Relectura con un grupo nuevo | `services/indexer/src/indexer/replay.py` |
+| Temas del emulador | `infra/local/eventhubs/config.json` |
+| Terraform (`event_log.tf`) | `infra/terraform/{aws,azure,gcp}` |
+
+- **Cola frente a log**: en una cola el mensaje desaparece al confirmarlo; en un log se queda
+  (7 días aquí) y cada grupo de consumidores lleva su propio *offset*. Un grupo nuevo con
+  `earliest` **relee** todo: `indexer.replay` reconstruye un índice (otro modelo de embeddings,
+  otro troceo) sin pedir a nadie que republique.
+- **Lo que Kafka no da y pone el cliente**: el commit del *offset* va **después** del handler (al
+  menos una vez), los reintentos con espera creciente y la DLQ `<tema>.dlq` con su origen
+  (`tema/partición/offset`). La clave de partición `document_id` da **orden por documento**, lo que
+  resuelve la carrera entre dos `sync` del mismo documento que una cola no garantiza.
+- **Un adaptador, tres nubes**: Event Hubs, MSK y Managed Kafka hablan el protocolo Kafka; solo
+  cambian el `bootstrap` y el token. Azure, Entra ID para `https://<namespace>/.default` (9093);
+  AWS, el firmador oficial `aws-msk-iam-sasl-signer-python` (9098); GCP, el token de Google
+  envuelto en el formato de su servidor de tokens (`cabecera.carga.access_token` en base64url).
+- **Terraform** (todo apagado): Event Hubs Standard sin SAS ni autoinflado, temas
+  `knowledge.documents` (2 particiones) y `.dlq` (1) con 7 días, roles Data Sender/Receiver; MSK
+  Serverless con IAM, privado en la VPC por defecto, políticas del worker y del admin; Managed Kafka
+  mínimo (3 vCPU, 3 GiB) privado en la subred `default`, `google_managed_kafka_topic` y
+  `roles/managedkafka.client`.
+
+### 8.5 Resultados (local, coste 0)
+
+| Verificación | Resultado |
+|---|---|
+| `pytest` (ruff y mypy en verde) | 2027 pasados, 12 saltados (1958 al empezar la pasada) |
+| Paridad de tablas de los tres parsers (dobles con la forma documentada) | La misma tabla de la guía de recinto en las tres |
+| Worker real (RabbitMQ + pgvector, 3.P1–3.P2) | Markdown y HTML indexados; republicar = `unchanged`; la tabla de comisiones entera y con cabecera en un chunk; el PDF a la DLQ con el parser local |
+| E2E S3 → EventBridge → SQS → worker (AWS Emulator) | Subir indexa, borrar retira, DLQ vacía |
+| Contrato de brokers con Kafka (emulador de Event Hubs) | 6 de 6, como RabbitMQ, SQS, Service Bus y Pub/Sub |
+| Worker real con `INDEXER__BROKER=kafka` | 2 documentos indexados, el PDF a la DLQ y los borrados en orden |
+| `terraform test` | AWS 32 + 7 contra el AWS Emulator, Azure 31, GCP 41 |
+
+### 8.6 Comparativa de las tres nubes
+
+| Necesidad | Azure | AWS | GCP |
+|---|---|---|---|
+| Parsing con layout | Document Intelligence `prebuilt-layout` (F0: 500 páginas al mes) | Bedrock Data Automation (síncrona hasta pocas páginas; asíncrona por S3) | Document AI Layout Parser (`eu`) |
+| Aviso de objeto publicado | Event Grid (system topic) → Service Bus | S3 → EventBridge → SQS | Notificación de Cloud Storage → Pub/Sub |
+| Log tipo Kafka | Event Hubs Standard (público, ~22 $/mes) | MSK Serverless (privado, ~0,75 $/h) | Managed Service for Apache Kafka (privado, ~0,3 $/h con el mínimo) |
+| Kafka sin claves | Entra ID (OAUTHBEARER) | IAM (firmador de MSK) | Token de Google (OAUTHBEARER) |
+| Temas por IaC | `azurerm_eventhub` | No en Serverless: AdminClient | `google_managed_kafka_topic` |
+| Emulador local | Event Hubs (EULA, sin CI) | AWS Emulator (S3, EventBridge, SQS, BDA en IaC) | Pub/Sub (sin Cloud Storage ni sus avisos) |
+
+### 8.7 Decisiones y límites
+
+- **Paridad por normalización**, no por mínimo común: cada parser devuelve su forma y el adaptador
+  la lleva al mismo Markdown; el test de paridad es el contrato.
+- **`sync` en vez de `upsert`/`delete`** para los avisos: el bucket es la fuente de verdad y el
+  aviso solo un "mira aquí". Límite documentado: dos `sync` concurrentes del mismo documento en una
+  **cola** pueden cruzarse; con Kafka y la clave `document_id` van en orden.
+- **Kafka síncrono en un hilo** por las cabeceras de la traza; cuando `AIOProducer` las admita, se
+  puede volver al cliente asíncrono sin cambiar el puerto.
+- **Sin emulador en la CI** para Kafka (EULA), como Service Bus: el contrato corre en local con el
+  perfil `eventhubs`.
+- **MSK Serverless y Managed Kafka, efímeros y desde la VPC**: se validan en las fases 13 y 15
+  (desde ECS o Cloud Run); Event Hubs se puede validar ya desde el portátil.
+
+## 9. Pendiente con coste
 
 - Azure: hecho (18-10-2026, [sección 6](#6-resultados-en-azure-18-10-2026)).
 - AWS: `terraform apply`, carril B con SQS + Titan v2 + S3 Vectors y carril A con Bedrock KB
   ([pendientes-cloud.md](pendientes-cloud.md)).
 - GCP: Pub/Sub real, embeddings de Gemini, Agent Retrieval y RAG Engine, todos efímeros
   ([pendientes de la 3.G](pendientes-cloud.md#fase-3-gcp)).
+- Pasada 3.P: parsing real con los tres servicios (céntimos), eventos reales en los tres buckets y
+  el log tipo Kafka (Event Hubs desde el portátil; MSK Serverless y Managed Kafka, efímeros y desde
+  la VPC en las fases 13 y 15), capturando las respuestas reales para los dobles
+  ([pendientes de la 3.P](pendientes-cloud.md#fase-3-paridad)).
 
-## 9. Preguntas y respuestas
+## 10. Preguntas y respuestas
 
 Las preguntas técnicas y de negocio/stakeholders de esta fase, con sus respuestas modelo, están en
 [preguntas y respuestas · fase 3](preguntas-y-respuestas.md#fase-3).

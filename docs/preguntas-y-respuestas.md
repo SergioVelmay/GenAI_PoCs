@@ -61,6 +61,9 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Token de usuario hacia un tercero (3LO, 6.P) | Credential manager de APIM (conexiones por usuario) | AgentCore Identity (`AUTHORIZATION_CODE`, token vault) | Agent Identity (auth provider `three_legged_oauth` + binding de Agent Registry) |
 | Token de usuario hacia una API propia (OBO) | Entra On-Behalf-Of | AgentCore Identity (token exchange RFC 8693) | Sin OBO nativo: el gateway firma con `signJwt` de IAM (sin claves); Agent Identity (3LO) para terceros |
 | Colas y eventos | Service Bus, Event Grid | SQS, SNS, EventBridge | Pub/Sub (temas + suscripciones, *dead-letter topic*), Eventarc |
+| Aviso de documento publicado (3.P) | Event Grid (system topic del Storage) → Service Bus | S3 → EventBridge (`Object Created/Deleted`) → SQS | Notificación de Cloud Storage (`JSON_API_V1`) → Pub/Sub (Eventarc entrega por *push*) |
+| Log tipo Kafka (3.P) | Event Hubs (protocolo Kafka; Entra ID con OAUTHBEARER) | MSK Serverless (IAM; privado en la VPC; sin API de temas) | Managed Service for Apache Kafka (token de Google; privado en la VPC) |
+| Parsing de documentos con layout (3.P) | Document Intelligence `prebuilt-layout` (Content Understanding, sin nivel gratuito) | Bedrock Data Automation (API síncrona o asíncrona por S3), Textract | Document AI Layout Parser |
 | Emuladores locales oficiales (checkpoint G→13) | Uno por servicio: Azurite (Storage, MIT; perfil `azure`), Service Bus 2.0.1 (EULA + SQL Server), Event Hubs, Cosmos DB; nada para AI Search, Foundry ni la IaC | **AWS Emulator** (casi todas las API en un proceso, CC0; perfil `aws`): SQS, S3, S3 Vectors, KB y `terraform apply` real (job `aws-emulator`). ElasticMQ (comunidad) para ejecutar los servicios con SQS | Emuladores de `gcloud`: Pub/Sub (perfil `pubsub`), Firestore, Datastore, Bigtable, Spanner; **sin Cloud Storage** |
 | Rate limiting y caché en el borde | API Management (`llm-token-limit`, caché semántica), Azure Managed Redis | API Gateway (*usage plans*), WAF (*rate-based rules*), ElastiCache (Valkey/Redis) | Apigee (`LLMTokenQuota`), Cloud Armor (`throttle`, `rate_based_ban`; solo tras un ALB), Memorystore for Valkey (búsqueda vectorial sin `TEXT` ni `SORTBY`; IAM auth) |
 | Autoescalado por cola | KEDA en Container Apps / AKS | ECS *target tracking* sobre SQS, KEDA en EKS | Worker pools de Cloud Run + CREMA (KEDA como servicio; escalador `prometheus`: el `gcp-pubsub` está obsoleto). El backlog solo está en Cloud Monitoring (1-3 min de retraso) |
@@ -412,6 +415,41 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    silencio, enseña el manual interno a un cliente. El coste es la poda: si un documento pasa de
    público a interno, primero se importa en el corpus nuevo y después se borra del viejo. Es la
    misma regla que en todo el repo: una función en preview nunca va en el camino de la seguridad.
+12. **¿Qué es el *claim-check* y por qué el mensaje de indexación ya no lleva el texto?** El mensaje
+   lleva la ruta del objeto (`source_uri`, p. ej. `s3://bucket/policy/refunds.pdf`) y el worker lo
+   descarga. Las colas tienen límites de tamaño (1 MiB en SQS, 256 KB en Service Bus Standard) y un PDF
+   grande no cabe; además, el bucket
+   pasa a ser la fuente de verdad. El riesgo es el *confused deputy*: un mensaje que apunte a otro
+   bucket haría leer al worker lo que no debe. Por eso cada origen solo acepta su bucket y la ruta
+   debe seguir la convención `<doc_type>/<id>.<ext>`; lo demás va a la DLQ.
+13. **¿Cómo comparas tres parsers gestionados que devuelven formatos distintos?** Normalizando: cada
+   adaptador lleva su salida (el Markdown con tablas HTML de Document Intelligence, el
+   `standardOutput` de Bedrock Data Automation, el árbol de bloques del Layout Parser) al mismo
+   Markdown, y un test de paridad exige la misma tabla en las tres nubes. En AWS uso la API
+   **síncrona** de BDA, con los bytes en línea y sin bucket intermedio; para documentos grandes
+   haría falta la asíncrona por S3. Y una caché por sha256 del fichero evita pagar dos veces el
+   mismo parseo, porque el ledger solo deduplica después de parsear.
+14. **Si el bucket avisa de cada subida y cada borrado, ¿qué haces cuando los avisos llegan
+   desordenados o repetidos?** No confío en el tipo de aviso: lo traduzco a una acción `sync` que
+   solo dice dónde mirar. El worker comprueba el objeto: si existe, lo indexa (y el ledger evita
+   el trabajo si no ha cambiado); si no, lo retira. En AWS el camino es S3 → EventBridge → SQS; en
+   Azure, Event Grid → Service Bus; en GCP, una notificación de Cloud Storage a Pub/Sub, no
+   Eventarc, que entrega por *push* y mi worker consume por *pull*. Lo probé de punta a punta en
+   el AWS Emulator.
+15. **¿Cuándo eliges un log tipo Kafka en vez de una cola?** Cuando necesitas **releer**. En una cola
+   (SQS, Service Bus) el mensaje desaparece al confirmarlo; en un log (MSK, Event Hubs, Managed
+   Kafka) se queda los días de retención y cada grupo de consumidores lleva su offset. Con un
+   grupo nuevo, `indexer.replay` reconstruye un índice con otro modelo de embeddings sin pedir a
+   nadie que republique. A cambio, lo que la cola da gratis lo pone el cliente: commit después del
+   handler, reintentos y la DLQ como otro tema. La clave de partición `document_id` además da orden
+   por documento.
+16. **¿Cómo te conectas a MSK, Event Hubs y Managed Kafka sin guardar claves?** Con SASL
+   OAUTHBEARER y un *callback* que pide un token a la identidad del proceso al conectar y antes de
+   que caduque: en AWS, el firmador oficial de MSK IAM (puerto 9098); en Azure, Entra ID con el
+   ámbito del namespace (9093); en GCP, el token de Google envuelto en el formato que espera Managed
+   Kafka. Un hallazgo de AWS: MSK **Serverless** no tiene API de temas (`CreateTopic` es solo de
+   clústeres provisionados), así que los temas se crean con un script idempotente con AdminClient
+   desde la VPC.
 
 ### Negocio y stakeholders
 
@@ -435,6 +473,19 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    ronda los 70 €/mes. Para conocimiento interno con poco tráfico, AWS; para un asistente con uso
    continuado, el coste fijo se diluye y decide la calidad medida con el golden dataset (fase 5).
    Por eso en desarrollo el carril A de GCP es efímero: se enciende para validar y se apaga.
+6. **Operaciones sube PDFs con tablas de comisiones y el asistente responde mal: ¿qué propones y
+   cuánto cuesta?** Un parser gestionado con layout antes del troceo (Bedrock Data Automation en
+   AWS, Document Intelligence en Azure) y un troceo que no separe las filas de su cabecera: era
+   justo el fallo que encontré. Cuesta del orden de 10 $ por 1.000 páginas, y la caché por hash
+   hace que cada fichero se pague una sola vez. El KPI es la precisión del retrieval en preguntas
+   sobre tablas, medida con el golden dataset antes y después.
+7. **Dirección pregunta si hace falta Kafka "porque es el estándar".** Para la ingesta de
+   conocimiento, no por defecto: la cola cuesta céntimos y el pipeline ya es idempotente. Kafka
+   compensa si queremos reindexar desde el histórico sin depender de los equipos que publican, o
+   si el mismo flujo de eventos lo consumen varios equipos. El precio importa: Event Hubs Standard
+   ronda los 22 $ al mes y MSK Serverless unos 0,75 $ por hora (~550 $ al mes) aunque no haya
+   tráfico. Lo dejé implementado y apagado, con el mismo contrato que las colas: cambiar es una
+   variable, no una reescritura.
 
 <a id="fase-4"></a>
 
