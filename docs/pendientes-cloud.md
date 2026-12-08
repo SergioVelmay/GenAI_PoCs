@@ -340,19 +340,23 @@ Ranking API (~1 $ por 1000 consultas según fuentes de terceros; confirmar el pr
 Retrieval en vivo sobre PostgreSQL gestionado (4.P1–4.P3) y Cosmos DB (4.P4–4.P5). Los recursos
 los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerlos.
 
-- [ ] **Conexión sin contraseña** (4.P2), en cada nube con su base de datos viva:
+- [ ] **Conexión sin contraseña** (4.P2), en cada nube con su base de datos viva (**Azure hecho**
+  el 08-12-2026 en la [14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026): migraciones e ingesta con Entra ID, `POSTGRES__SSL=require`):
   `POSTGRES__AUTH=azure|aws|gcp`, `POSTGRES__SSL=require` (y después `verify-full` con la CA de
   cada nube en `POSTGRES__SSL_ROOT_CERT`), `alembic upgrade head` y una búsqueda de
   `RETRIEVAL__BACKEND=pgvector`. Comprobar: el nombre de usuario que acepta cada una (principal de
   Entra ID, usuario con `rds_iam`, correo de IAM en AlloyDB), que una conexión abierta más de
   15 minutos sigue viva en Aurora (el token solo vale para entrar) y que el pool no impide la pausa
   a 0 ACU.
-- [ ] **Índices gestionados** (4.P2): `provision_vector_index.py --index diskann --apply` en
+- [ ] **Índices gestionados** (4.P2; **Azure hecho** en la [14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026): DiskANN en B1ms; con 131 filas el
+  planificador hace búsqueda exacta, así que el recall frente a HNSW queda para un corpus mayor):
+  `provision_vector_index.py --index diskann --apply` en
   Flexible Server y `--index scann --apply` en AlloyDB, con `POSTGRES__VECTOR_INDEX` igual.
   Comprobar con `EXPLAIN` que la búsqueda usa el índice, que con un filtro selectivo (p. ej.
   `document_id`) siguen llegando `top_k` resultados (DiskANN `relaxed_order`; ScaNN, filtrado
   *inline* o `scann.num_leaves_to_search` mayor) y el recall frente a HNSW con las evals de la 4.P6.
-- [ ] **Base de datos de cada nube** (4.P3), efímera: `vector_db_enabled = true` y
+- [ ] **Base de datos de cada nube** (4.P3), efímera (**Azure hecho** en la [14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026), en `spaincentral`:
+  `swedencentral` sin capacidad y `francecentral` sin el SKU): `vector_db_enabled = true` y
   `vector_db_client_cidr` con la IP propia, `terraform apply`, `terraform output vector_db` al
   `.env`, migraciones, ingesta, índice y búsqueda; después, `destroy`. Comprobar en cada una:
   - **Aurora:** que la versión 17.4 existe en `eu-west-1` con pgvector ≥ 0.8
@@ -365,7 +369,9 @@ los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerl
     `pgaadauth_create_principal`.
   - **AlloyDB:** si el clúster TRIAL admite PSC e IP pública, `CREATE DATABASE genaipocs` (o
     `POSTGRES__DATABASE=postgres`) y los `GRANT` al usuario de la app tras la migración.
-- [ ] **Cosmos DB for NoSQL** (4.P4 y 4.P5), efímero: `cosmos_enabled = true` y `cosmos_client_cidr`
+- [ ] **Cosmos DB for NoSQL** (4.P4 y 4.P5), efímero (**Azure hecho** en la [14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026): BM25 e híbrida
+  tras arreglar `FullTextScore` proyectado; DiskANN filtrado llena `top_k`; 3–17 RU por consulta;
+  la capability de preview no se guarda y el `plan` nunca queda limpio): `cosmos_enabled = true` y `cosmos_client_cidr`
   con la IP propia, `terraform apply`, `terraform output cosmos` al `.env` (`COSMOS__EMULATOR=false`),
   ingesta con `INDEXER__VECTOR_STORE=cosmos` y búsqueda con `RETRIEVAL__BACKEND=cosmos`. Comprobar: `bm25` e
   `hybrid` (no se pueden probar en el emulador) con el corpus en los dos idiomas; que DiskANN con un
@@ -375,7 +381,8 @@ los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerl
   (si no, activar *New features for full-text search* en el portal) y que un segundo `plan` no
   tiene cambios; que el rol de datos basta para la ingesta (sin claves) y cuánto tarda en
   propagarse; y `terraform destroy` al terminar.
-- [ ] **Comparativa de la 4.P6 en la nube**, con las bases de datos anteriores vivas y los
+- [ ] **Comparativa de la 4.P6 en la nube** (**Azure hecho** en la [14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026): modo nube con
+  `--engine azure-pgvector|azure-cosmos`; la híbrida de Cosmos es la mejor y su BM25 acierta «Los Angeles»), con las bases de datos anteriores vivas y los
   embeddings de la ingesta (no `hashing`): `pgvector` con HNSW, DiskANN y ScaNN, y `cosmos` en
   `bm25`, `vector` e `hybrid`, con el golden v2. Hoy `rag_evals/databases.py` solo acepta el
   PostgreSQL de Docker y el emulador (a propósito: crea y borra un índice temporal); para la

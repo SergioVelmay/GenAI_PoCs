@@ -22,7 +22,8 @@ skills de `.claude/skills/*/SKILL.md` (las leen los dos). Visión general para p
 4. **Solo modelos cloud** (Azure AI Foundry, Amazon Bedrock y Gemini en Gemini Enterprise Agent Platform). Docker en local solo ejecuta infraestructura.
 5. **Local y sin coste primero.** Lo que necesite nube o tenga coste se implementa (código e IaC) pero su ejecución se aplaza a `docs/pendientes-cloud.md`. La fase queda `✅ Hecha*`.
 6. El LLM nunca toma decisiones de negocio: las toma el dominio (código determinista).
-7. **`main` está protegida** (ruleset `proteger-main`, sin bypass): nunca push directo a `main` ni merge de PRs. Se trabaja en una rama por fase y **Sergio revisa y fusiona la PR a mano**.
+7. **Un `terraform apply` cada vez, revisado** (desde la 14 A.5): en primer plano y desde el fichero del `plan` leído; nunca en un bucle ni encadenado a otro paso, ni con un `timeout` más corto que la creación del recurso. Si el `plan` trae un `destroy` o un reemplazo no aprobado, **parar y preguntar**, también en la 14 A (el porqué, en `docs/fase-14-a-azure-creditos.md`, incidente de la 14 A.5).
+8. **`main` está protegida** (ruleset `proteger-main`, sin bypass): nunca push directo a `main` ni merge de PRs. Se trabaja en una rama por fase y **Sergio revisa y fusiona la PR a mano**.
 
 ## Forma de trabajar
 

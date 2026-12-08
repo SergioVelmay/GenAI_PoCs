@@ -467,6 +467,16 @@ variable "vector_db_sku" {
   default     = "B_Standard_B1ms"
 }
 
+variable "vector_db_location" {
+  description = "Pasada 4.P3 (14 A.5): región del servidor; vacío = la del grupo. Swedencentral daba RegionalAllocationFailed en B1ms (08-12-2026)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.vector_db_location == "" || contains(["swedencentral", "westeurope", "northeurope", "spaincentral", "francecentral"], var.vector_db_location)
+    error_message = "Región sin abreviatura CAF: añádela a local.region_abbr en main.tf."
+  }
+}
+
 variable "vector_db_client_cidr" {
   description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única con regla de firewall mientras no haya red privada (fase 14)."
   type        = string

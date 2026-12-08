@@ -14,13 +14,16 @@
 
 locals {
   vector_db = var.vector_db_enabled ? 1 : 0
+  # Otra región si la del grupo no tiene capacidad (14 A.5); el nombre lleva la suya, como AI Search.
+  vector_db_location = var.vector_db_location == "" ? var.location : var.vector_db_location
+  vector_db_name     = "psql-${local.name}-${local.region_abbr[local.vector_db_location]}-${var.instance}"
 }
 
 resource "azurerm_postgresql_flexible_server" "vector_db" {
   count                         = local.vector_db
-  name                          = "psql-${local.caf_suffix}"
+  name                          = local.vector_db_name
   resource_group_name           = azurerm_resource_group.main.name
-  location                      = azurerm_resource_group.main.location
+  location                      = local.vector_db_location
   version                       = "17"
   sku_name                      = var.vector_db_sku
   storage_mb                    = 32768

@@ -168,6 +168,89 @@ Excepciones (documentadas, no olvidos):
 | `limit_unit` de AWS Budgets | USD | La API solo admite `USD`: el tope se fija en euros y Terraform divide por `eur_per_usd` |
 | Informes medidos en la nube antes de la 14 A.4 (`evals/reports/<nube>/`) | USD | Son medidas históricas: no se regeneran (costaría); al citarlos, se convierten |
 
+### 14 A.5 · Bases de datos (4.P) en Azure
+
+Se encienden PostgreSQL Flexible Server (B1ms, PostgreSQL 17, solo Entra ID, `vector` y
+`pg_diskann` permitidos) y Cosmos DB for NoSQL serverless (solo Entra ID, contenedor `knowledge`
+con DiskANN y full-text en los dos idiomas), los dos abiertos solo a la IP del portátil
+(`vector_db_enabled`, `cosmos_enabled` y sus CIDR en `creditos.tfvars`). Se quedan hasta la 14 A.9.
+
+Código de la subfase:
+
+- **Modo nube de la comparativa 4.P6** (`rag_evals/retrieval_eval.py`): motores `azure-pgvector`,
+  `azure-cosmos`, `aws-pgvector` y `gcp-pgvector` contra el índice que ya cargó el indexer, con
+  los embeddings de su nube. No crean ni borran nada (los locales `pgvector` y `cosmos` usan un
+  índice temporal). Cada ejecución de PostgreSQL lleva el índice ANN en la etiqueta
+  (`azure-pgvector:diskann`) y en el informe (`retrieval-databases-<índice>`).
+- **`vector_db_location`** (Terraform): la región del servidor, vacía = la del grupo. Hizo falta
+  porque la del grupo no tenía capacidad (ver abajo).
+- **Arreglo de Cosmos DB:** `FullTextScore` ya no se proyecta (`... AS score`). La cuenta real
+  responde `400 BadRequest`; el emulador no tiene full-text y no lo detectaba.
+
+```bash
+source .tmp/env_14a5.sh   # POSTGRES y COSMOS en JSON desde `terraform output` (ignorado por Git)
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
+INDEXER__BROKER=servicebus INDEXER__EMBEDDINGS=azure INDEXER__VECTOR_STORE=pgvector \
+  uv run python -m indexer.worker                                   # y después =cosmos
+INDEXER__BROKER=servicebus uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python -m rag_evals.retrieval_eval --engine azure-pgvector  # HNSW
+uv run python scripts/provision_vector_index.py --index diskann --apply
+POSTGRES__VECTOR_INDEX=diskann uv run python -m rag_evals.retrieval_eval --engine azure-pgvector --strategy vector --strategy hybrid
+uv run python -m rag_evals.retrieval_eval --engine azure-cosmos
+```
+
+#### Por qué PostgreSQL acabó en `spaincentral`
+
+El grupo de recursos está en `swedencentral` y el servidor iba a crearse allí. Cosmos DB se creó a
+la primera; PostgreSQL B1ms, no:
+
+| Intento | Región | Resultado | Qué dijo Azure |
+|---|---|---|---|
+| 1 y 2 | `swedencentral` | ❌ | `RegionalAllocationFailed`: "We do not have sufficient capacity for the requested compute size in this region." |
+| 3 | `francecentral` (la de AI Search) | ❌ | `SkuNotAvailable`: "Specified SKU is not supported in this region." |
+| 4 | `northeurope` | ✅ creado en 5 min… y destruido por error (ver el incidente) | — |
+| 5 | `spaincentral` | ✅ el servidor que queda | — |
+
+`az postgres flexible-server list-skus` daba B1ms como disponible en las 3 zonas de todas esas
+regiones: la API de capacidades **no refleja** ni la falta de capacidad ni las restricciones de
+la suscripción. `westeurope` y `germanywestcentral` sí aparecen bloqueadas para la suscripción
+("Subscriptions are restricted from provisioning in this region"). Sergio eligió primero
+`francecentral` (misma región que AI Search) y, tras el `SkuNotAvailable`, probar `northeurope` y
+después `spaincentral`, parando en el primero que funcionara. Un intento fallido no cuesta nada.
+
+#### Incidente: un servidor destruido sin confirmación
+
+Qué pasó (08-12-2026, 20:41–20:55):
+
+1. Para los dos intentos aprobados (`northeurope` y después `spaincentral`) se lanzó **un bucle**:
+   en cada región, cambiar `vector_db_location`, `plan` y `apply -auto-approve`, con un
+   `timeout 380` por `apply`, y pasar a la siguiente si el `apply` fallaba.
+2. En `northeurope` el servidor **se creó bien**, pero tardó 5 min 4 s. El `timeout` cortó el
+   `apply` antes de la regla de firewall y del administrador de Entra ID, y el bucle lo tomó
+   como un fallo.
+3. En `spaincentral` el `plan` cambiaba la región del servidor: **`3 to destroy`**. El bucle no
+   miraba el `plan` y el `apply` destruyó el servidor de `northeurope` (vacío, ~10 min de vida,
+   < 0,01 €) y empezó a crear el de `spaincentral`.
+4. Se paró el bucle, pero el proceso de Terraform siguió y terminó de crear el servidor. La regla
+   de firewall quedó creada en Azure y fuera del estado (`a resource with the ID ... already
+   exists`); se importó con un bloque `import` temporal (con el `terraform import` de la CLI fallaba
+   por los `for_each` de otros recursos).
+
+Por qué fue un error: incumplió dos reglas, **confirmación antes de cualquier acción destructiva**
+y **nada destructivo en la 14 A hasta la 14 A.9**. Aquí no tuvo consecuencias (servidor vacío,
+céntimos); con datos o en producción, sí.
+
+Reglas desde entonces (en `AGENTS.md`, `terraform.instructions.md` y
+[lecciones](lecciones-aprendidas.md)):
+
+| Regla | Evita |
+|---|---|
+| Un `apply` cada vez, en primer plano y del fichero de `plan` revisado; nunca en un bucle ni encadenado a otro paso | Que un paso automático aplique un `plan` que nadie ha leído |
+| Si el `plan` trae `destroy` o `must be replaced` que no se haya aprobado, parar y preguntar (también en la 14 A) | Destruir algo creado o con datos |
+| Sin `timeout` más corto que la creación del recurso más lento (Flexible Server, ~5 min) | Cortar un `apply` que iba bien y tomarlo por un fallo |
+| Tras un `apply` cortado, antes de reintentar o cambiar variables: `terraform state list` y la lista de recursos en la nube | Duplicar o reemplazar un recurso que sí existe |
+| Recurso creado fuera del estado: bloque `import` y `plan`, nunca borrarlo para recrearlo | Perder un recurso por arreglar el estado |
+
 ## 2. Resultados
 
 ### 14 A.1 (08-12-2026)
@@ -449,6 +532,73 @@ Sin llamadas a la nube (coste 0 €):
 | `terraform validate` (Azure, AWS, GCP) | ✅ los tres |
 | Gates de evals | ✅ sin cambios de resultado; en los informes locales solo cambia la cabecera `Coste €` |
 
+### 14 A.5 (medido el 08-12-2026)
+
+**Alta y carga** (116 documentos del corpus clasificado, Service Bus con Entra ID, embeddings
+`text-embedding-3-small` de 1.024):
+
+| Paso | PostgreSQL Flexible Server | Cosmos DB serverless |
+|---|---|---|
+| Recursos | ✅ 5 (en `spaincentral`, ver arriba) | ✅ 5 a la primera |
+| Migraciones 0001 → 0010 con Entra ID (sin contraseña) | ✅ 7 s | — |
+| Ingesta en el worker | ✅ 131 chunks en 6,1 s | ✅ 131 chunks en 5,8 s |
+| Republicar sin cambios | ✅ 116 `unchanged` en 7 s | No se repitió (el registro de ingesta es el mismo código) |
+| Índice ANN | ✅ HNSW de la migración; DiskANN con `pg_diskann` 0.6.6 en **B1ms** | ✅ DiskANN de la política del contenedor |
+
+En AI Search (14 A.3) el worker tardó 16,5 s: escribir en la base de datos es más rápido que en
+el índice del buscador.
+
+**Retrieval** (golden v2, 144 preguntas; nDCG@5 y p50 desde el portátil, con el embedding de la
+consulta):
+
+| Motor | BM25 | Vector | Híbrida | p50 híbrida |
+|---|---|---|---|---|
+| AI Search (14 A.3) | 0,904 | 0,979 | 0,923 | 189 ms |
+| Flexible Server + HNSW | 0,875 | 0,979 | 0,937 | 176 ms |
+| Flexible Server + DiskANN | — | 0,979 | 0,937 | 185 ms |
+| Cosmos DB | ⚠️ 0,816 | 0,979 | ✅ 0,942 | ⚠️ 830 ms |
+
+0 fugas de ACL en todos. Con los mismos embeddings, el vector da lo mismo en los tres; la
+diferencia está en la parte léxica y en cómo se fusiona.
+
+**Las preguntas de «Los Angeles»** (7 en el golden v2; en la 4.P6 local, `ts_rank_cd` fallaba 2):
+
+| Motor | BM25 | Híbrida |
+|---|---|---|
+| Flexible Server (`ts_rank_cd`) | ❌ falla 2 (`faq-doors-los-angeles-es`, `faq-age-los-angeles-es`) | ✅ 0 |
+| Cosmos DB (BM25 real) | ✅ 0 | ✅ 0 |
+
+BM25 de verdad arregla ese caso, pero en conjunto puntúa peor que `ts_rank_cd` (0,816 frente a
+0,875: falla más en las políticas, 0,92 de hit@5). La híbrida de Cosmos es la mejor de los tres
+motores.
+
+**Comprobaciones de la 4.P:**
+
+| Comprobación | Resultado |
+|---|---|
+| `pg_diskann` en Burstable B1ms | ✅ se crea; no hace falta General Purpose (~4 €/día) |
+| `EXPLAIN`: ¿usa DiskANN? | ⚠️ sin filtro, sí (Index Scan, 0,57 ms); con el `index_name` de `PgRetrieval`, el planificador prefiere la clave primaria y ordenar (0,76 ms): con 131 filas la búsqueda exacta es más barata. Por eso HNSW y DiskANN dan lo mismo: los dos son exactos a esta escala |
+| PostgreSQL: filtro selectivo (un documento de 9 chunks) con `top_k` 5 | ✅ 5 de 5 |
+| Cosmos DB: DiskANN con filtro selectivo (`document_id`) | ✅ `TOP 5` → 5 y `TOP 10` → 9 de 9 (en el emulador, no); 3,5 RU |
+| Cosmos DB: RU por consulta | Vector 8,7–10,3; BM25 9,4–12,3; híbrida 16,6 |
+| Cosmos DB: full-text en español | ✅ funciona («reembolso»: 5 filas). ⚠️ ARM acepta el PATCH de `EnableNoSQLFullTextSearchPreviewFeatures`, pero no lo guarda: `az cosmosdb show` solo devuelve `EnableServerless`, y cada `plan` vuelve a proponer el cambio |
+| Cosmos DB: `full_text_score_scope` | No aplica: `Local` solo cambia algo con la clave de partición en la consulta (SDK 4.17.1), y las búsquedas cruzan particiones |
+| Rol de datos de Cosmos DB sin claves | ✅ ingesta y consultas con Entra ID; la propagación no se midió (el rol llevaba 1 h asignado) |
+
+Qué pasó con BM25 en Cosmos DB:
+
+```text
+CosmosHttpResponseError: (BadRequest) One of the input values is invalid.
+SELECT TOP 5 c.id, FullTextScore(c.text_en, @t0) AS score FROM c ORDER BY RANK FullTextScore(...)
+```
+
+`FullTextScore` solo vale dentro de `ORDER BY RANK`. Con dos idiomas ya se usaba RRF sin
+proyectarlo; con uno (las preguntas filtradas por idioma) se proyectaba. Ahora el score sale de la
+posición, como en RRF. Test de regresión en `test_cosmos.py`.
+
+**Gasto de la subfase:** embeddings y RU, céntimos (< 0,05 €). Pasivo: PostgreSQL ~0,43 €/día de
+cómputo más el disco; Cosmos serverless, 0 € en reposo.
+
 ## 3. Tabla de costes de Azure
 
 Se rellena en cada subfase con Cost Management (los datos tardan 8–24 h). **Pasivo** = por día,
@@ -465,6 +615,8 @@ solo por existir; **activo** = por operación.
 | Document Intelligence F0 | 0 | 500 páginas/mes gratis (2 primeras de cada documento) | Precio público | Se puede dejar |
 | Event Grid (system topic) | 0 | 100.000 operaciones/mes gratis | Precio público | Se puede dejar |
 | Event Hubs Standard (1 TU) | **0,66** (0,027 €/h) | Ingesta por millón de eventos | Precio público; Cost Management en la 14 A.9 | Efímero: solo durante la prueba |
+| PostgreSQL Flexible Server B1ms (`spaincentral`) + 32 GiB | **0,43** de cómputo (0,0181 €/h) + ~0,13 de disco | — | Precio público; Cost Management en la 14 A.9 | Efímero en 13, 14 B y 15; parado (`stop`) sigue cobrando el disco |
+| Cosmos DB for NoSQL serverless | 0 | Por RU: 3–17 RU por consulta | Medido (RU); Cost Management en la 14 A.9 | Se puede dejar: sin uso solo cobra almacenamiento |
 | `model-router` | 0 | 0,14 €/M de entrada + el modelo elegido | Medido: 0,0106 € en 20 emails | Se queda durante la 14 A (sin uso no cobra); en 13, 14 B y 15, solo si se mide: no aporta frente al heurístico |
 
 ## 4. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
@@ -512,6 +664,17 @@ solo por existir; **activo** = por operación.
   céntimo; por eso cada informe guarda `eur_per_usd` y `rate_date`.
 - **Se calcula en dólares y se muestra en euros:** cambiar `PriceTable` a euros obligaría a convertir los
   precios publicados (y a mantenerlos); convertir en el borde es un solo punto.
+- **PostgreSQL en otra región que el grupo** (14 A.5): `swedencentral` sin capacidad y
+  `francecentral` sin el SKU para esta suscripción; queda en `spaincentral`. Límite: la base de
+  datos y AI Search están en regiones distintas (latencia entre ellas si se combinaran). En la
+  14 B, comprobar la región antes del `plan` con un intento real, no con `list-skus`.
+- **Cosmos DB para la híbrida y PostgreSQL para lo demás** (14 A.5): la híbrida de Cosmos es la
+  mejor (0,942) y su BM25 arregla las preguntas de «Los Angeles», pero tarda 4–5 veces más por
+  consulta (830 ms frente a 176 ms) y su BM25 solo es peor que `ts_rank_cd`. Con 131 chunks no se
+  puede elegir entre HNSW y DiskANN: las dos búsquedas son exactas; hace falta un corpus mayor.
+- **La capability de full-text en preview, pendiente de quitar:** el español funciona sin que
+  ARM la guarde, y deja un cambio permanente en el `plan`. Quitarla (`cosmos_full_text_preview =
+  false`) borra un `azapi_update_resource` del estado, así que se decide con Sergio en la 14 A.9.
 - **`data/benchmarks/` no se sobrescribe:** los JSON de octubre siguen como referencia; los de la
   14 A.2 quedan en este doc.
 
