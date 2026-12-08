@@ -293,9 +293,27 @@ despliegues.
   probada en Azure; y las lecciones en [lecciones-aprendidas.md](lecciones-aprendidas.md).
 - **Riesgo que hay que resolver al iniciar:** el estado de Terraform de Azure es local y único. Con
   dos suscripciones (14 A y 14 B) hay que separarlo (un `terraform workspace` o un estado por
-  suscripción), para que el `plan` de una no proponga borrar lo de la otra.
+  suscripción), para que el `plan` de una no proponga borrar lo de la otra. **Resuelto en la
+  14 A.1:** workspace `creditos` con su `creditos.tfvars` y una precondición que para el `plan` si
+  el fichero de variables no es del workspace seleccionado.
 - **Cubre:** FinOps con números reales (coste pasivo frente a activo), validación en la nube y
   equivalencias con lo medido.
+- **Subfases** (al iniciar, 08-12-2026; detalle y resultados en
+  [fase-14-a-azure-creditos.md](fase-14-a-azure-creditos.md)):
+  1. **14 A.1** Suscripción y capa base de coste 0 (perfil de `az`, estado separado, presupuesto).
+  2. **14 A.2** **Migración de modelos** (cambio del plan, decisión de Sergio): los `gpt-4.1` son
+     Deprecated y una suscripción nueva no puede desplegarlos (se retiran el 14-04-2027). Los
+     modelos de destino se eligen con la cuota de la suscripción, el precio y una eval corta.
+  3. **14 A.3** Indexación y retrieval (AI Search, carriles A y B, Foundry IQ, 3.P).
+  4. **14 A.4** Bases de datos (4.P: Flexible Server con DiskANN y Cosmos DB).
+  5. **14 A.5** Agentes y guardrails (7.P, 8.P, suites con LLM y juez).
+  6. **14 A.6** Multi-agente y escala (9.P, Service Bus asíncrono, caché semántica, streaming).
+  7. **14 A.7** Observabilidad y LLMOps (App Insights, Foundry Tracing, 12.P2–12.P4).
+  8. **14 A.8** Tabla de costes y política de limpieza probada.
+
+  Se quedan en la 14 B (necesitan servidores en HTTPS o imágenes publicadas): APIM y sus
+  políticas y OAuth (6.P2, 6.P3), App Registrations con OBO, A2A con Entra ID, KEDA en Container
+  Apps y Azure Load Testing.
 
 <a id="fase-13--despliegue-en-aws-producción-principal"></a>
 

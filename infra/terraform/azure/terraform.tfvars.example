@@ -5,10 +5,17 @@
 subscription_id = "00000000-0000-0000-0000-000000000000" # az account show --query id -o tsv
 location        = "swedencentral"                        # región UE con más modelos y cuota
 
+# Fase 14 A: un estado por suscripción con `terraform workspace`. Con varias suscripciones, cada
+# workspace tiene su copia completa de esta plantilla, `<workspace>.tfvars` (ignorada por Git), y se
+# pasa siempre con -var-file. Debe coincidir con `terraform workspace show` (si no, el plan falla).
+workspace = "default"
+
 # Presupuesto del grupo de recursos de este proyecto (independiente de los de la suscripción).
 budget_email            = "tu-correo@example.com" # recibe las alertas (no corta el gasto)
 budget_limit_eur        = 100
 budget_alert_thresholds = [50, 75, 100] # gasto real; además, previsión al 100 %
+# budget_start_date     = "2026-12-01T00:00:00Z" # primer día del mes
+# budget_time_grain     = "BillingMonth"         # créditos que no empiezan el día 1 (si la oferta lo admite)
 
 # AI Search Basic (~70 €/mes, coste fijo aunque no se use): identidad gestionada, Semantic
 # Ranker (plan gratuito) y Foundry IQ. Free solo admite 1 por suscripción y sin esas capacidades.

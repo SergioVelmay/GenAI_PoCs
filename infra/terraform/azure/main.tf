@@ -9,6 +9,7 @@ locals {
     project     = var.project
     environment = var.environment
     managed_by  = "terraform"
+    workspace   = terraform.workspace # fase 14 A: de qué estado sale cada recurso
   }
   search_managed_identity = var.search_sku != "free"
   search                  = var.search_enabled ? 1 : 0
@@ -36,6 +37,14 @@ resource "azurerm_resource_group" "main" {
   name     = "rg-${local.name}"
   location = var.location
   tags     = local.tags
+
+  lifecycle {
+    # Fase 14 A: todo cuelga del grupo de recursos, así que esta comprobación para el plan entero.
+    precondition {
+      condition     = var.workspace == terraform.workspace
+      error_message = "El fichero de variables es del workspace \"${var.workspace}\" y el seleccionado es \"${terraform.workspace}\": terraform workspace select ${var.workspace}, o pasa -var-file=${terraform.workspace}.tfvars."
+    }
+  }
 }
 
 # ---------- Cola de indexación (equivale a knowledge.documents de RabbitMQ) ----------
@@ -115,7 +124,7 @@ resource "azurerm_consumption_budget_resource_group" "monthly" {
   name              = "budget-${local.name}"
   resource_group_id = azurerm_resource_group.main.id
   amount            = var.budget_limit_eur
-  time_grain        = "Monthly"
+  time_grain        = var.budget_time_grain
 
   time_period {
     start_date = var.budget_start_date

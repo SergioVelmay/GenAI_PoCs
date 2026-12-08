@@ -82,6 +82,13 @@ nuevas, y volcar las salidas al `.env`. El estado de Terraform de la suscripció
 fuera del repo (`%USERPROFILE%\.genaipocs-archive\azure-2026-11-20\`), así que el próximo `plan`
 empieza limpio y propone crearlo todo.
 
+**Suscripción con créditos de la 14 A (08-12-2026, 14 A.1):** perfil `%USERPROFILE%\.azure-genaipocs-14a`,
+workspace de Terraform `creditos` y `-var-file=creditos.tfvars` en cada `plan`/`apply`
+([fase 14 A](fase-14-a-azure-creditos.md)). Capa base aplicada (grupo de recursos, presupuesto por
+periodo de facturación, Service Bus Basic, Storage y roles). Los `gpt-4.1` no tienen cuota en esa
+suscripción: las casillas con modelos de Azure esperan a la migración de la 14 A.2. Los comandos de
+abajo con `terraform apply` llevan allí `-var-file=creditos.tfvars`.
+
 **AI Search es efímero** (`search_enabled`): se cobra por hora aunque no se use, así que solo existe
 durante las sesiones de trabajo (p. ej., de viernes a domingo). El nombre y el endpoint no cambian.
 

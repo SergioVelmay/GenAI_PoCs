@@ -3,6 +3,20 @@ variable "subscription_id" {
   type        = string
 }
 
+variable "workspace" {
+  # Fase 14 A: un estado por suscripción con `terraform workspace` (14 A con créditos en `creditos`,
+  # la personal en `default`). Cada workspace tiene su `<workspace>.tfvars` completo (copia de la
+  # plantilla) y este valor debe coincidir con el workspace seleccionado: así un `plan` con el
+  # fichero de una suscripción y el estado de la otra falla antes de proponer borrar nada.
+  description = "Workspace de Terraform al que pertenece este fichero de variables (terraform workspace show)."
+  type        = string
+  default     = "default"
+  validation {
+    condition     = can(regex("^[a-z0-9-]+$", var.workspace))
+    error_message = "workspace: minúsculas, dígitos y guiones (como el nombre del workspace)."
+  }
+}
+
 variable "location" {
   description = "Región de la UE con más modelos y cuota en Foundry."
   type        = string
@@ -187,6 +201,19 @@ variable "budget_start_date" {
   description = "Primer día del mes en que empieza el presupuesto (RFC 3339)."
   type        = string
   default     = "2026-10-01T00:00:00Z"
+}
+
+variable "budget_time_grain" {
+  # Monthly reinicia el contador por mes natural. Las ofertas con créditos mensuales que no empiezan
+  # el día 1 (fase 14 A) se alinean mejor con BillingMonth (periodo de facturación), que Azure solo
+  # admite en algunas ofertas: si el apply lo rechaza, se vuelve a Monthly.
+  description = "Periodo del presupuesto: Monthly (mes natural) o BillingMonth (periodo de facturación)."
+  type        = string
+  default     = "Monthly"
+  validation {
+    condition     = contains(["Monthly", "BillingMonth"], var.budget_time_grain)
+    error_message = "budget_time_grain debe ser Monthly o BillingMonth."
+  }
 }
 
 # ---------- Fase 6.4: API Management como MCP Gateway ----------
