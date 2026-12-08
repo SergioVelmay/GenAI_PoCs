@@ -47,6 +47,8 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Almacenamiento de objetos (documentos del carril A) | Blob Storage (Azurite en local) | S3 (AWS Emulator en local) | Cloud Storage (sin emulador oficial: dobles en memoria) |
 | RAG gestionado | AI Search (indexer + skillset), Foundry IQ | Bedrock Knowledge Bases (S3 → S3 Vectors / OpenSearch) | RAG Engine (Cloud Storage → corpus en `RagManagedDb`; filtro por metadatos en preview), Agent Search (antes Vertex AI Search; respuestas citadas) |
 | Vector store | AI Search, PostgreSQL + pgvector | S3 Vectors, OpenSearch, Aurora PostgreSQL + pgvector | Agent Retrieval (antes Vector Search 2.0: *collections* de objetos JSON), Cloud SQL / AlloyDB + pgvector |
+| Vectores en PostgreSQL gestionado (4.P) | Flexible Server + pgvector y `pg_diskann` (DiskANN); Entra ID | Aurora PostgreSQL serverless v2 + pgvector (HNSW; pausa a 0 ACU); IAM de RDS | AlloyDB + `alloydb_scann` (ScaNN); IAM de AlloyDB |
+| Base de datos de documentos con vectores (4.P) | Cosmos DB for NoSQL (DiskANN, BM25 con `FullTextScore`, `RRF`; emulador vNext solo vector) | DocumentDB (solo vector) | Firestore (vector KNN, solo vector) |
 | Router de modelos gestionado (2.P) | Foundry model router (`model-router`: modo y subconjunto, 0,14–0,154 $/M de entrada) | Bedrock Intelligent Prompt Routing (dos modelos de una familia: Nova o Llama, sin Claude; 1 $ por 1000 peticiones) | Model Optimizer (experimental; preferencia calidad / equilibrio / coste) |
 | Reranking | Semantic Ranker | Bedrock Rerank (Cohere, Amazon) | Ranking API (suelta) o VertexRanker integrado en Agent Retrieval |
 | Agentes gestionados | Foundry Agent Service | Bedrock AgentCore (Runtime, Memory, Gateway, Identity); Bedrock Agents clásico en mantenimiento desde el 30-07-2026 | Agent Runtime (Sessions, Memory Bank) + ADK; Managed Agents API (Antigravity, Pre-GA) |
@@ -563,6 +565,35 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    nubes: la seguridad no se apoya en una función en preview y todo lo que devuelve el servicio
    se vuelve a comprobar. Y un detalle que solo se ve leyendo el SDK: el troceo de Agent Search
    no admite Markdown, así que el corpus se sube como HTML.
+18. **¿Por qué buscar en Aurora con pgvector y no en un buscador aparte como OpenSearch o AI
+   Search?** Si los datos ya viven en PostgreSQL, la búsqueda léxica (`tsvector`), la vectorial
+   (HNSW) y la híbrida (RRF) caben en **una consulta SQL** con la ACL en el mismo `WHERE`: un
+   sistema menos que pagar, asegurar y mantener sincronizado. `PgRetrieval` es el mismo código en
+   Aurora, Flexible Server (DiskANN) y AlloyDB (ScaNN), y cubrió un hueco: AWS no tenía carril B
+   en el servicio. Se pierde el ranker integrado (queda `RerankerPort`); en local, la híbrida de PostgreSQL
+   fue la mejor (MRR 0,981 frente a 0,953 en memoria).
+19. **¿`ts_rank_cd` de PostgreSQL es BM25?** No: puntúa por densidad de cobertura (lo cerca que
+   aparecen los términos) y no pondera por IDF. En la 4.P6 falló dos preguntas sobre «Los Angeles»
+   en español: el diccionario inglés conservaba «los» y premiaba los eventos con las dos palabras
+   seguidas sobre la FAQ. La híbrida lo compensa porque el vector sube la FAQ. Cosmos DB sí hace
+   BM25 (`FullTextScore`), igual que AI Search y OpenSearch.
+20. **¿Cómo se conecta el servicio a Aurora sin contraseña, y en Azure y GCP?** Con un token de
+   IAM de RDS como contraseña de cada conexión nueva (asyncpg acepta una función asíncrona como
+   `password`) y TLS obligatorio; el usuario necesita el rol `rds_iam`. En Flexible Server es un
+   token de Entra ID y en AlloyDB un token OAuth de IAM con el correo como usuario. El token solo
+   sirve para entrar: la conexión abierta sigue viva aunque caduque, y un pool que retiene
+   conexiones ociosas impide que Aurora serverless se pause a 0 ACU.
+21. **¿Qué haces si el emulador no soporta lo que usas en producción? (Azure)** El emulador vNext
+   de Cosmos DB no tiene full-text ni RRF, y su DiskANN filtra después del `TOP` (perdía
+   resultados con un filtro). En local, `bm25` e `hybrid` devuelven un error explícito (503 con el
+   motivo) en lugar de caer a vector, y el vector se pide con distancia exacta; lo que falta se
+   prueba con dobles y en la nube, con las mismas evals. Nunca una degradación silenciosa: daría
+   métricas de un sistema distinto del que se despliega.
+22. **¿Por qué el contrato del contenedor de Cosmos DB vive en Python y no en Terraform?** Porque
+   el código depende de él (partición `/document_id`, un campo de texto por idioma, política
+   vectorial). `container_definition` genera `cosmos_container.json`, Terraform lo aplica con
+   `azapi` (azurerm no modela esas políticas) y un test comprueba que coinciden. La política
+   vectorial es inmutable: cambiarla obliga a recrear el contenedor y reindexar.
 
 ### Negocio y stakeholders
 
@@ -601,6 +632,22 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    Spanner aunque nadie pregunte. Además trae abstenciones ante preguntas adversarias. La
    condición es medirlo con el mismo golden dataset que Foundry IQ y Bedrock KB antes de decidir:
    el precio no sirve de nada si cita peor o se abstiene de más.
+8. **Dirección pregunta si buscar en la base de datos permite ahorrarse el buscador.** Puede:
+   Aurora serverless se pausa a 0 ACU y Cosmos DB serverless cobra por RU (céntimos con este
+   corpus), frente a AI Search Basic (~70 €/mes) u OpenSearch. Pero la decisión se toma con el
+   golden dataset en la nube y embeddings reales, no con el local: en Azure, el Semantic Ranker
+   subió el recall@5 de 0,79 a 0,97, y la base de datos no lo tiene. El KPI es la calidad de
+   recuperación por euro, y el riesgo, un ahorro que empeora las respuestas.
+9. **¿Por qué GraphRAG se quedó fuera de la pasada?** Por coste y paridad: en AWS exige Neptune
+   Analytics, que se cobra por horas, y Azure no tiene equivalente gestionado. Las preguntas de
+   relación (qué partners organizan eventos de qué categoría en qué ciudad) no aparecen en el
+   golden actual, así que no hay métrica que lo justifique. Queda en la fase 16+, con el problema
+   de negocio por delante.
+10. **Legal pregunta por la licencia del emulador de Cosmos DB.** Su imagen trae una EULA que la
+   documentación no menciona; la leímos, Sergio la aceptó y quedó con candado: el contenedor no
+   arranca sin `COSMOS_ACCEPT_EULA=Y`, la CI no lo ejecuta y solo procesa datos sintéticos. Es la
+   misma regla que con el emulador de Service Bus: una licencia se acepta de forma explícita y
+   queda registrada, nunca la acepta un script por defecto.
 
 <a id="fase-5"></a>
 

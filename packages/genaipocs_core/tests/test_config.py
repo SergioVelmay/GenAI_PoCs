@@ -20,6 +20,40 @@ def test_settings_read_nested_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.postgres.dsn().endswith("genaipocs:p%40ss%2Fword@127.0.0.1:5432/genaipocs")
 
 
+def test_cosmos_emulator_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("COSMOS__DATABASE", "COSMOS__CONTAINER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("COSMOS__ENDPOINT", "http://127.0.0.1:8081/")
+    monkeypatch.setenv("COSMOS__EMULATOR", "true")
+
+    cosmos = Settings(_env_file=None).cosmos
+
+    assert (cosmos.emulator, cosmos.database, cosmos.container) == (True, "genaipocs", "knowledge")
+
+
+def test_managed_postgres_without_password_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in {
+        "POSTGRES__HOST": "genaipocs.postgres.database.azure.com",
+        "POSTGRES__USER": "id-retrieval",
+        "POSTGRES__AUTH": "azure",
+        "POSTGRES__SSL": "verify-full",
+        "POSTGRES__VECTOR_INDEX": "diskann",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("POSTGRES__PASSWORD", raising=False)
+
+    postgres = Settings(_env_file=None).postgres
+
+    assert (postgres.auth, postgres.ssl, postgres.vector_index) == (
+        "azure",
+        "verify-full",
+        "diskann",
+    )
+    assert postgres.dsn().endswith(
+        "id-retrieval:@genaipocs.postgres.database.azure.com:5432/genaipocs"
+    )
+
+
 def test_secrets_are_masked_in_repr(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES__PASSWORD", "supersecret")
 

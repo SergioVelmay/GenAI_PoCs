@@ -41,6 +41,7 @@ class Runtime:
     engine: str
     managed: ManagedKnowledgePort | None = None
     components: dict[str, str] = field(default_factory=dict)
+    cloud_calls: bool = False
     close: Callable[[], Awaitable[None]] | None = None
 
     async def aclose(self) -> None:
@@ -204,7 +205,7 @@ def build_local_service(
 
 
 async def build_runtime(config: RetrievalSettings, settings: Settings | None = None) -> Runtime:
-    if not config.uses_cloud:
+    if not config.composed:
         return await build_local_runtime(config)
     from retrieval.cloud import build_cloud_parts
 
@@ -214,7 +215,7 @@ async def build_runtime(config: RetrievalSettings, settings: Settings | None = N
             service = RetrievalService(
                 parts.backend, reranker=parts.reranker or TokenCoverageReranker(), llm=parts.llm
             )
-            runtime = Runtime(service, 0, 0, "azure_search", "azure_search")
+            runtime = Runtime(service, 0, 0, config.backend, config.backend)
         else:
             runtime = await build_local_runtime(config, reranker=parts.reranker, llm=parts.llm)
     except BaseException:
@@ -222,6 +223,7 @@ async def build_runtime(config: RetrievalSettings, settings: Settings | None = N
         raise
     runtime.managed = parts.managed
     runtime.components = parts.components
+    runtime.cloud_calls = config.uses_cloud
     runtime.close = parts.aclose
     return runtime
 

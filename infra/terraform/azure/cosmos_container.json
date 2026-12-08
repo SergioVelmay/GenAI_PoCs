@@ -1,0 +1,57 @@
+{
+  "full_text_policy": {
+    "defaultLanguage": "en-US",
+    "fullTextPaths": [
+      {
+        "language": "es-ES",
+        "path": "/text_es"
+      },
+      {
+        "language": "en-US",
+        "path": "/text_en"
+      }
+    ]
+  },
+  "indexing_policy": {
+    "automatic": true,
+    "excludedPaths": [
+      {
+        "path": "/\"_etag\"/?"
+      },
+      {
+        "path": "/embedding/*"
+      }
+    ],
+    "fullTextIndexes": [
+      {
+        "path": "/text_es"
+      },
+      {
+        "path": "/text_en"
+      }
+    ],
+    "includedPaths": [
+      {
+        "path": "/*"
+      }
+    ],
+    "indexingMode": "consistent",
+    "vectorIndexes": [
+      {
+        "path": "/embedding",
+        "type": "diskANN"
+      }
+    ]
+  },
+  "partition_key": "/document_id",
+  "vector_embedding_policy": {
+    "vectorEmbeddings": [
+      {
+        "dataType": "float32",
+        "dimensions": 1024,
+        "distanceFunction": "cosine",
+        "path": "/embedding"
+      }
+    ]
+  }
+}

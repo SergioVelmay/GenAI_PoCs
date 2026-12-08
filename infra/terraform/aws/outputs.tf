@@ -136,6 +136,18 @@ output "event_log" {
   } : null
 }
 
+output "vector_db" {
+  description = "POSTGRES__* de Aurora con IAM (POSTGRES__AUTH=aws, POSTGRES__SSL=require) y política rds-db:connect (null si vector_db_enabled = false)."
+  value = var.vector_db_enabled ? {
+    host               = aws_rds_cluster.vector_db[0].endpoint
+    port               = aws_rds_cluster.vector_db[0].port
+    database           = aws_rds_cluster.vector_db[0].database_name
+    user               = var.vector_db_user
+    connect_policy_arn = aws_iam_policy.vector_db_connect[0].arn
+    master_secret_arn  = aws_rds_cluster.vector_db[0].master_user_secret[0].secret_arn
+  } : null
+}
+
 output "comprehend_pii" {
   description = "COMPREHEND__REGION y roles con el permiso (null si comprehend_pii_enabled = false)."
   value = var.comprehend_pii_enabled ? {

@@ -112,6 +112,32 @@ services:
     ports:
       - "127.0.0.1:10000:10000"
 
+  # Cosmos DB for NoSQL (4.P4): emulador vNext oficial, solo modo gateway por HTTP en :8081 (el SDK
+  # de Python lo admite) y sin autenticación real (la clave es la pública del emulador). Índice
+  # vectorial DiskANN sí; full-text e híbrida, no (se prueban con dobles y en la nube). Fijado: la
+  # etiqueta `vnext-latest` cambia sin aviso. Sin telemetría a Microsoft y datos en memoria.
+  # EULA propia (/EULA-Container.txt de la imagen: usarlo es aceptarla) y sin variable para
+  # aceptarla: el candado es este entrypoint, que solo arranca con COSMOS_ACCEPT_EULA=Y en .env.
+  cosmos:
+    image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-EN20261123
+    profiles: [cosmos]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        [ "$$COSMOS_ACCEPT_EULA" = Y ] || { echo "Pon COSMOS_ACCEPT_EULA=Y en .env solo si
+        aceptas la EULA del emulador (/EULA-Container.txt)." >&2; exit 1; };
+        exec /home/cosmosdev/docker_entrypoint.sh
+    environment:
+      COSMOS_ACCEPT_EULA: ${COSMOS_ACCEPT_EULA:-N}
+      PROTOCOL: http
+      ENABLE_EXPLORER: "false"
+      ENABLE_TELEMETRY: "false"
+      LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8082:8080" # sondas /alive y /ready (el 8080 del host suele estar ocupado)
+
   # Service Bus: emulador oficial (EULA propia) + SQL Server como almacenamiento.
   # Pon SERVICEBUS_ACCEPT_EULA=Y en .env solo si aceptas ambas licencias.
   # Versión fijada (G→13.4): `latest` cambiaba sin aviso (2.0.0 trajo topics y suscripciones).

@@ -12,6 +12,7 @@ mismo contrato en los tres carriles (gestionado, SDK nativo y framework) y en la
 | Carril A Azure | `a9b9fc1` | Foundry IQ y Agent Service (offline) |
 | Composición cloud | `1bd0633` | Composición cloud explícita, rutas `/managed/*` y aprovisionamiento de Foundry IQ |
 | 4.G1–4.G3 | `0b3e2c3`, `248d2ba`, `9beaf31` | Pasada GCP ([sección GCP](#gcp-pasada-4g)); cierre en `2209ca2` |
+| 4.P1–4.P7 | `03ec47f`…`3de98be` y cierre | Pasada de paridad ([sección Paridad](#paridad-pasada-4p)): retrieval en vivo sobre PostgreSQL y Cosmos DB |
 
 ## Arquitectura
 
@@ -30,7 +31,7 @@ flowchart LR
 |---|---|---|
 | Puertos | `ports/retrieval.py` | `RetrievalPort`, `RerankerPort`, `ManagedKnowledgePort` |
 | Caso de uso | `application/retrieval.py` | `RetrievalService`: RRF, ACL, filtros, estrategias, parent-child y citas |
-| Carril B | `adapters/` | Local (BM25 + hashing), `azure_retrieval.py` (`AzureSearchRetrieval`), `gcp_retrieval.py` (`AgentRetrievalSearch`); en AWS no hay backend propio en esta fase (S3 Vectors no tiene BM25: Bedrock Rerank sobre el corpus local y la KB del carril A) |
+| Carril B | `adapters/` | Local (BM25 + hashing), `azure_retrieval.py` (`AzureSearchRetrieval`), `gcp_retrieval.py` (`AgentRetrievalSearch`) y, desde la 4.P1, `postgres/retrieval.py` (`PgRetrieval`: pgvector, Aurora, Flexible Server o AlloyDB). Hasta la 4.P1 AWS no tenía backend propio (S3 Vectors no tiene BM25) |
 | Carril C | `adapters/llamaindex_retrieval.py` | `LlamaIndexRetrieval` (BM25, vector, fusión y auto-merging) |
 | Rerankers | `adapters/` | Cobertura léxica local, `bedrock_retrieval.py` (`BedrockReranker`), `gcp_retrieval.py` (`VertexRankingReranker`) |
 | Carril A | `adapters/` | `foundry_iq.py` (`FoundryIQKnowledge`), `bedrock_retrieval.py` (`BedrockKnowledgeBase`), `gcp_rag_retrieval.py` (`RagEngineKnowledge`), `gcp_agent_search.py` (`AgentSearchKnowledge`) |
@@ -393,7 +394,7 @@ en silencio a local, y lo ya construido se cierra. Los clientes se cierran al ap
 
 | Variable | Valores | Efecto |
 |---|---|---|
-| `RETRIEVAL__BACKEND` | `local` \| `azure_search` \| `gcp_vector_search` | Corpus en memoria o carril B en AI Search (`AZURE_SEARCH__*`) o Agent Retrieval (`GCP__*`, `GCP_VECTOR_SEARCH__*`) |
+| `RETRIEVAL__BACKEND` | `local` \| `pgvector` \| `azure_search` \| `gcp_vector_search` | Corpus en memoria o carril B en PostgreSQL en vivo (`POSTGRES__*`, 4.P1; sin coste con hashing en Docker), AI Search (`AZURE_SEARCH__*`) o Agent Retrieval (`GCP__*`, `GCP_VECTOR_SEARCH__*`) |
 | `RETRIEVAL__EMBEDDINGS` | `hashing` \| `azure` \| `bedrock` \| `gcp` | Encoder de consulta; debe ser el de la ingesta. `local` exige `hashing` |
 | `RETRIEVAL__SEMANTIC_RANKER` | `false` \| `true` | Ranker integrado en el backend: Semantic Ranker (AI Search) o VertexRanker (Agent Retrieval) |
 | `RETRIEVAL__RERANKER` | `token-coverage` \| `bedrock` \| `gcp` | `/search/rerank` con Bedrock Rerank (`BEDROCK__RERANK_MODEL_ARN`) o la Ranking API (`GCP_RANKING__*`) |
@@ -814,6 +815,384 @@ con el corpus de evals: 114 documentos públicos y 2 internos). La validación r
   Gemini sirven la herramienta de RAG Engine en `europe-west4` están sin confirmar: van a
   [pendientes](pendientes-cloud.md#fase-4-gcp) con su forma de comprobarlo.
 
+<a id="paridad-pasada-4p"></a>
+
+## Paridad (pasada 4.P)
+
+**Objetivo:** buscar en la **base de datos que ya se opera** en lugar de en un buscador aparte, con
+el mismo `RetrievalPort` en las tres nubes: PostgreSQL con vectores (Aurora, Flexible Server con
+DiskANN y AlloyDB con ScaNN) y Cosmos DB for NoSQL. La verificación previa destapó además un
+**hueco de paridad**: AWS no tenía carril B en este servicio. El caso de uso, la ACL y las citas no
+cambian. Coste 0: Docker y dobles; lo real va a [pendientes](pendientes-cloud.md).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 4.P1 | `03ec47f` | `PgRetrieval`: léxico (`tsvector`), vector (HNSW) e híbrida (RRF) en una consulta SQL, ACL y padres; `RETRIEVAL__BACKEND=pgvector` |
+| 4.P2 | `b6234f7` | Índice ANN de cada nube (HNSW, DiskANN, ScaNN: DDL y parámetros de sesión, `provision_vector_index.py`) y PostgreSQL sin contraseña (Entra ID, IAM de RDS, IAM de AlloyDB) |
+| 4.P3 | `b7c92ac` | Terraform de Aurora serverless, Flexible Server y AlloyDB (`vector_db_enabled`, desactivado), solo IAM y TLS, acceso para una IP; Aurora probada en el AWS Emulator |
+| 4.P4 | `a038512` | Cosmos DB for NoSQL: `CosmosVectorStore` (ingesta) y `CosmosRetrieval` (vector DiskANN, BM25 y RRF en el servidor), emulador vNext fijado con candado de EULA |
+| 4.P5 | `c8ba2e7` | Terraform de Cosmos DB (`cosmos_enabled`, desactivado): cuenta serverless solo con Entra ID, contenedor con `azapi` y las políticas de Python, rol de datos y full-text en español (preview) |
+| 4.P6 | `3de98be` | Comparativa con el golden de la fase 5: los mismos chunks en memoria, en PostgreSQL y en el emulador de Cosmos (`--engine pgvector --engine cosmos`) |
+| 4.P7 | (este) | Cierre: comparativa de las tres nubes, decisiones y límites, preguntas y respuestas, pendientes y estado |
+
+```mermaid
+flowchart LR
+  API["Servicio retrieval"] --> RS["RetrievalService"]
+  RS -->|"RetrievalPort"| PG["PgRetrieval"]
+  PG -->|"una consulta SQL"| DB[("knowledge_chunks<br/>tsvector + vector")]
+  RS -->|"RetrievalPort"| CR["CosmosRetrieval"]
+  CR -->|"una consulta NoSQL"| CO[("Contenedor de Cosmos DB<br/>texto por idioma + vector")]
+  W["Worker de ingesta"] -->|"PgVectorStore"| DB
+  W -->|"CosmosVectorStore"| CO
+```
+
+| Pieza | Dónde vive | Qué hace |
+|---|---|---|
+| Columna de texto completo | `migrations/versions/0010_knowledge_full_text.py`, `tables.py` | `search_vector`, generada por PostgreSQL (diccionario `spanish`, `english` o `simple` según `language`, con el título delante), e índice GIN |
+| Adaptador | `adapters/postgres/retrieval.py` | `PgRetrieval` (`RetrievalPort`): `bm25`, `vector`, `hybrid` y `get` (con padres reconstruidos) |
+| Composición | `services/retrieval/src/retrieval/cloud.py`, `settings.py` | `RETRIEVAL__BACKEND=pgvector` con cualquier encoder (hashing en local; en la nube, el de la ingesta) |
+| Índice ANN | `adapters/postgres/vector_index.py`, `scripts/provision_vector_index.py` | DDL y parámetros de sesión de HNSW, DiskANN y ScaNN (`POSTGRES__VECTOR_INDEX`) |
+| Conexión sin contraseña | `adapters/postgres/auth.py`, `database.py`, `migrations/env.py` | Token de la nube como contraseña de cada conexión nueva y TLS (`POSTGRES__AUTH`, `POSTGRES__SSL`) |
+| Cosmos DB for NoSQL | `adapters/cosmos.py`, `scripts/provision_cosmos_container.py`, perfil `cosmos` | Almacén e ingesta (`INDEXER__VECTOR_STORE=cosmos`) y búsqueda (`RETRIEVAL__BACKEND=cosmos`); políticas del contenedor en `container_definition` |
+| Cosmos DB en Azure | `infra/terraform/azure/cosmos.tf`, `cosmos_container.json` | Cuenta serverless, base de datos, contenedor (`azapi`) y rol de datos con `cosmos_enabled`; output `cosmos` con `COSMOS__*` |
+| Base de datos de cada nube | `infra/terraform/{aws,azure,gcp}/vector_db.tf` | Aurora serverless, Flexible Server y AlloyDB con `vector_db_enabled` (desactivado); output `vector_db` con `POSTGRES__HOST` y `POSTGRES__USER` |
+
+### Verificación previa (07-12-2026)
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| Carril B de AWS en `services/retrieval` | No existía: `RETRIEVAL__BACKEND` solo admitía `local`, `azure_search` y `gcp_vector_search`, y PostgreSQL solo se leía como instantánea en memoria | `PgRetrieval` en vivo cubre el hueco de AWS (Aurora) y sirve igual en Azure y GCP (4.P1) |
+| pgvector en Docker | 0.8.7 (`iterative_scan` existe desde la 0.8) | Filtros en HNSW sin perder resultados |
+| [pg_diskann](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-use-pgdiskann) (Flexible Server) | GA (0.6.x); se habilita con el parámetro `azure.extensions`; no hay imagen local | La 4.P2 genera el DDL y se prueba por el SQL; el índice real, en la nube |
+| [ScaNN de AlloyDB](https://docs.cloud.google.com/alloydb/docs/ai/create-scann-index) | GA (`alloydb_scann`); no se crea sobre una tabla vacía o pequeña sin creación diferida | Índice después de la carga. AlloyDB Omni en local, **descartado** (su licencia gratuita es solo para desarrollo no comercial; decisión de Sergio) |
+| [Aurora serverless](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html) | Escala a 0 ACU (`seconds_until_auto_pause` en el provider 6.75); un pool de conexiones abierto impide la pausa | Coste ~0 mientras está parada; el pool no debe retener conexiones ociosas (4.P3) |
+| [Emulador vNext de Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/emulator-linux) | GA (06-2026); solo índice DiskANN, **sin full-text ni híbrida**; la imagen `vnext-EN20261123` falla con producto escalar ([#394](https://github.com/Azure/azure-cosmos-db-emulator-docker/issues/394)); la imagen trae una **EULA** (`/EULA-Container.txt`) que la documentación no menciona | Imagen fijada y distancia coseno; full-text y RRF, con dobles y en la nube. EULA aceptada por Sergio (07-12-2026) con candado `COSMOS_ACCEPT_EULA` (4.P4) |
+| [Full-text e híbrida de Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/gen-ai/hybrid-search) | GA en inglés; español en preview; `ORDER BY RANK RRF(...)` exige `TOP` | El corpus en español depende de una preview: riesgo documentado |
+| asyncpg 0.31 | `password` admite una función, también asíncrona, a la que llama en cada conexión nueva | El token se pide por conexión; SQLAlchemy lo pasa con `connect_args` sin cambiar la URL |
+| [IAM de AlloyDB](https://docs.cloud.google.com/alloydb/docs/connect-iam) | La contraseña es un token de acceso OAuth 2.0 (ámbito opcional `alloydb.login`); usuario = correo (sin `.gserviceaccount.com` en una cuenta de servicio); flag `alloydb.iam_authentication` | `POSTGRES__AUTH=gcp` sin el conector de AlloyDB (no se añade dependencia) |
+| Parámetros de búsqueda | DiskANN: `diskann.l_value_is` (100) y `diskann.iterative_search` (`relaxed_order` por defecto); ScaNN: `scann.num_leaves_to_search` (1 % de las hojas), sin parámetro de filtrado documentado en la página oficial | `session_settings` por índice; el filtrado de ScaNN se comprueba en la nube |
+| `azurerm_cosmosdb_sql_container` (4.81) | Sin `vector_embedding_policy` ni `full_text_policy` | Contenedor con `azapi` (4.P5) |
+| [GraphRAG de Bedrock KB](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-build-graphs.html) | GA, pero Neptune Analytics se cobra por horas; Azure no tiene equivalente gestionado y Spanner Graph exige la edición Enterprise | **Fuera de la 4.P** (decisión de Sergio, cambio del plan): pasa a la [fase 16+](plan-fases.md#fase-16--extras) |
+
+### 4.P1 · Carril B en vivo sobre PostgreSQL
+
+```powershell
+docker compose up -d                                                 # PostgreSQL + RabbitMQ
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head   # 0010: search_vector
+# Ingesta nativa con hashing del corpus clasificado (con ACL explícita)
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python -m indexer.worker
+$env:RETRIEVAL__BACKEND = "pgvector"                                 # con RETRIEVAL__EMBEDDINGS=hashing
+uv run uvicorn retrieval.app:create_app --factory --host 127.0.0.1 --port 8012
+uv run pytest packages/genaipocs_core/tests/integration/test_pg_retrieval_live.py -m integration
+```
+
+- **Una consulta SQL por búsqueda.** Léxico: `search_vector @@ to_tsquery(...)`, ordenado por
+  `ts_rank_cd`. Vector: `ORDER BY embedding <=> :embedding` con el índice HNSW, en un CTE
+  `MATERIALIZED` que se reordena fuera (con `iterative_scan = relaxed_order`, el índice puede
+  devolver los vecinos algo desordenados). Híbrida: las dos listas y `sum(1 / (60 + posición))`,
+  el mismo RRF que AI Search y Agent Retrieval hacen en su servidor.
+- **No es BM25.** `ts_rank_cd` premia la densidad de términos, pero no usa IDF ni satura la
+  frecuencia. Hay extensiones para tener BM25 real dentro de PostgreSQL (ParadeDB `pg_search`,
+  `pg_textsearch`), pero no están igual en los tres servicios gestionados. Por eso se mantiene
+  `ts_rank_cd` y se mide en la comparativa (4.P6).
+- **La consulta es un OR de palabras.** `plainto_tsquery` exigiría todas (AND), y una pregunta
+  natural casi nunca casaría. Las palabras se extraen en Python (`[^\W_]+`), sin la sintaxis de
+  `tsquery` que escriba el usuario, y `to_tsquery` las normaliza con el diccionario del idioma
+  filtrado o, sin filtro, con los dos (`spanish || english`). Los diccionarios van como
+  parámetros.
+- **El texto completo lo calcula la base de datos.** `search_vector` es una columna generada: la
+  ingesta (`PgVectorStore`) no cambia, y el texto de una fila y su índice léxico no pueden quedar
+  desalineados.
+- **ACL como en la nube.** Filtro `attributes->>'acl' = ANY(:acls)` en el `WHERE` (un chunk sin
+  `acl` explícita no se devuelve), y la ACL y los filtros se vuelven a comprobar en cada fila.
+- **Padres sin tabla nueva.** `<document_id>::parent` se reconstruye uniendo los chunks del
+  documento en orden, y la estrategia `parent-child` del servicio funciona sin cambios.
+- **Coste:** `pgvector` con hashing no llama a la nube (`/health` devuelve `cloud_calls: false`).
+  Con un encoder de nube (el de la ingesta), sí.
+
+Resultado (local, embeddings `hashing`, 07-12-2026): 116 documentos y 131 chunks indexados desde
+`knowledge-classified.jsonl`; el servicio responde por HTTP en `bm25`, `vector`, `hybrid` y
+`parent-child`. Para "refund policy candlelit" (`language=en`), los cuatro modos devuelven primero
+`policy-candlelit-en` (en la híbrida, 0,0328 = 2/61: primero en las dos listas).
+
+### 4.P2 · Índice ANN de cada nube y conexión sin contraseña
+
+```powershell
+uv run python scripts/provision_vector_index.py --index diskann              # dry-run: el SQL
+uv run python scripts/provision_vector_index.py --index scann --rows 131     # num_leaves = 11
+uv run python scripts/provision_vector_index.py --index hnsw --apply         # en Docker: idempotente
+# En la nube (4.P3), sin contraseña:
+$env:POSTGRES__AUTH = "aws"; $env:POSTGRES__SSL = "require"; $env:POSTGRES__PASSWORD = ""
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head          # también con token
+uv run python scripts/provision_vector_index.py --index hnsw --apply
+```
+
+- **La consulta no cambia; cambian el índice y sus parámetros.** Los tres índices usan el mismo
+  operador (`<=>`, coseno). `POSTGRES__VECTOR_INDEX` decide qué `SET LOCAL` pone `PgRetrieval` en
+  cada búsqueda: `hnsw.ef_search` y `hnsw.iterative_scan` en pgvector, `diskann.l_value_is` y
+  `diskann.iterative_search` en Flexible Server, y nada en AlloyDB (ScaNN se ajusta solo con el 1 %
+  de las hojas). La lista de candidatos nunca es menor que `top_k`.
+- **Cambiar de índice sin ventana sin índice.** El script crea el nuevo (`CONCURRENTLY`: la ingesta
+  sigue escribiendo) y después borra los otros, en *autocommit* y sin `statement_timeout`. ScaNN es
+  la excepción: Google no documenta `CONCURRENTLY` y su modo AUTO exige 10 000 filas (o la creación
+  diferida, en preview), así que va en MANUAL con √filas hojas y bloquea las escrituras mientras se
+  construye. Desde ese momento el índice vectorial de la nube no lo gestiona Alembic (la 0003 crea
+  el HNSW de Docker).
+- **La contraseña es una función.** asyncpg llama a `password()` en cada conexión nueva, así que el
+  pool nunca reutiliza un token caducado: el de RDS dura 15 minutos y el de Entra ID, una hora. El
+  token de RDS se firma en local (SigV4, sin llamada de red); los de Entra ID y Google los cachea
+  su SDK. Los SDK son síncronos y van en `asyncio.to_thread`.
+- **El token viaja como contraseña:** la configuración rechaza `POSTGRES__AUTH` sin TLS y con una
+  contraseña estática a la vez. `verify-full` necesita la CA de cada nube (`POSTGRES__SSL_ROOT_CERT`):
+  RDS y AlloyDB firman con CA propias que no están en el almacén del sistema.
+- **Alcance:** usan el token `create_engine` (servicios, worker y retrieval) y Alembic. Los scripts
+  de carga con asyncpg directo, el psycopg de LlamaIndex y los checkpoints de LangGraph siguen con
+  contraseña: se igualan al desplegar (fase 13).
+
+Resultado (local, 07-12-2026): `--apply` de HNSW contra Docker es idempotente (crea si falta,
+borra DiskANN y ScaNN si existen y `ANALYZE`) y `alembic check` sigue sin diferencias. Un test de
+integración conecta con la contraseña servida por una función asíncrona (el mismo camino que los
+tokens) y otro comprueba que los parámetros de DiskANN en un servidor sin `pg_diskann` no rompen la
+consulta. Los tokens de las tres nubes se prueban con dobles de sus SDK.
+
+
+### 4.P3 · La base de datos de cada nube en Terraform
+
+```powershell
+# infra/terraform/<nube>/terraform.tfvars (ver .example); coste por horas: solo efímero
+vector_db_enabled     = true
+vector_db_client_cidr = "203.0.113.7/32"                      # tu IP pública, nunca 0.0.0.0/0
+terraform test                                                # plan simulado de las tres nubes
+terraform test -test-directory=tests-emulator                 # AWS: apply y destroy reales en el emulador
+terraform output vector_db                                    # POSTGRES__HOST, __DATABASE, __USER
+```
+
+| | AWS | Azure | GCP |
+|---|---|---|---|
+| Servicio | Aurora PostgreSQL serverless v2 (17.4) | Flexible Server (17), Burstable B1ms | AlloyDB (POSTGRES_17), primaria zonal de 2 vCPU |
+| Índice | HNSW (pgvector) | DiskANN (`azure.extensions = VECTOR,PG_DISKANN`) | ScaNN (`alloydb_scann`) |
+| Identidad | IAM de RDS: política `rds-db:connect` y `GRANT rds_iam` (a mano, con el usuario maestro de Secrets Manager) | Solo Entra ID: quien despliega es el administrador | Solo IAM: usuario de la cuenta de servicio de la app y desarrolladores como `alloydbsuperuser` |
+| Red | VPC por defecto, `publicly_accessible`, grupo de seguridad para una IP | Pública con regla de firewall para el rango del CIDR | PSC (sin VPC) e IP pública con red autorizada, sin Auth Proxy |
+| TLS | `rds.force_ssl = 1` | `require_secure_transport` (por defecto) | `ENCRYPTED_ONLY` |
+| Coste orientativo | ~0 en pausa (0 ACU tras 5 min); ~0,15 $/ACU·h encendida | ~0,02 $/h + disco (~17 $/mes) | ~0,3 $/h (~220 $/mes); o clúster TRIAL gratis 30 días |
+
+- **Tres bases de datos, un adaptador.** Lo que cambia entre nubes está en Terraform y en tres
+  variables (`POSTGRES__AUTH`, `POSTGRES__VECTOR_INDEX`, `POSTGRES__HOST`); `PgRetrieval` y la
+  ingesta son los mismos.
+- **Ninguna contraseña de aplicación existe.** Aurora guarda la del usuario maestro en Secrets
+  Manager (`manage_master_user_password`: nunca en el estado ni en el `.env`) y solo sirve para el
+  alta del usuario IAM; Flexible Server y AlloyDB ni siquiera tienen contraseña
+  (`password_auth_enabled = false`, `alloydb.iam_authentication`).
+- **Pública, pero para una IP y con TLS.** Hasta las fases 13–15 no hay red privada ni servicios
+  desplegados que la usen: se prueba desde el equipo de quien despliega. Una `precondition` rechaza
+  un CIDR inválido o `0.0.0.0/0` en las tres nubes.
+- **Aurora es la única que escala a cero.** Con `min_capacity = 0` se pausa tras 5 minutos sin
+  conexiones; Flexible Server se puede parar 7 días (el disco se sigue pagando) y AlloyDB cobra por
+  horas mientras existe. Por eso las tres van desactivadas y son efímeras.
+- **AlloyDB sin VPC.** Private Service Connect en lugar de emparejar la VPC (no hay rangos que
+  reservar) y la IP pública, que exige `password.enforce_complexity` aunque no haya contraseñas.
+  AlloyDB no tiene recurso de base de datos: se usa `postgres` (o `CREATE DATABASE`).
+- **`for_each` con claves fijas.** Los permisos de login de AlloyDB se indexan por `app` y por el
+  miembro de cada desarrollador, no por el correo de la cuenta de servicio: en un proyecto nuevo
+  ese correo no se conoce en el plan y `for_each` no admite claves desconocidas.
+
+Resultado (07-12-2026): `terraform test` de las tres nubes en verde (plan simulado: desactivado por
+defecto, `precondition` de la IP y del administrador, IAM, TLS, red y outputs). Aurora entra en el
+`apply` y `destroy` **reales** del AWS Emulator (`run "vector_db"`, 8/8): el emulador validó el
+nombre del usuario maestro como AWS (`MasterUsername` solo admite letras y números; `genaipocs_admin`
+fallaba) y se corrigió antes de llegar a la nube.
+
+
+### 4.P4 · Cosmos DB for NoSQL: la base de datos de documentos como buscador
+
+```powershell
+# .env: COSMOS_ACCEPT_EULA=Y (solo si aceptas la EULA del emulador)
+docker compose up -d ; docker compose --profile cosmos up -d          # PostgreSQL (ledger) + Cosmos
+$env:COSMOS__ENDPOINT = "http://127.0.0.1:8081/"; $env:COSMOS__EMULATOR = "true"
+uv run python scripts/provision_cosmos_container.py --apply          # base de datos y contenedor
+$env:INDEXER__VECTOR_STORE = "cosmos"
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python -m indexer.worker
+$env:RETRIEVAL__BACKEND = "cosmos"
+uv run uvicorn retrieval.app:create_app --factory --host 127.0.0.1 --port 8013
+uv run pytest packages/genaipocs_core/tests/integration/test_cosmos_live.py -m integration
+```
+
+| Modo | PostgreSQL (`PgRetrieval`) | Cosmos DB (`CosmosRetrieval`) |
+|---|---|---|
+| Vector | `<=>` con HNSW, DiskANN o ScaNN | `VectorDistance` con DiskANN (similitud coseno) |
+| Léxico | `ts_rank_cd` sobre `tsvector` (no es BM25) | `FullTextScore`: **BM25** con *stemming* por idioma |
+| Híbrida | RRF escrito en SQL | `ORDER BY RANK RRF(...)` del motor |
+| Idioma | Columna generada con el diccionario de cada fila | Un campo por idioma (`text_es`, `text_en`) con su idioma en la política full-text |
+| Padres | Unión de los chunks del documento | Consulta a una sola partición (`/document_id`) |
+| Local | pgvector en Docker (todo) | Emulador vNext (solo vector) |
+
+- **Una base de datos de documentos que también busca.** Si el dato operacional vive en Cosmos DB
+  (el papel de DynamoDB en AWS o Firestore en GCP), buscar ahí evita copiar los chunks a un
+  buscador aparte. El coste es por RU (serverless: sin coste fijo). DocumentDB y Firestore también
+  tienen índice vectorial, pero no full-text con BM25 ni híbrida en el motor: se documentan como
+  equivalentes de solo vector.
+- **Partición por documento.** La clave `/document_id` sale del id del chunk (`<documento>::0003`)
+  y no de los metadatos, así que el borrado (que solo recibe ids) siempre encuentra la partición.
+  Los chunks de un documento se escriben en un *batch* transaccional: o todos o ninguno.
+- **El idioma es una propiedad de la ruta.** La política full-text fija un idioma por campo; por
+  eso el texto (con el título delante) va a `text_es` o `text_en`, y sin filtro de idioma se fusionan
+  los dos con `RRF`. El español está en **preview** (hay que activar la función en la cuenta).
+- **El score de un `ORDER BY RANK` no siempre se puede leer.** El vector devuelve la similitud y
+  un `FullTextScore` solo se puede proyectar; con `RRF` Cosmos devuelve el orden, no el valor de la
+  fusión. En esos casos el score es `1 / (60 + posición)`: el orden es el del motor.
+- **Sin inyección.** Los valores de los filtros, los términos y el vector van como parámetros; los
+  nombres de las propiedades se validan (solo las claves de `FILTER_KEYS` en el servicio). La ACL,
+  en el `WHERE` y comprobada otra vez en cada resultado.
+- **El emulador no es Cosmos DB.** No comprueba la clave (el adaptador usa una ficticia: no hace
+  falta versionar la clave pública), acepta la política full-text pero no la guarda y
+  `FullTextScore`/`RRF` dan un error 500. Por eso léxico e híbrida fallan de forma explícita
+  (`RetrievalUnavailableError`, HTTP 503) en lugar de convertirse en búsqueda vectorial sin avisar.
+- **El DiskANN del emulador filtra después.** Con 6 chunks y `TOP 3`, filtrar por un documento
+  con 2 chunks devolvía 1: toma los 3 vecinos de todo el contenedor y después aplica el `WHERE` (lo
+  mismo que resuelve `iterative_scan` en pgvector). En el emulador la distancia es exacta
+  (`VectorDistance(..., true)`, fuerza bruta, válida con pocos datos); en la nube, DiskANN, y queda
+  comprobar que llena `top_k` con filtros.
+
+Resultado (local, embeddings `hashing`, 07-12-2026): el worker indexó 116 documentos y 131 chunks
+en el emulador (los mismos que en pgvector) y el servicio responde por HTTP con
+`cloud_calls: false`. Para "refund policy candlelit" (`language=en`), `vector` devuelve primero
+`policy-candlelit-en` (similitud 0,478), `hybrid` responde 503 con el motivo y
+`/sources/policy-candlelit-en::parent` reconstruye el documento. 15 tests unitarios (SQL de cada
+modo, parámetros, ACL, scores, *batches*) y 7 de integración contra el emulador.
+
+
+### 4.P5 · Cosmos DB en Terraform
+
+```powershell
+uv run python scripts/provision_cosmos_container.py --write   # políticas de Python → cosmos_container.json
+# infra/terraform/azure/terraform.tfvars: cosmos_enabled = true, cosmos_client_cidr = "<tu IP>/32"
+terraform test                                                  # plan simulado (en infra/terraform/azure)
+terraform output cosmos                                         # COSMOS__ENDPOINT, __DATABASE, __CONTAINER
+```
+
+| Recurso | Cómo | Por qué |
+|---|---|---|
+| Cuenta | `azurerm_cosmosdb_account`, `EnableServerless` | Sin coste fijo: se paga por RU y GB (céntimos con el corpus) |
+| Autenticación | `local_authentication_enabled = false` | Ninguna clave existe; las identidades usan Entra ID |
+| Permisos | `azurerm_cosmosdb_sql_role_assignment`, rol *Built-in Data Contributor* (`...0002`) | RBAC del plano de datos de Cosmos: lee y escribe ítems, no crea contenedores |
+| Red | `ip_range_filter` con `cosmos_client_cidr` | Pública solo para una IP hasta la fase 14 |
+| Base de datos | `azurerm_cosmosdb_sql_database` sin throughput | En serverless no hay throughput compartido (y el vector no lo admite) |
+| Contenedor | `azapi_resource` (API `2026-03-15`) con `cosmos_container.json` | azurerm 4.81 no modela las políticas vectorial y full-text |
+| Español | `azapi_update_resource` con `EnableNoSQLFullTextSearchPreviewFeatures` | azurerm valida las capabilities contra una lista cerrada que no la incluye |
+
+- **Una sola fuente para las políticas.** `container_definition` (Python) genera
+  `cosmos_container.json`, que lee Terraform; el emulador usa la misma función. Un test de
+  Python falla si el JSON se queda atrás, y el de Terraform comprueba que el contenedor lleva esas
+  políticas. La política vectorial es **inmutable**: cambiar dimensiones recrea el contenedor.
+- **Quien crea y quien usa.** Terraform (plano de control) crea cuenta, base de datos y
+  contenedor; las aplicaciones solo tienen el rol de datos. Es el mismo reparto que el índice de AI
+  Search (lo crea un script con permisos de administración) frente a la app (lector).
+- **La capability de la preview por ARM.** azurerm rechaza el nombre en el plan. Se envía la
+  lista completa con `azapi_update_resource` (un PATCH de la propiedad: sin `EnableServerless` la
+  cuenta no sería válida) y azurerm ignora los cambios de `capabilities`. El nombre sale de ejemplos
+  de la comunidad, no de la documentación: se comprueba en el primer `apply`.
+- **DiskANN necesita 1000 vectores.** Por debajo, Cosmos hace una búsqueda completa (exacta) y
+  cobra más RU: con los 131 chunks del corpus, la nube también buscará por fuerza bruta.
+
+Resultado (07-12-2026): `terraform test` de Azure 38/38 (4 de Cosmos: desactivado por defecto,
+`precondition` de la IP, cuenta sin claves y serverless, contenedor con las políticas de Python,
+rol de datos, output y la variante sin la preview). El provider azapi 2.13 incluye el esquema de
+`containers@2026-03-15`.
+
+
+### 4.P6 · Comparativa con las mismas evals
+
+```powershell
+docker compose up -d ; docker compose --profile cosmos up -d   # PostgreSQL y emulador de Cosmos
+uv run python -m rag_evals.retrieval_eval --engine native --engine pgvector --engine cosmos
+# → evals/reports/retrieval-databases.{md,json} (el baseline de la CI, retrieval.json, no cambia)
+```
+
+Los motores `pgvector` y `cosmos` (`rag_evals/databases.py`) cargan **los mismos chunks y
+vectores** que `native` (corpus congelado de la fase 5, `hashing`) en un índice temporal
+(`evals-<uuid>`) y lo borran al terminar: solo cambia cómo busca cada motor. Golden v2: 144
+preguntas (114 con respuesta), top_k = 5, candidate_k = 20, coste 0.
+
+| Motor | Estrategia | Hit@1 | Hit@5 | MRR | nDCG@5 | Fugas ACL | Vacías (sin respuesta) | p50 ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| native (memoria) | bm25 | 0,895 | 1,000 | 0,924 | 0,852 | 0 | 3/30 | 1,1 |
+| native (memoria) | vector | 0,947 | 1,000 | 0,974 | 0,897 | 0 | 2/30 | 0,2 |
+| native (memoria) | hybrid | 0,912 | 1,000 | 0,953 | 0,875 | 0 | 2/30 | 1,4 |
+| pgvector | bm25 (`ts_rank_cd`) | 0,939 | 0,983 | 0,954 | 0,875 | 0 | 10/30 | 4,8 |
+| pgvector | vector | 0,947 | 1,000 | 0,974 | 0,897 | 0 | 2/30 | 5,8 |
+| pgvector | hybrid | **0,965** | 1,000 | **0,981** | **0,901** | 0 | 2/30 | 6,6 |
+| pgvector | parent-child | 0,965 | 1,000 | 0,981 | 0,901 | 0 | 2/30 | 71,9 |
+| cosmos (emulador) | vector | 0,947 | 1,000 | 0,974 | 0,897 | 0 | 2/30 | 33,9 |
+
+(Todas las filas, `rerank` incluida, en [`evals/reports/retrieval-databases.md`](../evals/reports/retrieval-databases.md).
+Latencias medidas en este equipo, solo orientativas; las de Cosmos son de un emulador con
+distancia exacta.)
+
+- **El vector es idéntico en los tres motores** (MRR 0,974): mismos vectores y búsqueda exacta o
+  casi (HNSW con 131 chunks), mismo resultado. Es la prueba de que el arnés compara motores y no
+  datos distintos. Con `hashing` el vector valida el arnés, no la calidad semántica.
+- **La híbrida de PostgreSQL es la mejor del local** (MRR 0,981 frente a 0,953 en memoria): las
+  dos listas se fusionan igual (RRF), pero la léxica de PostgreSQL (con *stemming* por idioma)
+  ordena mejor en español (MRR 0,962 frente a 0,906 en ese segmento).
+- **`ts_rank_cd` no es BM25 y se nota.** Falla 2 preguntas sobre «Los Angeles» en español: sin
+  filtro de idioma, el diccionario inglés conserva «los» junto a «angel» y la densidad de
+  cobertura premia los eventos donde aparecen seguidos, por encima de la FAQ (BM25 pondera por
+  IDF y no cae). La híbrida lo compensa (la FAQ sube con el vector). A cambio, al exigir alguna
+  palabra en común, se abstiene más en las preguntas sin respuesta (10 de 30 vacías frente a 3).
+- **`parent-child` en PostgreSQL es lento (72 ms)**: el servicio pide cada padre por separado (un
+  `get` por candidato, hasta 20) y cada uno reconstruye el documento con una consulta. Es un
+  N+1; en producción, un `get` por lotes o padres materializados. No cambia la calidad.
+- **Cosmos solo puede compararse en vector** en local; su BM25 (que sí es BM25) y su RRF, en la
+  nube (pendientes de la 4.P5), con las mismas evals.
+
+### Comparativa de las tres nubes
+
+El carril B de la pasada es **el mismo código en las tres nubes**: `PgRetrieval` cambia solo el
+índice ANN (`POSTGRES__VECTOR_INDEX`) y la autenticación (`POSTGRES__AUTH`); `CosmosRetrieval` es
+de Azure, y en AWS y GCP su papel lo harían DocumentDB y Firestore, sin adaptador.
+
+| | AWS | Azure | GCP |
+|---|---|---|---|
+| PostgreSQL gestionado con vectores (4.P3) | Aurora PostgreSQL serverless v2 (pausa a 0 ACU) | Flexible Server (Burstable B1ms) | AlloyDB (clúster TRIAL); Cloud SQL como alternativa |
+| Índice ANN (4.P2) | HNSW de pgvector (`hnsw.iterative_scan`) | DiskANN (`pg_diskann`: `diskann.l_value_is`, `relaxed_order`) | ScaNN (`alloydb_scann`, creado después de la carga) |
+| Búsqueda léxica | `tsvector` + `ts_rank_cd` (igual en las tres: es PostgreSQL) | Igual | Igual |
+| Conexión sin contraseña (4.P2) | Token de IAM de RDS (15 min, rol `rds_iam`) | Token de Entra ID (`pgaadauth_create_principal`) | Token OAuth de IAM de AlloyDB (usuario = correo) |
+| Base de datos de documentos con vectores | DocumentDB (solo vector; sin adaptador) | **Cosmos DB for NoSQL**: vector DiskANN, BM25 y RRF en el motor (4.P4) | Firestore (solo vector KNN; sin adaptador) |
+| Terraform (desactivado por defecto) | `vector_db.tf` | `vector_db.tf`, `cosmos.tf` (contenedor con `azapi`) | `vector_db.tf` |
+| Local, coste 0 | pgvector en Docker (todo); Aurora en el AWS Emulator (plan y apply) | pgvector en Docker; emulador vNext de Cosmos (solo vector, EULA) | pgvector en Docker (sin AlloyDB Omni) |
+
+Por carriles: el **A** (Foundry IQ, Bedrock KB, RAG Engine y Agent Search) no cambia en la 4.P;
+el **B** suma `pgvector` y `cosmos` a `RETRIEVAL__BACKEND` (antes: `local`, `azure_search` y
+`gcp_vector_search`), y con ello AWS tiene por fin un carril B en el servicio; el **C**
+(LlamaIndex, 4.2) se queda como estaba: sus integraciones de PostgreSQL y Cosmos DB no aportan
+nada que los puertos no hagan ya.
+
+### Decisiones y límites
+
+- **Buscar en la base de datos que ya se opera**: un sistema menos que pagar, asegurar y
+  sincronizar, y la ACL en el mismo `WHERE` que el resto de los datos. El precio: sin ranker
+  semántico integrado (el reranker va aparte, con `RerankerPort`), y la relevancia léxica depende del motor (`ts_rank_cd` no es
+  BM25: 2 fallos sobre «Los Angeles» en la 4.P6 que la híbrida compensa).
+- **Errores explícitos, no degradaciones silenciosas**: el emulador de Cosmos no tiene full-text
+  ni RRF, así que `bm25` y `hybrid` responden 503 con el motivo en lugar de caer a vector; y en el
+  emulador se pide distancia exacta porque su DiskANN filtra después del `TOP` y perdía resultados.
+- **El contrato del contenedor vive en Python**: `container_definition` genera
+  `cosmos_container.json` y un test comprueba que Terraform aplica lo mismo; la política vectorial
+  es inmutable y cambiarla obliga a recrear y reindexar.
+- **Descartado o aplazado**: GraphRAG pasa a la [fase 16+](plan-fases.md#fase-16--extras) (Neptune
+  Analytics por horas, sin equivalente gestionado en Azure; cambio del plan); AlloyDB Omni en local
+  (licencia de desarrollo no comercial); adaptadores de DocumentDB y Firestore (solo vector, nada
+  que Cosmos no enseñe ya). `parent-child` en PostgreSQL es un N+1 (72 ms): un `get` por lotes
+  queda para cuando la latencia lo pida.
+- **Límites conocidos**: DiskANN de Cosmos solo construye el índice desde ~1000 vectores (con 131
+  chunks, también en la nube es búsqueda completa); el full-text en español es preview y el nombre
+  de su *capability* (`EnableNoSQLFullTextSearchPreviewFeatures`) sale de ejemplos de la
+  comunidad, no de la documentación; el filtrado de ScaNN y DiskANN con filtros selectivos, el
+  alta de usuarios IAM y la pausa de Aurora se comprueban en la nube
+  ([pendientes](pendientes-cloud.md#fase-4-paridad)).
+
 ## Pendiente con coste
 
 - Azure: hecho (18-10-2026, [resultados](#resultados-en-azure-18-10-2026)).
@@ -821,6 +1200,9 @@ con el corpus de evals: 114 documentos públicos y 2 internos). La validación r
   y repetir la comparativa ([pendientes-cloud.md](pendientes-cloud.md)).
 - GCP: Agent Retrieval con la Ranking API, RAG Engine y Agent Search, todos efímeros
   ([pendientes de la 4.G](pendientes-cloud.md#fase-4-gcp)).
+- Paridad (4.P): PostgreSQL sin contraseña e índices gestionados en las tres nubes, Cosmos DB
+  con BM25 e híbrida y la comparativa de la 4.P6 con embeddings reales, todo efímero
+  ([pendientes de la 4.P](pendientes-cloud.md#fase-4-paridad)).
 
 ## Preguntas y respuestas
 

@@ -15,6 +15,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     Enum,
     ForeignKey,
@@ -28,7 +29,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from genaipocs_core.domain import (
@@ -191,6 +192,16 @@ class RefundRow(Base):
 # text-embedding-3-small (con `dimensions`) y Titan Embed v2 admiten 1024: misma tabla en ambas.
 EMBEDDING_DIMENSIONS = 1024
 
+# Texto completo por idioma del chunk, con el título delante (migración 0010, pasada 4.P1).
+SEARCH_VECTOR = (
+    "to_tsvector("
+    "CASE attributes->>'language' "
+    "WHEN 'es' THEN 'spanish'::regconfig "
+    "WHEN 'en' THEN 'english'::regconfig "
+    "ELSE 'simple'::regconfig END, "
+    "coalesce(attributes->>'title', '') || ' ' || text)"
+)
+
 
 class KnowledgeChunkRow(Base):
     __tablename__ = "knowledge_chunks"
@@ -210,6 +221,7 @@ class KnowledgeChunkRow(Base):
             postgresql_using="gin",
             postgresql_ops={"attributes": "jsonb_path_ops"},
         ),
+        Index("ix_knowledge_chunks_search_vector", "search_vector", postgresql_using="gin"),
     )
 
     # Varios índices lógicos (p. ej. una estrategia de chunking cada uno) en la misma tabla.
@@ -219,6 +231,8 @@ class KnowledgeChunkRow(Base):
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     attributes: Mapped[dict[str, Any]] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # La escribe PostgreSQL: la ingesta no la conoce y los almacenes de nube no la necesitan.
+    search_vector: Mapped[str] = mapped_column(TSVECTOR, Computed(SEARCH_VECTOR, persisted=True))
 
 
 class IngestionLedgerRow(Base):

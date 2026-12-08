@@ -132,6 +132,15 @@ output "event_log" {
   } : null
 }
 
+output "vector_db" {
+  description = "POSTGRES__* de AlloyDB con IAM (POSTGRES__AUTH=gcp, POSTGRES__SSL=require, POSTGRES__VECTOR_INDEX=scann) (null si vector_db_enabled = false)."
+  value = var.vector_db_enabled ? {
+    host     = google_alloydb_instance.vector_db[0].public_ip_address
+    database = "postgres"
+    app_user = google_alloydb_user.app[0].user_id
+  } : null
+}
+
 output "guardrails_env" {
   description = "Plantillas del harness con GUARDRAILS__SHIELD=gcp y GUARDRAILS__PII=gcp (vacías mientras model_armor_enabled = false)."
   value = {

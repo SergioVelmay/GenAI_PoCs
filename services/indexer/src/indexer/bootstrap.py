@@ -56,6 +56,10 @@ def build_cloud_store(settings: Settings, config: IndexerSettings) -> VectorStor
         from genaipocs_core.adapters.azure_search import AzureAISearchVectorStore
 
         return AzureAISearchVectorStore.from_settings(settings.azure_search)
+    if config.vector_store == "cosmos":
+        from genaipocs_core.adapters.cosmos import CosmosVectorStore
+
+        return CosmosVectorStore.from_settings(settings.cosmos)
     if config.vector_store == "gcp_vector_search":
         from genaipocs_core.adapters.gcp_vector_search import AgentRetrievalVectorStore
 

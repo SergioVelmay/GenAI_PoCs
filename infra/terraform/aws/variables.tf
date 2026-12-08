@@ -74,6 +74,30 @@ variable "event_log_enabled" {
   default     = false
 }
 
+variable "vector_db_enabled" {
+  description = "Pasada 4.P3: Aurora PostgreSQL serverless (0-2 ACU, pausa a 0) con IAM y pgvector para PgRetrieval. Encendida ~0,15 $/ACU-h; en pausa, solo almacenamiento."
+  type        = bool
+  default     = false
+}
+
+variable "vector_db_client_cidr" {
+  description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única que llega al 5432 mientras no haya red privada (fase 13)."
+  type        = string
+  default     = ""
+}
+
+variable "vector_db_engine_version" {
+  description = "Pasada 4.P3: versión de Aurora PostgreSQL (la familia del parameter group sale de la mayor). Escala a 0 ACU desde la 16.3 y la 17.4."
+  type        = string
+  default     = "17.4"
+}
+
+variable "vector_db_user" {
+  description = "Pasada 4.P3: usuario de base de datos con rds_iam que usan las aplicaciones (POSTGRES__USER)."
+  type        = string
+  default     = "genaipocs_app"
+}
+
 variable "comprehend_pii_enabled" {
   description = "Pasada 8.P3: permiso comprehend:DetectPiiEntities para los roles del agente (pago por uso, sin recurso)."
   type        = bool

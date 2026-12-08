@@ -2,6 +2,10 @@
 
 Uso (desde la raiz del repo):
     uv run python -m rag_evals.retrieval_eval [--engine native] [--strategy bm25] [--top-k 5]
+
+Búsqueda dentro de la base de datos (pasada 4.P, coste 0 con Docker y el emulador de Cosmos):
+    uv run python -m rag_evals.retrieval_eval --engine native --engine pgvector --engine cosmos
+    → evals/reports/retrieval-databases.{md,json} (el baseline de la CI no cambia)
 """
 
 import argparse
@@ -14,7 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 from statistics import fmean
 from time import perf_counter
-from typing import Literal
+from typing import Literal, cast
 
 from genaipocs_core.adapters.memory import HashingEmbedding
 from genaipocs_core.application.llm.structured import StructuredOutputError
@@ -39,9 +43,14 @@ from rag_evals.metering import CostMeter
 from retrieval.bootstrap import build_local_service, load_synthetic
 from retrieval.settings import RetrievalSettings
 
-Engine = Literal["native", "llamaindex", "azure", "azure-semantic", "gcp", "gcp-semantic"]
+Engine = Literal[
+    "native", "llamaindex", "pgvector", "cosmos", "azure", "azure-semantic", "gcp", "gcp-semantic"
+]
 type Cloud = Literal["azure", "aws", "gcp"]
 LOCAL_ENGINES: tuple[Engine, ...] = ("native", "llamaindex")
+# Búsqueda en la base de datos (4.P6): mismos chunks que `native` en Docker o en el emulador de
+# Cosmos (coste 0, solo con --engine). Informe aparte: no entran en el baseline de la CI.
+DATABASE_ENGINES: tuple[Engine, ...] = ("pgvector", "cosmos")
 # Con coste (embeddings por consulta) y solo si se piden con --engine: nunca en CI.
 ENGINE_CLOUD: dict[Engine, Cloud] = {
     "azure": "azure",
@@ -53,6 +62,11 @@ CLOUD_ENGINES: tuple[Engine, ...] = tuple(ENGINE_CLOUD)
 ENGINE_STRATEGIES: dict[Engine, tuple[RetrievalStrategy, ...]] = {
     "native": ("bm25", "vector", "hybrid", "rerank", "parent-child"),
     "llamaindex": ("bm25", "vector", "hybrid", "rerank", "parent-child", "auto-merge"),
+    # PgRetrieval: léxico `ts_rank_cd`, HNSW y RRF en SQL; padres reconstruidos de los chunks.
+    "pgvector": ("bm25", "vector", "hybrid", "rerank", "parent-child"),
+    # CosmosRetrieval en el emulador: solo vector (sin full-text; `rerank` y `parent-child`
+    # buscan en híbrida). BM25 e híbrida de Cosmos, en la nube.
+    "cosmos": ("vector",),
     # Índice `knowledge` del carril B en AI Search (corpus clasificado con ACL explícita).
     "azure": ("bm25", "vector", "hybrid"),
     # Híbrida + Semantic Ranker (reordena hasta 50 candidatos dentro del servicio).
@@ -354,6 +368,19 @@ async def run_retrieval_eval(
         selected = [s for s in available if not strategies or s in strategies]
         if not selected:
             continue
+        if engine in DATABASE_ENGINES:
+            from genaipocs_core.adapters.local_retrieval import TokenCoverageReranker
+            from rag_evals.databases import DatabaseEngine, database_backend
+
+            database = cast(DatabaseEngine, engine)
+            async with database_backend(database, records, embeddings) as backend:
+                service = RetrievalService(backend, reranker=TokenCoverageReranker())
+                for strategy in selected:
+                    outcomes = await evaluate_service(
+                        service, items, strategy=strategy, top_k=top_k, candidate_k=candidate_k
+                    )
+                    runs.append(summarize(engine, strategy, outcomes, top_k))
+            continue
         if engine in CLOUD_ENGINES:
             from genaipocs_core.adapters.local_retrieval import TokenCoverageReranker
             from genaipocs_core.config import Settings
@@ -452,6 +479,15 @@ def render_markdown(report: RetrievalReport) -> str:
     return "\n".join(lines) + "\n"
 
 
+def report_name(engines: Sequence[Engine], *, llm: bool) -> str:
+    """El baseline local (`retrieval`) solo lo escriben los motores en memoria."""
+    if llm:
+        return "retrieval-llm"
+    if any(engine in DATABASE_ENGINES for engine in engines):
+        return "retrieval-databases"
+    return "retrieval"
+
+
 def write_report(
     report: RetrievalReport, out_dir: Path = REPORTS_DIR, name: str = "retrieval"
 ) -> tuple[Path, Path]:
@@ -526,7 +562,7 @@ def main() -> None:
     json_path, md_path = write_report(
         report,
         args.out or (cloud_reports_dir(cloud) if cloud else REPORTS_DIR),
-        "retrieval-llm" if llm is not None else "retrieval",
+        report_name(engines, llm=llm is not None),
     )
     print(f"Informe: {md_path} y {json_path}")
     if meter is not None:

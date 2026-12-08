@@ -297,6 +297,55 @@ Ranking API (~1 $ por 1000 consultas según fuentes de terceros; confirmar el pr
 - [ ] **RAG Engine, consulta** (4.G2): en la misma sesión que la ingesta de la 3.G3 (Spanner por horas), `RETRIEVAL__MANAGED=rag_engine` y `GCP_RAG_ENGINE__GENERATION_MODEL=gemini-3.5-flash-lite`. `POST /managed/retrieve` y `/managed/answer` con preguntas del golden dataset (como la [muestra de Foundry IQ](fase-4-retrieval.md#resultados-en-azure-18-10-2026): 10 con respuesta y 5 sin ella) y con y sin `GCP_RAG_ENGINE__RERANK_MODEL`. Comprobar: que `source_uri` es la ruta `gs://` del objeto (lo exige la ACL por prefijo), qué modelos de Gemini admiten la herramienta de RAG Engine en `europe-west4` (si ninguno, probar `GCP_RAG_ENGINE__GENERATION_LOCATION`), que los índices de los segmentos son bytes y si `part_index` cuenta las partes de razonamiento, cuántas respuestas rechaza la cobertura total de citas (si muchas, medir antes de relajarla) y que `score` es la distancia. Capturar respuestas reales para `test_gcp_rag_retrieval.py`.
 - [ ] **Agent Search** (4.G3): `agent_search_enabled = true` y `apply` (data store `eu`, esquema, motor Enterprise con respuestas generativas, permisos del agente de servicio de Discovery Engine y `roles/discoveryengine.editor`), `managed_ingestion.py gcp-search --source data/synthetic/knowledge-classified.jsonl --apply` y `RETRIEVAL__MANAGED=agent_search`. Medir con la misma muestra que RAG Engine y Foundry IQ (`retrieve` y `answer`, latencia, citas correctas y abstenciones). Comprobar: que el HTML generado se trocea bien y el texto de los fragmentos no trae marcado, que `Chunk.document_metadata.struct_data` llega en modo `CHUNKS` (si no, los filtros por petición fallarán siempre: decidir si se rechazan), que el filtro `acl: ANY(...)` funciona con el esquema de Terraform, que las citas de `answer_query` están en bytes, que `reference_id` es la posición en `references`, cuántas respuestas rechaza la cobertura total de citas, que republicar sin cambios sube 0 HTML y que mover un documento de ACL lo saca del filtro público. Al terminar, `agent_search_enabled = false` y confirmar en la facturación que no queda coste. Capturar respuestas reales para `test_gcp_agent_search.py`.
 
+<a id="fase-4-paridad"></a>
+
+### Paridad (pasada 4.P)
+
+Retrieval en vivo sobre PostgreSQL gestionado (4.P1–4.P3) y Cosmos DB (4.P4–4.P5). Los recursos
+los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerlos.
+
+- [ ] **Conexión sin contraseña** (4.P2), en cada nube con su base de datos viva:
+  `POSTGRES__AUTH=azure|aws|gcp`, `POSTGRES__SSL=require` (y después `verify-full` con la CA de
+  cada nube en `POSTGRES__SSL_ROOT_CERT`), `alembic upgrade head` y una búsqueda de
+  `RETRIEVAL__BACKEND=pgvector`. Comprobar: el nombre de usuario que acepta cada una (principal de
+  Entra ID, usuario con `rds_iam`, correo de IAM en AlloyDB), que una conexión abierta más de
+  15 minutos sigue viva en Aurora (el token solo vale para entrar) y que el pool no impide la pausa
+  a 0 ACU.
+- [ ] **Índices gestionados** (4.P2): `provision_vector_index.py --index diskann --apply` en
+  Flexible Server y `--index scann --apply` en AlloyDB, con `POSTGRES__VECTOR_INDEX` igual.
+  Comprobar con `EXPLAIN` que la búsqueda usa el índice, que con un filtro selectivo (p. ej.
+  `document_id`) siguen llegando `top_k` resultados (DiskANN `relaxed_order`; ScaNN, filtrado
+  *inline* o `scann.num_leaves_to_search` mayor) y el recall frente a HNSW con las evals de la 4.P6.
+- [ ] **Base de datos de cada nube** (4.P3), efímera: `vector_db_enabled = true` y
+  `vector_db_client_cidr` con la IP propia, `terraform apply`, `terraform output vector_db` al
+  `.env`, migraciones, ingesta, índice y búsqueda; después, `destroy`. Comprobar en cada una:
+  - **Aurora:** que la versión 17.4 existe en `eu-west-1` con pgvector ≥ 0.8
+    (`aws rds describe-db-engine-versions --engine aurora-postgresql`); el alta del usuario IAM con
+    el usuario maestro de Secrets Manager (`CREATE ROLE genaipocs_app LOGIN; GRANT rds_iam TO
+    genaipocs_app;` y los `GRANT` sobre las tablas) y que la pausa a 0 ACU llega con el servicio
+    parado.
+  - **Flexible Server:** que `pg_diskann` se puede crear en Burstable B1ms (si no, `vector_db_sku =
+    "GP_Standard_D2ds_v5"`, ~0,17 $/h) y el alta de identidades de aplicación con
+    `pgaadauth_create_principal`.
+  - **AlloyDB:** si el clúster TRIAL admite PSC e IP pública, `CREATE DATABASE genaipocs` (o
+    `POSTGRES__DATABASE=postgres`) y los `GRANT` al usuario de la app tras la migración.
+- [ ] **Cosmos DB for NoSQL** (4.P4 y 4.P5), efímero: `cosmos_enabled = true` y `cosmos_client_cidr`
+  con la IP propia, `terraform apply`, `terraform output cosmos` al `.env` (`COSMOS__EMULATOR=false`),
+  ingesta con `INDEXER__VECTOR_STORE=cosmos` y búsqueda con `RETRIEVAL__BACKEND=cosmos`. Comprobar: `bm25` e
+  `hybrid` (no se pueden probar en el emulador) con el corpus en los dos idiomas; que DiskANN con un
+  filtro selectivo (`document_id`) sigue llenando `top_k` (en el emulador no); los RU por consulta
+  de cada modo; y si `full_text_score_scope` (`Local`/`Global`) cambia el ranking. Del Terraform:
+  que ARM acepta `EnableNoSQLFullTextSearchPreviewFeatures` por PATCH en una cuenta serverless
+  (si no, activar *New features for full-text search* en el portal) y que un segundo `plan` no
+  tiene cambios; que el rol de datos basta para la ingesta (sin claves) y cuánto tarda en
+  propagarse; y `terraform destroy` al terminar.
+- [ ] **Comparativa de la 4.P6 en la nube**, con las bases de datos anteriores vivas y los
+  embeddings de la ingesta (no `hashing`): `pgvector` con HNSW, DiskANN y ScaNN, y `cosmos` en
+  `bm25`, `vector` e `hybrid`, con el golden v2. Hoy `rag_evals/databases.py` solo acepta el
+  PostgreSQL de Docker y el emulador (a propósito: crea y borra un índice temporal); para la
+  nube hace falta un modo explícito contra el índice ya cargado. Comprobar si la híbrida de
+  Cosmos (BM25 real) mejora a la de PostgreSQL en las preguntas de «Los Angeles».
+
 ## Fase 5 · Evals ([doc](fase-5-evals.md))
 
 - [x] `generation_eval --mode llm --judge native|ragas|deepeval --limit 20 --budget-usd 0.50` con la misma muestra (18-10-2026, ~0,39 $ en total): informes en `evals/reports/azure/`.

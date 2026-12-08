@@ -11,12 +11,14 @@ from pydantic import ValidationError
 
 from genaipocs_core.adapters.azure_retrieval import AzureSearchRetrieval
 from genaipocs_core.adapters.bedrock_retrieval import BedrockKnowledgeBase, BedrockReranker
+from genaipocs_core.adapters.cosmos import CosmosRetrieval
 from genaipocs_core.adapters.foundry_iq import FoundryIQKnowledge
 from genaipocs_core.adapters.gcp_agent_search import AgentSearchKnowledge
 from genaipocs_core.adapters.gcp_rag_retrieval import RagEngineKnowledge
 from genaipocs_core.adapters.gcp_retrieval import AgentRetrievalSearch, VertexRankingReranker
 from genaipocs_core.adapters.local_retrieval import LocalRetrieval
 from genaipocs_core.adapters.memory import HashingEmbedding
+from genaipocs_core.adapters.postgres import PgRetrieval
 from genaipocs_core.application.retrieval import RetrievalService
 from genaipocs_core.config import Settings
 from genaipocs_core.domain.retrieval import AccessScope
@@ -82,11 +84,66 @@ def test_defaults_are_local_only() -> None:
         {"backend": "gcp_vector_search"},
         {"embeddings": "gcp"},
         {"backend": "bogus"},
+        {"backend": "pgvector", "semantic_ranker": True},
+        {"backend": "cosmos", "semantic_ranker": True},
     ],
 )
 def test_incoherent_compositions_fail_at_startup(values: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         config(**values)
+
+
+def test_pgvector_with_hashing_is_composed_but_free() -> None:
+    local = config(backend="pgvector")
+    managed = config(backend="pgvector", embeddings="bedrock")
+    assert local.composed and not local.uses_cloud
+    assert managed.composed and managed.uses_cloud
+
+
+@pytest.mark.parametrize(
+    ("embeddings", "encoder"),
+    [("hashing", "HashingEmbedding"), ("bedrock", "BedrockTitanEmbedding")],
+)
+async def test_pgvector_composition_builds_without_network(embeddings: str, encoder: str) -> None:
+    runtime = await build_runtime(
+        config(backend="pgvector", embeddings=embeddings, index_name="knowledge"),
+        cloud_settings(),
+    )
+    try:
+        backend = runtime.service._backend
+        assert isinstance(backend, PgRetrieval)
+        assert type(backend._embeddings).__name__ == encoder
+        assert runtime.components == {"backend": f"pgvector:{embeddings}:hnsw"}
+        assert (runtime.source, runtime.cloud_calls) == ("pgvector", embeddings != "hashing")
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.parametrize(
+    ("cosmos", "component", "full_text"),
+    [
+        ({"endpoint": "http://127.0.0.1:8081/", "emulator": True}, "emulator", False),
+        ({"endpoint": "https://genaipocs.documents.azure.com:443/"}, "account", True),
+    ],
+)
+async def test_cosmos_composition_builds_without_network(
+    cosmos: dict[str, Any], component: str, full_text: bool
+) -> None:
+    runtime = await build_runtime(config(backend="cosmos"), cloud_settings(cosmos=cosmos))
+    try:
+        backend = runtime.service._backend
+        assert isinstance(backend, CosmosRetrieval)
+        # El emulador no tiene full-text: léxico e híbrida fallan de forma explícita.
+        assert backend._full_text is full_text
+        assert runtime.components == {"backend": f"cosmos:hashing:{component}"}
+        assert (runtime.source, runtime.cloud_calls) == ("cosmos", False)
+    finally:
+        await runtime.aclose()
+
+
+async def test_cosmos_composition_needs_an_endpoint() -> None:
+    with pytest.raises(ValueError, match="COSMOS__ENDPOINT"):
+        await build_runtime(config(backend="cosmos"), cloud_settings())
 
 
 async def test_full_cloud_composition_builds_without_network() -> None:

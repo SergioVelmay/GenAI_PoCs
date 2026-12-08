@@ -424,3 +424,63 @@ variable "online_eval_enabled" {
   type        = bool
   default     = false
 }
+
+variable "vector_db_enabled" {
+  description = "Pasada 4.P3: PostgreSQL Flexible Server (B1ms, ~13 $/mes + disco) solo con Entra ID, con pgvector y pg_diskann para PgRetrieval. Efímero."
+  type        = bool
+  default     = false
+}
+
+variable "vector_db_sku" {
+  description = "Pasada 4.P3: SKU del servidor. Si pg_diskann no está en Burstable, GP_Standard_D2ds_v5 (~0,17 $/h)."
+  type        = string
+  default     = "B_Standard_B1ms"
+}
+
+variable "vector_db_client_cidr" {
+  description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única con regla de firewall mientras no haya red privada (fase 14)."
+  type        = string
+  default     = ""
+}
+
+variable "vector_db_admin_principal_name" {
+  description = "Pasada 4.P3: UPN (correo) de quien despliega; administrador de Entra ID del servidor y POSTGRES__USER mientras pruebas."
+  type        = string
+  default     = ""
+}
+
+variable "cosmos_enabled" {
+  description = "Pasada 4.P5: Cosmos DB for NoSQL serverless (pago por RU, sin coste fijo) solo con Entra ID, con el contenedor de CosmosRetrieval. Efímero."
+  type        = bool
+  default     = false
+}
+
+variable "cosmos_client_cidr" {
+  description = "Pasada 4.P5: tu IP pública con máscara (203.0.113.7/32), la única en el ip_range_filter de la cuenta mientras no haya red privada (fase 14)."
+  type        = string
+  default     = ""
+}
+
+variable "cosmos_full_text_preview" {
+  description = "Pasada 4.P5: capability EnableNoSQLFullTextSearchPreviewFeatures (full-text en es-ES, preview). Sin ella, solo el inglés es GA."
+  type        = bool
+  default     = true
+}
+
+variable "cosmos_database" {
+  description = "Pasada 4.P5: base de datos (COSMOS__DATABASE)."
+  type        = string
+  default     = "genaipocs"
+}
+
+variable "cosmos_container" {
+  description = "Pasada 4.P5: contenedor de los chunks (COSMOS__CONTAINER)."
+  type        = string
+  default     = "knowledge"
+}
+
+variable "cosmos_data_principal_ids" {
+  description = "Pasada 4.P5: object ids de Entra ID que, además de quien despliega, leen y escriben ítems (identidades de las aplicaciones en la fase 14)."
+  type        = list(string)
+  default     = []
+}

@@ -246,6 +246,7 @@ def create_app(
         app.state.managed = runtime.managed
         app.state.engine = runtime.engine
         app.state.components = runtime.components
+        app.state.cloud_calls = runtime.cloud_calls
         app.state.corpus = {
             "source": runtime.source,
             "documents": runtime.documents,
@@ -264,6 +265,7 @@ def create_app(
     app.state.managed = managed
     app.state.engine = settings.engine if settings else "injected"
     app.state.components = {}
+    app.state.cloud_calls = False
     app.state.corpus = {"source": "injected"}
     app.add_exception_handler(ValueError, error_handler(422))
     app.add_exception_handler(RetrievalUnavailableError, error_handler(503))
@@ -280,7 +282,7 @@ def create_app(
             "reranker": components.get("reranker", "token-coverage-not-neural"),
             "llm": components.get("llm", "none"),
             "managed": components.get("managed", "none"),
-            "cloud_calls": bool(components),
+            "cloud_calls": request.app.state.cloud_calls,
             "corpus": request.app.state.corpus,
         }
 

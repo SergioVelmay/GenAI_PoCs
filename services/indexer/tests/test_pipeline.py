@@ -165,3 +165,23 @@ def test_gcp_lane_b_is_wired_with_its_model_in_the_pipeline_version() -> None:
 
     assert isinstance(embeddings, GeminiEmbedding)
     assert model_name == "gcp:gemini-embedding-001-1024"
+
+
+async def test_cosmos_store_is_built_without_network() -> None:
+    """4.P4: `INDEXER__VECTOR_STORE=cosmos` contra el emulador (clave ficticia, sin red al
+    construir) y con su propio registro en el ledger (`<índice>@cosmos`)."""
+    from genaipocs_core.adapters.cosmos import CosmosVectorStore
+    from genaipocs_core.config import CosmosSettings, Settings
+    from indexer.bootstrap import build_cloud_store, cloud_ledger_index
+    from indexer.settings import IndexerSettings
+
+    settings = Settings(
+        _env_file=None, cosmos=CosmosSettings(endpoint="http://127.0.0.1:8081/", emulator=True)
+    )
+    store = build_cloud_store(settings, IndexerSettings(_env_file=None, vector_store="cosmos"))
+    assert isinstance(store, CosmosVectorStore)
+    try:
+        assert store._exact
+        assert cloud_ledger_index("knowledge", "cosmos") == "knowledge@cosmos"
+    finally:
+        await store.close()
