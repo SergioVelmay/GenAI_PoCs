@@ -226,7 +226,7 @@ dobles en local y coste 0.
 
 ## Checkpoint P→13 · Índice y plan alineados tras la pasada de paridad
 
-**En curso (08-12-2026, rama `fase/p-13`, PR #30):** el índice del README nombra las pasadas por
+**Hecho (08-12-2026, PR #30):** el índice del README nombra las pasadas por
 bloque y fase (`G.0`…`G.12`, `P.2`…`P.12`, ordenadas por número de fase), renombra los checkpoints
 (`12→G`, `G→P A`, `G→P B`) y da fila propia a cada fase de despliegue y a la 16+. Lo que la pasada
 P aplazó a los despliegues queda en el apartado "Heredado" de las fases 13–15. **Cambio del
@@ -272,7 +272,8 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
 ## Fase 14 A · Azure con créditos: recorrido de los pendientes
 
 Añadida el 08-12-2026 en el checkpoint P→13 (decisión de Sergio). Va **antes de la 13**, aunque
-su número sea mayor: es la primera parte de la fase de Azure.
+su número sea mayor: es la primera parte de la fase de Azure. Ramas: `fase/14-a` y, para la 14 B,
+`fase/14-b`.
 
 **Objetivo:** recorrer los pendientes de Azure de [pendientes-cloud.md](pendientes-cloud.md)
 (fases 2–12 y pasada P) en una **suscripción con créditos gratuitos**, distinta de la personal,

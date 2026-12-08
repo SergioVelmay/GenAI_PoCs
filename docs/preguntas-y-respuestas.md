@@ -16,7 +16,7 @@ abierto lo dicen en la propia pregunta o en la respuesta.
 
 - [Cómo están construidas las respuestas](#como-responder) · [Chuleta Azure → AWS → GCP](#chuleta) · [Transversales: liderazgo y stakeholders](#transversales)
 - Siglas, términos y librerías: [glosario e inventario](glosario.md) · Diagramas por niveles: [arquitectura](arquitectura.md)
-- Fases: [0](#fase-0) · [1](#fase-1) · [2](#fase-2) · [3](#fase-3) · [4](#fase-4) · [5](#fase-5) · [6](#fase-6) · [7](#fase-7) · [8](#fase-8) · [checkpoint 8→9](#checkpoint-8-9) · [9](#fase-9) · [10](#fase-10) · [11](#fase-11) · [12](#fase-12) · [checkpoint 12→13](#checkpoint-12-13) · [checkpoint G→13](#checkpoint-g-13) · [checkpoint G→13 B](#checkpoint-g-13-b)
+- Fases: [0](#fase-0) · [1](#fase-1) · [2](#fase-2) · [3](#fase-3) · [4](#fase-4) · [5](#fase-5) · [6](#fase-6) · [7](#fase-7) · [8](#fase-8) · [checkpoint 8→9](#checkpoint-8-9) · [9](#fase-9) · [10](#fase-10) · [11](#fase-11) · [12](#fase-12) · [checkpoint 12→13](#checkpoint-12-13) · [checkpoint G→13](#checkpoint-g-13) · [checkpoint G→13 B](#checkpoint-g-13-b) · [checkpoint P→13](#checkpoint-p-13)
 
 <a id="como-responder"></a>
 
@@ -918,7 +918,7 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 5. **¿Cómo detectas que un framework cambia el comportamiento?** Con un diario de tools propio y
    tests de paridad contra una referencia. Aquí cazaron un orden de mensajes no determinista
    (LlamaIndex), una lista mutada en sitio (Strands) y JSON inválido silenciado (MAF y Strands).
-6. **¿Por qué tu suite de agentes daba 5 de 12 con un modelo real?** Porque estaba diseñada para
+6. **¿Por qué tu suite de agentes daba entre 4 y 6 de 12 con un modelo real?** Porque estaba diseñada para
    un modelo guionizado: comprobaba la trayectoria exacta y literales. Leyendo los fallos uno a
    uno, la mitad eran respuestas correctas con otro formato. Con modelos reales se mide el
    resultado (estado final, escrituras, invariantes) y el contenido con un juez calibrado. Los
@@ -1893,3 +1893,48 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 3. **¿Qué dejaste fuera?** Los conectores OSS, SaaS y de modelos locales: no aportan paridad entre
    nubes y los modelos locales chocan con una regla del proyecto (solo modelos cloud). Quedan como
    backlog con su encaje en los puertos, para elegirlos cuando una fase lo pida.
+
+<a id="checkpoint-p-13"></a>
+
+## Checkpoint P→13 · Presupuesto, limpieza y orden de los despliegues ([doc](fase-13-p-checkpoint.md))
+
+### Técnicas
+
+1. **El mismo módulo de Terraform va a apuntar a dos suscripciones de Azure. ¿Qué puede salir
+   mal?** Que el estado sea único y local: el `plan` contra la segunda suscripción vería los
+   recursos de la primera como desaparecidos o propondría destruirlos. La solución es un estado
+   por destino (un `terraform workspace` o un fichero de estado o un *backend* por suscripción), con
+   el `subscription_id` como variable y comprobando la cuenta antes de cada `plan`. En AWS es lo
+   mismo con dos cuentas: un *backend* S3 por cuenta y el perfil con nombre.
+2. **¿Cómo diseñas la limpieza de recursos con coste en un entorno de pruebas?** En capas: una
+   base de coste 0 (grupo de recursos, identidades, roles y presupuesto) y una capa efímera detrás
+   de `*_enabled = false` que se aplica y se destruye en cada sesión. Encima, una red de seguridad
+   por si una sesión se queda a medias: una etiqueta de caducidad, un barrido programado y una
+   acción del presupuesto. En AWS, los candidatos son Budgets actions y EventBridge Scheduler con
+   una Lambda; en Azure, una alerta de presupuesto con un *action group* y Automation; en GCP, el
+   presupuesto publicando en Pub/Sub y una función. El mecanismo se elige y se prueba en la 14 A.
+3. **¿Por qué no renumeraste las fases para que se ejecuten en orden?** Porque los números ya
+   están en commits, PR fusionadas y unas 190 referencias entre docs y código, y la historia no se
+   reescribe: "fase 13" significa AWS desde el principio. Intercambiarlos haría ambiguo cada
+   número antiguo. Partir con letras (14 A y 14 B) no cambia ningún significado; el precio es que
+   el orden de ejecución (14 A → 13 → 14 B → 15) no es el numérico, y el plan lo explica.
+4. **Un mismo dato aparece con cifras distintas en dos documentos. ¿Qué haces?** Ir a la fuente
+   original, la que tiene la medida, y corregir los derivados en el mismo cambio. Pasó con la suite
+   de agentes con modelo real: un doc decía "4 de 12" y otro "5 de 12"; la tabla del checkpoint 8→9
+   decía "entre 4 y 6 de 12, según el sabor". Cada uno había copiado un caso. Se detectó al
+   preparar material de divulgación, que obliga a citar números exactos.
+
+### Negocio y stakeholders
+
+1. **¿Qué vigilas primero, el coste pasivo o el activo?** En un entorno con poco tráfico, el
+   pasivo: lo que se cobra solo por existir (en Azure, AI Search Basic cuesta ~70 €/mes aunque no
+   haga ninguna búsqueda; en AWS, una base de datos que no se pausa). El activo crece con el uso y
+   ya se controla llamada a llamada (`--budget-usd`, el medidor de coste del gateway). Por eso la 14
+   A mide los dos por recurso en una suscripción con créditos: la tabla decide qué puede quedarse
+   creado y qué se destruye al terminar cada sesión.
+2. **¿Un tope por fase o un presupuesto global?** Por fase (10 € en la 13, en la 14 B y en la 15).
+   Un presupuesto global deja que la primera nube se coma lo de las demás sin que nadie lo decida;
+   un tope por fase obliga a planificar cada despliegue con su límite y hace visible cuándo una
+   nube es más cara. Se mide en bruto (sin descontar créditos) para que las alertas salten aunque
+   la factura neta sea 0. A dirección se le cuenta igual que un presupuesto por proyecto: cada uno
+   rinde cuentas de lo suyo.

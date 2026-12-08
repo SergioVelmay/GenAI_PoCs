@@ -1,16 +1,37 @@
 # Checkpoint P→13 · Índice y plan alineados tras la pasada de paridad
 
-**Objetivo:** antes de la fase 13, dejar el índice del README legible (una fila por pasada de
-paridad y una por fase de despliegue) y el plan coherente con lo que la pasada P hizo, cambió y
-aplazó a los despliegues. Sin código de producto ni coste. Rama `fase/p-13` (08-12-2026).
+**Objetivo:** antes de los despliegues, dejar el índice del README legible (una fila por pasada
+de paridad y una por fase de despliegue) y el plan coherente con lo que la pasada P hizo, cambió y
+aplazó. En el camino, el plan de despliegues cambió: la fase 14 se parte en 14 A y 14 B, con
+presupuesto y limpieza nuevos. Sin código de producto ni coste. PR #30 (rama `fase/p-13`,
+08-12-2026).
 
 | Subfase | Commit | Qué |
 |---|---|---|
 | P→13.1 | `afe1946` | Índice del README (español e inglés): `0.G`…`12.G` pasan a `G.0`…`G.12`, la fila P se parte en una fila por pasada (`P.2`…`P.12`) y las fases 13, 14, 15 y 16+ tienen fila propia |
 | P→13.2 | `df8c755` | Coherencia del plan tras la pasada P: lo aplazado a los despliegues, en el "Heredado" de las fases 13–15; estado de la pasada en los conectores y en pendientes; fila P de `AGENTS.md` acortada |
 | P→13.3 | `c902ba1` + `d886ebb` | **Cambio del plan:** la fase 14 se parte en 14 A (pendientes de Azure en una suscripción con créditos, antes de la 13) y 14 B (despliegue espejo); presupuesto de 10 € por fase en las cuentas personales y política de limpieza; checkpoints renombrados en el índice (`12→G`, `G→P A`, `G→P B`) |
-| P→13.4 | (este commit) | Ideas para divulgar lo aprendido en posts cortos (ES y EN): un fichero fuera del repo, para el agente que los redacta y publica |
-| Cierre | pendiente | Este doc completo, preguntas y respuestas y estado |
+| P→13.4 | `c52fc98` | Ideas para divulgar lo aprendido en posts cortos (ES y EN): un fichero fuera del repo, para el agente que los redacta y publica |
+| Cierre | último commit de la PR #30 | Este doc, preguntas y respuestas, estado, una lección y la cifra de la suite de agentes corregida |
+
+## Plan resultante
+
+```mermaid
+flowchart LR
+  P["Pasada de paridad (P.2–P.12)"] --> CP["Checkpoint P→13"]
+  CP --> A14["14 A · Azure con créditos"]
+  A14 -->|"tabla de costes y limpieza"| F13["13 · AWS"]
+  F13 --> B14["14 B · Azure"]
+  B14 --> F15["15 · GCP"]
+```
+
+| Pieza | Dónde vive |
+|---|---|
+| Índice por pasada y fases de despliegue por separado | `README.md` y `README.en.md` ("Fases") |
+| Presupuesto, limpieza y orden de los despliegues | [plan-fases.md](plan-fases.md#presupuesto-despliegues) |
+| Lo que la pasada P deja a cada despliegue | "Heredado de la pasada P" en las fases 13, 14 B y 15 del [plan](plan-fases.md) |
+| Las 46 casillas abiertas de la pasada P, por si necesitan el despliegue | [pendientes-cloud.md](pendientes-cloud.md#validacion-pasada-p) |
+| Regla de coste para los agentes | `AGENTS.md` ("Forma de trabajar") y `.github/instructions/terraform.instructions.md` |
 
 ## 1. Qué se construyó
 
@@ -86,3 +107,42 @@ aplazó a los despliegues. Sin código de producto ni coste. Rama `fase/p-13` (0
   incoherencia: la suite de agentes con modelo real aparece como "4 de 12" en las lecciones y como
   "5 de 12" en las preguntas y respuestas (queda anotada en el fichero para confirmarla antes de
   publicar).
+- **Cierre.** La cifra de la suite de agentes con modelo real se corrige en
+  `lecciones-aprendidas.md` y `preguntas-y-respuestas.md` ("4 de 12" y "5 de 12") a la de la fuente
+  original: **entre 4 y 6 de 12, según el sabor** ([checkpoint 8→9](fase-9-8-checkpoint.md)).
+
+## 2. Resultados
+
+| | Antes | Después |
+|---|---|---|
+| Filas del índice para las pasadas y los despliegues | `G.N` como `N.G`; P en una celda; 13–16+ en una fila | `G.0`…`G.12`, `P.2`…`P.12`, `P→13`, 14 A, 13, 14 B, 15 y 16+ (una fila cada uno) |
+| Lo que la pasada P deja a los despliegues, en el plan | 2 puntos (región del router y Bedrock Evaluations) | Un apartado por fase de despliegue, con 3 trabajos de código |
+| Casillas abiertas de la pasada P | Sin resumir | 46, en dos grupos (desde el portátil o con el despliegue) |
+| Presupuesto de las nubes | 200 $ + 100 $ + 100 $ | 14 A con créditos; 13, 14 B y 15 con 10 € como máximo cada una |
+| Enlaces y anclas de los docs tocados | — | 0 rotos (comprobados con los slugs de GitHub) |
+| Coste | 0 | 0 |
+
+## 3. Decisiones y límites
+
+- **Numeración `bloque.fase` con huecos** (decisión de Sergio): solo existen las pasadas que se
+  hicieron. No hay `G.1` (la fase 1 se cubrió en la 0.G) ni `P.0`, `P.1`, `P.10` o `P.11`.
+- **Los docs no se renombran:** los títulos y anclas `N.G`, `N.P`, `G→13` y `12→13` se quedan como
+  están, y el plan explica la equivalencia. Renombrarlos rompería enlaces y citas sin aportar nada.
+- **14 A, 13, 14 B y 15, sin intercambiar los números:** ver P→13.3. Los números de fase viven en
+  commits y PR que no se reescriben.
+- **El tope de 10 € se mide en bruto,** como el presupuesto de GCP: con el crédito de AWS, el neto
+  podría ser 0 y el tope no saltaría nunca.
+- **Límite:** la política de limpieza está descrita, no implementada. El mecanismo de cada nube
+  (caducidad, barrido y acción del presupuesto) se decide y se prueba en la 14 A, y cada fase de
+  despliegue lo implementa en su primera subfase.
+
+## 4. Pendiente con coste
+
+Nada nuevo. La 14 A recorre los pendientes de Azure de
+[pendientes-cloud.md](pendientes-cloud.md), y al iniciarla hay que decidir el importe y la
+caducidad de los créditos, el tenant, el perfil aislado de `az` y cómo separar el estado de
+Terraform entre las dos suscripciones de Azure.
+
+## 5. Preguntas y respuestas
+
+Preguntas técnicas y de negocio: [preguntas-y-respuestas.md](preguntas-y-respuestas.md#checkpoint-p-13).
