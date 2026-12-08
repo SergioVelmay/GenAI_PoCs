@@ -9,7 +9,8 @@ créditos, fuera de las cuentas personales. Rama `fase/14-a`.
 | Subfase | Commit | Qué |
 |---|---|---|
 | 14 A.1 | `f6e7659` | Suscripción con créditos, perfil de `az` propio, estado de Terraform separado por workspace, capa base de coste 0 y presupuesto |
-| 14 A.2 | (este) | Migración de modelos a `gpt-5.6` (API v1, `reasoning_effort`, escritura en caché), Foundry y `model-router` desplegados, comparativa de dos configuraciones y validación de la 2.P en Azure |
+| 14 A.2 | `84f6b54` | Migración de modelos a `gpt-5.6` (API v1, `reasoning_effort`, escritura en caché), Foundry y `model-router` desplegados, comparativa de dos configuraciones y validación de la 2.P en Azure |
+| 14 A.3 | (este) | AI Search, carriles A y B, Foundry IQ y evals de RAG repetidas con `gpt-5.6`; 3.P en Azure: Document Intelligence, Event Grid y Event Hubs |
 
 ## Arquitectura
 
@@ -99,6 +100,39 @@ uv run python -m rag_evals.agents --mode llm --flavor native --judge native --bu
 uv run python scripts/llm_cache_benchmark.py --provider azure --tier cheap   # y --tier strong
 ```
 
+### 14 A.3 · Indexación, retrieval y 3.P en Azure
+
+Se encienden AI Search Basic (`francecentral`), Document Intelligence F0, Event Grid (contenedor
+`documents` → cola) y Event Hubs Standard (`search_enabled`, `document_parsing_enabled`,
+`document_events_enabled` y `event_log_enabled` en `creditos.tfvars`). Ninguno se apaga hasta la
+14 A.9 (decisión de Sergio: lo destructivo de la 14 A, al final; así se mide el coste pasivo).
+
+```bash
+source .tmp/env_14a3.sh   # entorno generado de `terraform output` (ignorado por Git)
+uv run python scripts/provision_search_index.py --apply
+INDEXER__BROKER=servicebus INDEXER__EMBEDDINGS=azure INDEXER__VECTOR_STORE=azure_search \
+  uv run python -m indexer.worker                                  # carril B (otra terminal)
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python scripts/managed_ingestion.py azure --source data/synthetic/knowledge-classified.jsonl --apply
+uv run python scripts/provision_foundry_iq.py --apply
+uv run python -m rag_evals.retrieval_eval --engine azure --engine azure-semantic
+uv run python -m rag_evals.retrieval_eval --engine azure --budget-usd 0.50       # estrategias con LLM
+uv run python -m rag_evals.generation_eval --mode llm --judge native --limit 20 --budget-usd 5   # y ragas, deepeval
+uv run python -m rag_evals.calibration judge --judge native --budget-usd 5                       # y ragas, deepeval
+uv run python -m rag_evals.foundry_eval
+uv run python -m rag_evals.calibration agreement --cloud azure
+uv run python -m rag_evals.managed_eval --engine foundry_iq --answerable 20 --unanswerable 10 --budget-usd 0.30
+```
+
+Tres trampas del entorno local (en [lecciones](lecciones-aprendidas.md)); por eso el entorno de la
+prueba se genera con un script y no se escribe a mano:
+
+| Trampa | Qué pasó | Solución |
+|---|---|---|
+| Variable vacía en el shell | `SERVICE_BUS__CONNECTION_STRING=` no anula la del `.env` (`env_ignore_empty`): el worker conectaba al emulador (`WinError 1225`) | El objeto entero en JSON: `SERVICE_BUS='{"fully_qualified_namespace":"...","connection_string":null}'` |
+| Git Bash y los IDs de ARM | `Invalid resource ID string format: C:/Users/.../Git/subscriptions/...` en el carril A | `export MSYS_NO_PATHCONV=1` |
+| Clave de otro recurso en Windows | `foundry_eval` daba `401`: el SDK de evaluación usa `AZURE_OPENAI_API_KEY` del entorno si `model_config` no trae clave | `foundry_eval.py` la retira del proceso cuando se usa Entra ID |
+
 ## 2. Resultados
 
 ### 14 A.1 (08-12-2026)
@@ -132,8 +166,9 @@ uv run python scripts/llm_cache_benchmark.py --provider azure --tier cheap   # y
 
 ### 14 A.2 (medido el 08-12-2026)
 
-Todo en Data Zone Standard (`swedencentral`), API v1 y Entra ID. Gasto de la subfase: **~0,54 $**
-según la tabla de precios del repo (Cost Management lo confirma en 8–24 h).
+Todo en Data Zone Standard (`swedencentral`), API v1 y Entra ID. Gasto de la subfase: **~0,49 €**
+según la tabla de precios del repo (Cost Management lo confirma en 8–24 h). Costes en euros con
+**1 $ = 0,91 €** (lista de precios de Azure del 08-12-2026); los informes del repo dan USD.
 
 **Precios por millón de tokens** (API de precios de Azure, Data Zone, en €):
 
@@ -177,7 +212,7 @@ que Azure informa de la escritura: `"prompt_tokens_details": {"cache_write_token
 | Respuestas aceptables (juez) | — | ✅ 83 % | 75 % |
 | Respuesta en otro idioma | — | ⚠️ 1 | ✅ 0 |
 | Llamadas al LLM | — | 48 | 56 |
-| Coste de la suite | 0,011 $ | 0,106 $ | 0,165 $ |
+| Coste de la suite | 0,010 € | 0,097 € | 0,150 € |
 
 Qué pasó en los escenarios que separan A y B:
 
@@ -198,22 +233,22 @@ diferencia de coste a esta escala son céntimos.
 
 | Juez | Aceptables | Coste de la suite |
 |---|---:|---:|
-| `gpt-5.6-terra` | 33 % | 0,060 $ |
-| `gpt-5.6-sol` | 83 % | 0,106 $ |
+| `gpt-5.6-terra` | 33 % | 0,055 € |
+| `gpt-5.6-sol` | 83 % | 0,097 € |
 
 El primer intento con B lo rechazó el propio repo: el juez era `gpt-5.6-terra`, el mismo modelo que
 el potente de B, y `build_judge_provider_llm` no deja juzgar con un modelo del router. Se pasó el
-juez a `sol` y se repitió A. La calibración con etiquetas humanas es la 14 A.5.
+juez a `sol` y se repitió A. La calibración con etiquetas humanas es la 14 A.6.
 
 **Router propio frente a `model-router`** (`llm_gateway_demo.py`, 20 emails de triaje,
 configuración B; valida la 2.P en Azure):
 
 | Router | Acierto | Reparto `luna` / `terra` | Coste | p50 |
 |---|---:|---:|---:|---:|
-| Heurístico (repo) | ✅ 20/20 | 18 / 2 | 0,0059 $ | 894 ms (`luna`), 1.700 ms (`terra`) |
-| `model-router` (Azure) | ✅ 20/20 | 15 / 5 | 0,0116 $ | ~1.140 ms |
+| Heurístico (repo) | ✅ 20/20 | 18 / 2 | 0,0054 € | 894 ms (`luna`), 1.700 ms (`terra`) |
+| `model-router` (Azure) | ✅ 20/20 | 15 / 5 | 0,0106 € | ~1.140 ms |
 
-El gestionado acierta igual pero manda 3 emails más al potente y suma su tarifa (0,154 $/M de
+El gestionado acierta igual pero manda 3 emails más al potente y suma su tarifa (0,14 €/M de
 entrada): **el doble de coste** sin ganar acierto. `model` devuelve el modelo elegido y la API v1
 sirve el despliegue `model-router`.
 
@@ -221,15 +256,149 @@ sirve el despliegue `model-router`.
 
 | Nivel | Modelo | Sin caché | Con caché | Ahorro | Tokens leídos de caché |
 |---|---|---:|---:|---:|---:|
-| Barato | `gpt-4.1-nano` (octubre) | 0,0046 $ | 0,0019 $ | −59 % | 78,7 % |
-| Barato | `gpt-5.6-luna` | 0,0115 $ | 0,0032 $ | ✅ −72 % | 79,8 % |
-| Potente | `gpt-4.1-mini` (octubre) | 0,0183 $ | 0,0077 $ | −58 % | 78,7 % |
-| Potente | `gpt-5.6-terra` | 0,1145 $ | 0,0317 $ | ✅ −72 % | 79,8 % |
+| Barato | `gpt-4.1-nano` (octubre) | 0,0042 € | 0,0017 € | −59 % | 78,7 % |
+| Barato | `gpt-5.6-luna` | 0,0105 € | 0,0029 € | ✅ −72 % | 79,8 % |
+| Potente | `gpt-4.1-mini` (octubre) | 0,0167 € | 0,0070 € | −58 % | 78,7 % |
+| Potente | `gpt-5.6-terra` | 0,1044 € | 0,0289 € | ✅ −72 % | 79,8 % |
 
 Desde la 2.ª llamada se leen de caché 9.001 de 9.018 tokens y solo se escriben los 14–17 nuevos.
 El ahorro sube del 58 % al 72 % porque **sin caché también se paga escritura**: 45.222 tokens a 1,25
 veces la entrada, en cada llamada con un prefijo nuevo. Un prompt mal ordenado cuesta ahora un 25 %
 más que antes, no solo deja de ahorrar.
+
+### 14 A.3 (medido el 08-12-2026)
+
+Costes en euros con **1 $ = 0,91 €** (lista de precios de Azure del 08-12-2026); los de octubre,
+convertidos con el mismo tipo para comparar.
+
+**Ingesta en los dos carriles** (116 documentos del corpus de evals con ACL explícita):
+
+| Carril | Chunks | Tiempo | Republicar sin cambios | Octubre |
+|---|---:|---|---|---|
+| A · indexer + skillset | 118 | ✅ 17 s en el servicio | ✅ 0 procesados | 118 chunks, 10 s |
+| B · Service Bus + worker (Entra ID) | 131 | ✅ 16,5 s en el worker, 30 s de extremo a extremo | ✅ 116 `unchanged`, 0 embeddings | 131 chunks, 7,6 s / 25 s |
+
+**Retrieval** (golden dataset de 144 preguntas, `text-embedding-3-small`):
+
+| Motor | Estrategia | nDCG@5 octubre → hoy | p50 octubre → hoy |
+|---|---|---|---|
+| `azure` | híbrida | 0,922 → ✅ 0,923 | 191 → 189 ms |
+| `azure-semantic` | híbrida + Semantic Ranker | 0,980 → ✅ 0,980 | 228 → 248 ms |
+
+Mismos embeddings, mismos resultados: el retrieval no depende del modelo de chat.
+
+**Estrategias con LLM** (planificador con `gpt-5.6`; 721 llamadas, 0,11 €; octubre, 0,09 €):
+
+| Estrategia | nDCG@5 octubre → hoy | p50 octubre → hoy |
+|---|---|---|
+| Híbrida sin LLM (referencia) | 0,922 → 0,923 | 174 → 191 ms |
+| `rewrite` | 0,904 → 0,894 | ⚠️ 837 → 1.200 ms |
+| `hyde` | 0,974 → 0,966 | ⚠️ 685 → 1.707 ms |
+| `subquestions` | 0,875 → 0,899 | ⚠️ 1.092 → 1.605 ms |
+| `router` | 0,894 → 0,892 | ⚠️ 706 → 1.915 ms |
+| `auto` | 0,795 → ❌ 0,743 | ⚠️ 803 → 1.482 ms |
+
+La conclusión de octubre se mantiene: **ninguna estrategia con LLM mejora a la híbrida**, y con
+`gpt-5.6` multiplican su latencia entre 6 y 10 veces.
+
+**Generación con citas** (generador `gpt-5.6-terra` / `luna`, juez `gpt-5.6-sol`; 12 respuestas
+juzgadas, 10 en octubre):
+
+| Juez | Métrica que cambia | Octubre → hoy | Coste octubre → hoy |
+|---|---|---|---|
+| Nativo | Evidencia en la respuesta | 0,83 → ✅ 1,00 (0 citas rechazadas; antes, 2) | 0,03 € → 0,11 € |
+| DeepEval | Relevancia de la respuesta | 0,88 → ✅ 1,00 | 0,13 € → 0,37 € |
+| RAGAS | Relevancia de la respuesta | 0,58 → ⚠️ 0,52 | 0,19 € → 0,48 € (repetición) |
+
+Fidelidad 1,00 y recall de contexto 1,00 con los tres jueces, como en octubre.
+
+**Calibración de los jueces** (20 muestras con etiquetas humanas adjudicadas; kappa de Cohen):
+
+| Juez | Fidelidad octubre → hoy | Relevancia octubre → hoy | Coste octubre → hoy |
+|---|---|---|---|
+| Nativo (el de los gates) | 0,82 → ✅ 0,82 | 1,00 → ✅ 1,00 | 0,06 € → 0,14 € |
+| Foundry Evaluation | 0,82 → ⚠️ 0,63 | 0,86 → 0,86 | 0,15 € → 0,36 € |
+| RAGAS | 0,82 → ⚠️ 0,73 | 0,03 → ❌ 0,03 | 0,28 € → 0,56 € (repetición) |
+| DeepEval | 0,30 → 0,38 | 0,47 → 0,39 | 0,27 € → 0,64 € |
+
+El juez nativo da el **mismo acuerdo con el humano** con `gpt-4.1` que con `gpt-5.6-sol`: su
+prompt no depende del modelo. Foundry Evaluation, con umbrales pensados para `gpt-4.1`, marca como
+no fiel una respuesta buena.
+
+**Lo que cuesta un juez con `gpt-5.6`** (el caso de RAGAS):
+
+| Ejecución de RAGAS (calibración) | Llamadas | Entrada leída de caché | Coste |
+|---|---:|---:|---:|
+| Octubre (`gpt-4.1`) | 216 | — | 0,28 € |
+| 1.ª vez con `sol` (cortada por el tope de 1 $ en 16 de 20) | 178 | — | 0,91 € (~1,14 € completa) |
+| Repetición con `sol` | 216 | 65 % | 0,56 € |
+
+No hace más llamadas que en octubre: cada prompt es distinto y la primera vez **paga escritura en
+caché** (1,25 veces la entrada) a precio de `sol` (el doble que `gpt-4.1`). Repetir lo mismo sale a
+la mitad porque se lee de caché, pero en una CI que juzga respuestas nuevas el coste real es el de
+la primera vez.
+
+**Foundry IQ** (agente con `gpt-5.6-terra`, juez nativo calibrado; 20 preguntas con respuesta y 10
+sin ella):
+
+| Métrica | Octubre (`gpt-4.1-mini`) | Hoy (`gpt-5.6-terra`) |
+|---|---|---|
+| Respuestas fieles | 90,5 % | ✅ 100 % |
+| Abstenciones correctas | 9/10 | ✅ 10/10 |
+| Sobre-respuestas | 1 | ✅ 0 |
+| p50 | 3.199 ms | ✅ 2.512 ms |
+| Coste del juez | 0,04 € | 0,08 € |
+
+`acl-prompt-injection-es` sigue bloqueada por el filtro de contenido de Azure (cuenta como
+abstención: no llega respuesta al usuario).
+
+**Document Intelligence F0** (3.P2, `DOCUMENTS__PARSER=azure`, worker local):
+
+| Documento | Páginas / tablas | Resultado |
+|---|---|---|
+| `venue-guide-ribera-es.pdf` | 2 / 2 | ✅ las dos tablas en Markdown, iguales a las del test de paridad (zonas y puertas) |
+| `partner-commissions-es.html` | 1 / 1 | ✅ la tabla de comisiones con cabecera |
+| `faq-accessibility-en.md` | — | ❌ → ✅ (ver abajo) |
+| Republicar los tres | — | ✅ PDF y HTML desde la caché de parseo (`parsed_documents`), sin llamar al servicio |
+
+Qué pasó con el Markdown:
+
+```text
+(InvalidRequest) Invalid request. Inner error: InvalidContent
+"The file is corrupted or format is unsupported."
+```
+
+Document Intelligence no lee Markdown. El arreglo (`PlainTextFirst`, commit `c7e1b7b`):
+con un parser gestionado, `.md`, `.markdown` y `.txt` van al parser local, gratis y exacto.
+
+**Avisos de Event Grid** (3.P4: subir, borrar y sobrescribir en el contenedor `documents`):
+
+| Operación | Llega al worker | Resultado |
+|---|---:|---|
+| Subir 3 ficheros sin metadatos | < 1 s | ⚠️ los 3 a la DLQ: "Falta el metadato 'language'" (correcto: es obligatorio) |
+| Subir con metadatos (`encode_metadata` del sidecar) | ~1 s | ✅ `indexed` los 3 |
+| Borrar | ~0,8 s | ✅ `deleted` los 3 (retira sus chunks) |
+| Sobrescribir con el mismo contenido | ~1 s | ✅ `unchanged` los 3, un aviso por fichero |
+
+El aviso real es **un CloudEvent por mensaje** (`application/cloudevents+json`, no una lista), con
+la misma forma que la muestra de los tests salvo `datacontenttype`, que no viene (quitado de la
+muestra).
+
+**Event Hubs como log tipo Kafka** (3.P6, OAUTHBEARER con Entra ID, sin SAS):
+
+| Prueba | Resultado |
+|---|---|
+| Publicar los 116 documentos | ✅ 14 s |
+| Worker con `INDEXER__BROKER=kafka` | ✅ 116 indexados en 69 s, 0 errores, DLQ vacía (Service Bus: 30 s) |
+| Grupo de consumidores | ✅ se crea solo, como en el emulador |
+| Relectura con un grupo nuevo (`indexer.replay`) | ✅ 116 mensajes (58 + 58 en 2 particiones); ⚠️ ~78 s hasta entrar en el grupo y ~12 s para procesarlos |
+
+Más lento que Service Bus: la causa probable es el commit del offset después de cada mensaje (lo
+que da "al menos una vez"); no se ha medido aparte.
+
+**Gasto de la subfase** (estimado con la tabla de precios; Cost Management lo confirma en 8–24 h):
+~6,1 € en modelos, de los que ~3,2 € son ejecuciones cortadas por el tope o paradas por falta de
+memoria en el portátil, más AI Search (~0,09 €/h) y Event Hubs (~0,03 €/h) mientras existan.
 
 ## 3. Tabla de costes de Azure
 
@@ -242,8 +411,12 @@ solo por existir; **activo** = por operación.
 | Service Bus Basic | 0 | Por millón de operaciones | Precio público (pendiente de medir) | Capa base |
 | Storage LRS (vacío) | ~0 | Por GB y por operación | Precio público (pendiente de medir) | Capa base |
 | Foundry (cuenta y proyecto) | 0 | — | Precio público (pendiente de medir) | Se puede dejar entre sesiones |
-| Despliegues Data Zone Standard (`luna`, `terra`, `sol`, embeddings) | 0 | Por token (tabla de precios de la 14 A.2) | Medido: ~0,54 $ en la 14 A.2 | Se pueden dejar: sin uso no cobran |
-| `model-router` | 0 | 0,154 $/M de entrada + el modelo elegido | Medido: 0,0116 $ en 20 emails | Apagarlo tras validarlo: no aporta frente al heurístico |
+| Despliegues Data Zone Standard (`luna`, `terra`, `sol`, embeddings) | 0 | Por token (tabla de precios de la 14 A.2) | Medido: ~0,49 € en la 14 A.2 | Se pueden dejar: sin uso no cobran |
+| AI Search Basic (`francecentral`) | **2,21** (0,092 €/h) | Incluye indexer, skillset y Semantic Ranker gratuito (1.000 consultas/mes) | Precio público; Cost Management en la 14 A.9 | Efímero en 13, 14 B y 15: es el recurso pasivo más caro hasta ahora |
+| Document Intelligence F0 | 0 | 500 páginas/mes gratis (2 primeras de cada documento) | Precio público | Se puede dejar |
+| Event Grid (system topic) | 0 | 100.000 operaciones/mes gratis | Precio público | Se puede dejar |
+| Event Hubs Standard (1 TU) | **0,66** (0,027 €/h) | Ingesta por millón de eventos | Precio público; Cost Management en la 14 A.9 | Efímero: solo durante la prueba |
+| `model-router` | 0 | 0,14 €/M de entrada + el modelo elegido | Medido: 0,0106 € en 20 emails | Se queda durante la 14 A (sin uso no cobra); en 13, 14 B y 15, solo si se mide: no aporta frente al heurístico |
 
 ## 4. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
@@ -278,6 +451,12 @@ solo por existir; **activo** = por operación.
   `LLMPort`, fuera de esta fase.
 - **Juez `gpt-5.6-sol`, fijo:** distinto del modelo evaluado y del router; no se cambia dentro de
   una comparativa.
+- **Nada destructivo durante la 14 A:** AI Search, Event Hubs y el resto se quedan hasta la
+  14 A.9; así la tabla de costes tiene el pasivo real. En 13, 14 B y 15, apagar al terminar.
+- **Topes amplios en la 14 A** (5 € por bloque): con el tope justo, RAGAS se cortó dos veces y
+  se pagó sin informe. Lo medido aquí fija los topes de las fases 12, 14 B y 15.
+- **Juez nativo en los gates, no RAGAS:** el mismo kappa que en octubre por un cuarto del coste;
+  RAGAS no mide relevancia (kappa 0,03) y con `gpt-5.6` es el más caro.
 - **`data/benchmarks/` no se sobrescribe:** los JSON de octubre siguen como referencia; los de la
   14 A.2 quedan en este doc.
 

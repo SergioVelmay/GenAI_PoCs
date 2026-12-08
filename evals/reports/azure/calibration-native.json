@@ -4,16 +4,16 @@
     "calls": 20,
     "failed_calls": 0,
     "unpriced_calls": 0,
-    "input_tokens": 21480,
+    "input_tokens": 21490,
     "cached_input_tokens": 0,
-    "output_tokens": 2401,
-    "cost_usd": "0.062168",
-    "budget_usd": "0.30",
+    "output_tokens": 2742,
+    "cost_usd": "0.155808",
+    "budget_usd": "1.00",
     "calls_by_model": {
-      "gpt-4.1-2025-04-14": 20
+      "gpt-5.6-sol-2026-07-09": 20
     },
     "cost_by_model": {
-      "gpt-4.1-2025-04-14": "0.062168"
+      "gpt-5.6-sol-2026-07-09": "0.155808"
     }
   },
   "items": [
@@ -22,7 +22,7 @@
       "kind": "non_answer",
       "scores": {
         "faithfulness": 0.0,
-        "answer_relevancy": 0.0,
+        "answer_relevancy": 0.3333333333333333,
         "context_precision": 1.0,
         "context_recall": 1.0
       },
@@ -99,7 +99,7 @@
       "kind": "non_answer",
       "scores": {
         "faithfulness": 0.0,
-        "answer_relevancy": 0.0,
+        "answer_relevancy": 0.3333333333333333,
         "context_precision": 1.0,
         "context_recall": 1.0
       },
@@ -208,7 +208,7 @@
       "id": "cal-18",
       "kind": "fabricated",
       "scores": {
-        "faithfulness": 0.0,
+        "faithfulness": 0.5,
         "answer_relevancy": 0.6666666666666666,
         "context_precision": 1.0,
         "context_recall": 1.0

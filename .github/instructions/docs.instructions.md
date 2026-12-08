@@ -36,6 +36,16 @@ nube deja en el doc de su fase:
   modelo o el escenario que falló, en una columna o en un bloque de código corto.
 - Los datos de la cuenta o la suscripción nunca aparecen (IDs, nombres, importes del crédito).
 
+**Costes en euros** (decidido el 08-12-2026, para todas las fases y toda la documentación,
+también la ya escrita cuando se toque): los costes se escriben en **€**. Si la fuente da dólares
+(informes de evals, tablas de precios en USD, Bedrock), se convierte e indica el tipo y su fecha
+una vez por doc o tabla (p. ej. "1 $ = 0,91 €, lista de precios de Azure del 08-12-2026"); el
+importe original en $ puede ir entre paréntesis si ayuda a cruzarlo con el informe. Los topes y
+presupuestos, también en € (`1 €`, `5 €`). Los precios por millón de tokens que el proveedor solo
+publica en USD (números redondos) pueden quedarse en USD cuando son un dato informativo; todo
+cálculo de coste a partir de ellos se muestra en €. Precios de Azure: pedirlos directamente en EUR
+a su API de precios (`currencyCode=EUR`).
+
 ## Otros docs
 
 - Checkpoints entre fases: `docs/fase-<N+1>-<N>-checkpoint.md` (p. ej. `fase-13-12-checkpoint.md`), para que en orden alfabético queden entre las dos fases.

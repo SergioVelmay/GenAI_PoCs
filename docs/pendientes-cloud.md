@@ -170,7 +170,7 @@ está en `eu-north-1`.
 
 - [x] **Azure** (08-12-2026, [14 A.2](fase-14-a-azure-creditos.md#14-a2-medido-el-08-12-2026), con
   `gpt-5.6-luna` + `gpt-5.6-terra`): 20/20 en los dos modos; el gestionado manda 5 al potente (el
-  heurístico, 2) y cuesta 0,0116 $ frente a 0,0059 $; `model` devuelve el modelo elegido y la API v1
+  heurístico, 2) y cuesta 0,0106 € frente a 0,0054 €; `model` devuelve el modelo elegido y la API v1
   sirve el despliegue. Lo que se pedía: `model_router_enabled = true` y `terraform -chdir=infra/terraform/azure plan`/`apply`
   (solo debe añadir `azapi_resource.model_router`); después
   `llm_gateway_demo.py --limit 20 --router heuristic managed` con `LLM_PROVIDER=azure`. Anotar
@@ -224,7 +224,7 @@ Coste: céntimos (3 documentos pequeños; ~10 $ por 1.000 páginas en Azure y GC
 página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
 `DOCUMENTS__PARSER=<nube>` y el worker leyendo de `data/documents/` (claim-check local).
 
-- [ ] **Recursos del parsing** (3.P3), todos con `document_parsing_enabled = true`, `plan`
+- [ ] **Recursos del parsing** (3.P3; **Azure hecho** el 08-12-2026 en la [14 A.3](fase-14-a-azure-creditos.md#14-a3-medido-el-08-12-2026): F0 con Entra ID), todos con `document_parsing_enabled = true`, `plan`
   revisado y `apply`:
   - Azure: cuenta `di-genaipocs-dev-swc-001` (`FormRecognizer` F0, sin claves) y rol
     `Cognitive Services User` para quien despliega. Antes, `checkDomainAvailability` del
@@ -244,7 +244,9 @@ página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
   - Al terminar, `document_parsing_enabled = false` y `apply` (no tienen coste fijo, pero así no
     queda nada sin usar).
 
-- [ ] **Parsing real** (3.P2): `indexer.producer --documents data/documents` con cada parser y
+- [ ] **Parsing real** (3.P2; **Azure hecho** el 08-12-2026 en la [14 A.3](fase-14-a-azure-creditos.md#14-a3-medido-el-08-12-2026): PDF y HTML con las
+  tablas del test de paridad, republicar sale de la caché; el Markdown daba `400 InvalidContent` y
+  ahora va al parser local): `indexer.producer --documents data/documents` con cada parser y
   la caché activa. Capturar la respuesta real de los tres (Markdown de Document Intelligence,
   `standardOutput` de BDA, `document_layout` de Document AI) y sustituir los dobles de
   `test_document_parsers_cloud.py` si la forma difiere. Comprobar: que la tabla de zonas sale igual
@@ -254,7 +256,8 @@ página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
   y con el perfil `eu.data-automation-v1`; si no, pasar a `invoke_data_automation_async` por S3.
   GCP: qué región documenta la v3.5 del Layout Parser y si mejora las tablas frente a la v1.0.
 
-- [ ] **Eventos "documento publicado"** (3.P4, con el Terraform de la 3.P5): subir y borrar
+- [ ] **Eventos "documento publicado"** (3.P4, con el Terraform de la 3.P5; **Azure hecho** el
+  08-12-2026 en la [14 A.3](fase-14-a-azure-creditos.md#14-a3-medido-el-08-12-2026): ~1 s por operación, un CloudEvent por mensaje): subir y borrar
   `data/documents/` en el bucket de cada nube con el worker escuchando (`INDEXER__BROKER=servicebus|
   sqs|pubsub`) y comprobar que el índice sigue al bucket sin publicar comandos. Capturar un aviso
   real de cada nube y sustituir los de `services/indexer/tests/storage_events/` si la forma difiere.
@@ -281,7 +284,9 @@ página en AWS). Los recursos los crea el Terraform de la 3.P3. Hacerlo con
   - Al terminar, vaciar los buckets (en GCP es obligatorio: `force_destroy = false`), poner
     `document_events_enabled = false` y `apply`.
 
-- [ ] **Log tipo Kafka** (3.P6, con el Terraform de la 3.P7): el mismo worker con
+- [ ] **Log tipo Kafka** (3.P6, con el Terraform de la 3.P7; **Azure hecho** el 08-12-2026 en la
+  [14 A.3](fase-14-a-azure-creditos.md#14-a3-medido-el-08-12-2026): 116 documentos en 69 s, relectura de 116 mensajes; Event Hubs sigue encendido hasta la
+  14 A.9): el mismo worker con
   `INDEXER__BROKER=kafka` contra Event Hubs Standard (9093, SASL_SSL), MSK Serverless y GCP
   Managed Kafka, con autenticación sin claves (3.P7). Repetir el contrato de brokers y la relectura
   (`indexer.replay`), y comprobar: cuántas particiones y qué retención da cada uno, que el commit

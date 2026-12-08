@@ -1,8 +1,8 @@
 {
   "dataset": {
-    "version": 1,
+    "version": 2,
     "corpus": "evals/corpus/knowledge.jsonl",
-    "corpus_sha256": "4bbd46f0ee6ab06970b55bbf39ccbbef5aaaadc63103b4bf91defa2fa5e6f4d3",
+    "corpus_sha256": "3ac13cba8716c541e1f251740c749519adb1e29022bcd36ce1be136f576d2e7a",
     "documents": 116,
     "items": 144,
     "by_type": {
@@ -116,10 +116,11 @@
       },
       "acl_leaks": 0,
       "unanswerable": 30,
-      "unanswerable_empty": 2,
-      "latency_p50_ms": 54.45,
-      "latency_p95_ms": 91.71,
-      "missed": []
+      "unanswerable_empty": 3,
+      "latency_p50_ms": 39.57,
+      "latency_p95_ms": 55.11,
+      "missed": [],
+      "plan_errors": 0
     },
     {
       "engine": "azure",
@@ -130,7 +131,7 @@
         "hit_at_k": 1.0,
         "recall_at_k": 0.9518,
         "mrr": 1.0,
-        "ndcg_at_k": 0.9788,
+        "ndcg_at_k": 0.9792,
         "evidence_at_k": 1.0
       },
       "segments": {
@@ -149,7 +150,7 @@
           "hit_at_k": 1.0,
           "recall_at_k": 1.0,
           "mrr": 1.0,
-          "ndcg_at_k": 0.9931,
+          "ndcg_at_k": 0.994,
           "evidence_at_k": 1.0
         },
         "doc_type=policy": {
@@ -176,7 +177,7 @@
           "hit_at_k": 1.0,
           "recall_at_k": 1.0,
           "mrr": 1.0,
-          "ndcg_at_k": 0.9945,
+          "ndcg_at_k": 0.9952,
           "evidence_at_k": 1.0
         },
         "language=es": {
@@ -203,7 +204,7 @@
           "hit_at_k": 1.0,
           "recall_at_k": 0.9295,
           "mrr": 1.0,
-          "ndcg_at_k": 0.9691,
+          "ndcg_at_k": 0.9695,
           "evidence_at_k": 1.0
         },
         "question_type=filtered": {
@@ -219,9 +220,10 @@
       "acl_leaks": 0,
       "unanswerable": 30,
       "unanswerable_empty": 2,
-      "latency_p50_ms": 173.4,
-      "latency_p95_ms": 257.4,
-      "missed": []
+      "latency_p50_ms": 185.54,
+      "latency_p95_ms": 258.12,
+      "missed": [],
+      "plan_errors": 0
     },
     {
       "engine": "azure",
@@ -230,9 +232,9 @@
         "questions": 114,
         "hit_at_1": 1.0,
         "hit_at_k": 1.0,
-        "recall_at_k": 0.7895,
+        "recall_at_k": 0.7939,
         "mrr": 1.0,
-        "ndcg_at_k": 0.9225,
+        "ndcg_at_k": 0.9235,
         "evidence_at_k": 1.0
       },
       "segments": {
@@ -249,9 +251,9 @@
           "questions": 40,
           "hit_at_1": 1.0,
           "hit_at_k": 1.0,
-          "recall_at_k": 0.7625,
+          "recall_at_k": 0.775,
           "mrr": 1.0,
-          "ndcg_at_k": 0.9051,
+          "ndcg_at_k": 0.9079,
           "evidence_at_k": 1.0
         },
         "doc_type=policy": {
@@ -276,9 +278,9 @@
           "questions": 57,
           "hit_at_1": 1.0,
           "hit_at_k": 1.0,
-          "recall_at_k": 0.8158,
+          "recall_at_k": 0.8246,
           "mrr": 1.0,
-          "ndcg_at_k": 0.9303,
+          "ndcg_at_k": 0.9324,
           "evidence_at_k": 1.0
         },
         "language=es": {
@@ -287,7 +289,7 @@
           "hit_at_k": 1.0,
           "recall_at_k": 0.7632,
           "mrr": 1.0,
-          "ndcg_at_k": 0.9147,
+          "ndcg_at_k": 0.9146,
           "evidence_at_k": 1.0
         },
         "question_type=cross_lingual": {
@@ -303,9 +305,9 @@
           "questions": 78,
           "hit_at_1": 1.0,
           "hit_at_k": 1.0,
-          "recall_at_k": 0.6923,
+          "recall_at_k": 0.6987,
           "mrr": 1.0,
-          "ndcg_at_k": 0.8867,
+          "ndcg_at_k": 0.8882,
           "evidence_at_k": 1.0
         },
         "question_type=filtered": {
@@ -321,9 +323,10 @@
       "acl_leaks": 0,
       "unanswerable": 30,
       "unanswerable_empty": 2,
-      "latency_p50_ms": 190.93,
-      "latency_p95_ms": 262.32,
-      "missed": []
+      "latency_p50_ms": 189.22,
+      "latency_p95_ms": 261.96,
+      "missed": [],
+      "plan_errors": 0
     },
     {
       "engine": "azure-semantic",
@@ -423,9 +426,10 @@
       "acl_leaks": 0,
       "unanswerable": 30,
       "unanswerable_empty": 2,
-      "latency_p50_ms": 228.19,
-      "latency_p95_ms": 417.72,
-      "missed": []
+      "latency_p50_ms": 247.78,
+      "latency_p95_ms": 323.96,
+      "missed": [],
+      "plan_errors": 0
     }
   ]
 }

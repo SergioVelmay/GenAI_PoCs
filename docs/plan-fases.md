@@ -305,11 +305,16 @@ despliegues.
      Deprecated y una suscripción nueva no puede desplegarlos (se retiran el 14-04-2027). Los
      modelos de destino se eligen con la cuota de la suscripción, el precio y una eval corta.
   3. **14 A.3** Indexación y retrieval (AI Search, carriles A y B, Foundry IQ, 3.P).
-  4. **14 A.4** Bases de datos (4.P: Flexible Server con DiskANN y Cosmos DB).
-  5. **14 A.5** Agentes y guardrails (7.P, 8.P, suites con LLM y juez).
-  6. **14 A.6** Multi-agente y escala (9.P, Service Bus asíncrono, caché semántica, streaming).
-  7. **14 A.7** Observabilidad y LLMOps (App Insights, Foundry Tracing, 12.P2–12.P4).
-  8. **14 A.8** Tabla de costes y política de limpieza probada.
+  4. **14 A.4** **Costes en euros** (cambio del plan, decisión de Sergio del 08-12-2026): todo
+     coste calculado o mostrado (evals, topes `--budget-eur`, informes, demos, telemetría,
+     Prometheus y Grafana) en €, con un tipo de cambio único en la configuración. Los precios por
+     millón siguen en USD (dato de la fuente).
+  5. **14 A.5** Bases de datos (4.P: Flexible Server con DiskANN y Cosmos DB).
+  6. **14 A.6** Agentes y guardrails (7.P, 8.P, suites con LLM y juez).
+  7. **14 A.7** Multi-agente y escala (9.P, Service Bus asíncrono, caché semántica, streaming).
+  8. **14 A.8** Observabilidad y LLMOps (App Insights, Foundry Tracing, 12.P2–12.P4).
+  9. **14 A.9** Tabla de costes y política de limpieza probada. Todo lo destructivo de la 14 A
+     (apagar, borrar, `destroy`) se deja para aquí (decisión de Sergio del 08-12-2026).
 
   Se quedan en la 14 B (necesitan servidores en HTTPS o imágenes publicadas): APIM y sus
   políticas y OAuth (6.P2, 6.P3), App Registrations con OBO, A2A con Entra ID, KEDA en Container

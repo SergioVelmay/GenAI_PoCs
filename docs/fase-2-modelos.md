@@ -447,8 +447,8 @@ GCP, con los mismos 20 emails de triaje.
 | Nube y modelos | Modo | Acierto | Reparto de modelos | Coste | p50 |
 |---|---|---|---|---|---|
 | Azure (`gpt-4.1-nano` / `mini`) | heurístico | 20/20 | 18 / 2 | 0,00152 $ | — |
-| Azure (`gpt-5.6-luna` / `terra`, 14 A.2) | heurístico | 20/20 | 18 / 2 | 0,0059 $ | 894 ms / 1.700 ms |
-| Azure (`gpt-5.6-luna` / `terra`, 14 A.2) | gestionado | 20/20 | 15 / 5 | 0,0116 $ | ~1.140 ms |
+| Azure (`gpt-5.6-luna` / `terra`, 14 A.2) | heurístico | 20/20 | 18 / 2 | 0,0054 € | 894 ms / 1.700 ms |
+| Azure (`gpt-5.6-luna` / `terra`, 14 A.2) | gestionado | 20/20 | 15 / 5 | 0,0106 € | ~1.140 ms |
 | AWS (Nova Lite / Pro) | gestionado | pendiente | pendiente | pendiente | pendiente |
 | GCP (Gemini) | gestionado | pendiente | pendiente | pendiente | pendiente |
 
