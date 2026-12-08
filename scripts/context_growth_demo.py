@@ -6,7 +6,7 @@ final sobre el dato) se ejecuta con:
 - `native`: historial en nuestro checkpoint store, compactado con `ContextPolicy` por defecto
   (resumen al pasar de 6.000 tokens estimados).
 - `foundry`: historial en una `conversation` de Foundry Agent Service; el servicio solo trunca
-  al acercarse a la ventana del modelo (1 M de tokens en gpt-4.1-mini).
+  al acercarse a la ventana del modelo.
 
 Mide los tokens de entrada por turno (lo que se factura), el coste y si el dato del turno 1
 sobrevive. TIENE COSTE (~0,05 $) y exige el agente publicado (provision_foundry_agent --apply).
@@ -60,7 +60,6 @@ QUESTIONS = [
     )
 ]
 RECALL = "¿Cómo me llamo y a qué ciudad te dije que viajaba?"
-MODEL = "gpt-4.1-mini"
 OUT = Path("evals/reports/azure/context-growth.md")
 
 
@@ -102,7 +101,7 @@ class Run:
         usage = TokenUsage(
             self.input_tokens, self.output_tokens, cached_input_tokens=self.cached_tokens
         )
-        usd = PriceTable().cost(MODEL, usage) or Decimal(0)
+        usd = PriceTable().cost(model(), usage) or Decimal(0)
         return get_settings().costs.exchange_rate().to_eur(usd)
 
     @property
@@ -128,13 +127,21 @@ async def converse(
         run.final_answer = turn.answer
 
 
+def model() -> str:
+    """El del agente publicado (`FOUNDRY_IQ__AGENT_MODEL`); `native` usa el mismo despliegue.
+
+    Antes era una constante (`gpt-4.1-mini`) y, al migrar a gpt-5.6 (14 A.2), el coste salía
+    con el precio del modelo viejo (14 A.6)."""
+    return get_settings().foundry_iq.agent_model
+
+
 def render(runs: Sequence[Run]) -> str:
     turns = len(runs[0].per_turn_input)
     lines = [
         "# Conversación larga: compactación propia frente a Foundry Agent Service",
         "",
         f"- {turns} turnos: dato personal, {len(QUESTIONS)} preguntas de conocimiento y la "
-        "pregunta final sobre el dato. Modelo `gpt-4.1-mini` en ambos.",
+        f"pregunta final sobre el dato. Modelo `{model()}` en ambos.",
         "",
         "| Sabor | Llamadas | Tokens entrada | Cacheados | Tokens salida | Compactaciones "
         "| Coste € | Recuerda el dato |",
