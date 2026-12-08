@@ -38,7 +38,13 @@ Desde 2026, AWS tiene dos formas de darse de alta, y los pasos cambian por compl
 
 ## 2. Qué significa para el plan
 
-- **AWS (fase 13):** la cuenta de Sergio es de la nueva experiencia, plan **Free** con crédito y en
+**Cambio del checkpoint P→13 (08-12-2026):** los presupuestos de esta sección (200 $ en Azure y
+100 $ en GCP) se sustituyen por **10 € por fase** en las cuentas personales (13 B en AWS, 14 en
+Azure y 15 en GCP; 30 € en total), con una política de limpieza en Terraform y sin entorno de
+producción. Antes va la **13 A**, en una suscripción de Azure con créditos gratuitos, fuera de las
+cuentas personales. Detalle en el [plan](plan-fases.md#presupuesto-despliegues).
+
+- **AWS (fase 13 B):** la cuenta de Sergio es de la nueva experiencia, plan **Free** con crédito y en
   `eu-north-1` ([inventario](#6-inventario-del-27-11-2026)). **Decisión (27-11-2026):** no se activa
   nada ahora; al iniciar la fase 13 se comprueba qué hay en `eu-north-1` (Claude Haiku 4.5,
   Knowledge Bases, S3 Vectors, AgentCore) y si Terraform acepta las credenciales de `aws login`, y

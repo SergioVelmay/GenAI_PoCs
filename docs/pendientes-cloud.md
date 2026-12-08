@@ -7,6 +7,12 @@ Al completar uno, se marca `[x]` y se documenta el resultado en el doc de su fas
 Orden recomendado: primero la fase 2 (credenciales y modelos), que desbloquea el resto. En GCP,
 antes la [fase 0](#fase-0) (proyecto, APIs y presupuesto).
 
+**Quién los recorre (checkpoint P→13, 08-12-2026):** los de **Azure**, la [fase 13 A](plan-fases.md#fase-13-a--azure-con-créditos-recorrido-de-los-pendientes)
+en una suscripción con créditos gratuitos, donde los recursos pueden quedarse para medir costes
+pasivos y activos; los de AWS y GCP, las fases 13 B y 15, con un máximo de 10 € por fase y la
+[política de limpieza](plan-fases.md#presupuesto-despliegues) (nada con coste encendido entre
+sesiones). El presupuesto de 100 €/mes de la decisión de Azure de abajo es histórico.
+
 **Decisión de Azure (checkpoint 8→9):** región `swedencentral`, tiers gratuitos donde no recorten
 capacidades (Content Safety F0, plan gratuito del Semantic Ranker) y **AI Search Basic** (~70 €/mes
 de coste fijo) para tener identidad gestionada, Semantic Ranker y Foundry IQ. Presupuesto del grupo
@@ -150,7 +156,7 @@ terraform -chdir=infra/terraform/gcp plan     # solo debe añadir roles/aiplatfo
 ### Paridad (pasada 2.P)
 
 Coste: céntimos por demo (tarifa del router + modelos). Lo de AWS espera a la región de la
-[fase 13](plan-fases.md#fase-13--despliegue-en-aws-producción-principal): el router de Bedrock no
+[fase 13 B](plan-fases.md#fase-13-b--despliegue-en-aws-nube-principal-de-genaipocs): el router de Bedrock no
 está en `eu-north-1`.
 
 - [ ] **Azure**: `model_router_enabled = true` y `terraform -chdir=infra/terraform/azure plan`/`apply`
