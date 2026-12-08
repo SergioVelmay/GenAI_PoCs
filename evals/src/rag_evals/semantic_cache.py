@@ -357,7 +357,7 @@ def estimated_cost(
     backend: CloudBackend = "azure",
     rate: ExchangeRate = DEFAULT_EXCHANGE_RATE,
 ) -> Decimal:
-    """En €: los precios por millón están en USD y se convierten con `rate`."""
+    """En euros: los precios por millón están en dólares y se convierten con `rate`."""
     chars = sum(len(text) for text in {t for c in cases for t in (c.seed, c.probe)})
     usd = Decimal(chars // 4 + 1) * EMBEDDING_PRICE_PER_MILLION[backend] / Decimal(1_000_000)
     return rate.to_eur(usd)

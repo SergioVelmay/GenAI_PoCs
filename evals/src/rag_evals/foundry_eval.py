@@ -95,7 +95,7 @@ def token_cost(
     model: str,
     rate: ExchangeRate = DEFAULT_EXCHANGE_RATE,
 ) -> dict[str, str]:
-    """Coste aproximado (en €) a partir de los tokens que informan los evaluadores."""
+    """Coste aproximado (en euros) a partir de los tokens que informan los evaluadores."""
     # Según la versión del SDK, los tokens van en columnas `*_prompt_tokens` o anidados en
     # `outputs.<evaluador>.<metrica>_properties` como `prompt_tokens` / `completion_tokens`.
     prompt = completion = 0

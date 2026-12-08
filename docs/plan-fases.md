@@ -307,8 +307,8 @@ despliegues.
   3. **14 A.3** Indexación y retrieval (AI Search, carriles A y B, Foundry IQ, 3.P).
   4. **14 A.4** **Costes en euros** (cambio del plan, decisión de Sergio del 08-12-2026): todo
      coste calculado o mostrado (evals, topes `--budget-eur`, informes, demos, telemetría,
-     Prometheus y Grafana) en €, con un tipo de cambio único en la configuración. Los precios por
-     millón siguen en USD (dato de la fuente). Hecha: `COSTS__*`, `--budget-eur`,
+     Prometheus y Grafana) en euros, con un tipo de cambio único en la configuración. Los precios por
+     millón siguen en dólares (dato de la fuente). Hecha: `COSTS__*`, `--budget-eur`,
      `genaipocs_llm_cost_EUR_total`, `llm_daily_budget_eur`; excepciones en el doc de la fase.
   5. **14 A.5** Bases de datos (4.P: Flexible Server con DiskANN y Cosmos DB).
   6. **14 A.6** Agentes y guardrails (7.P, 8.P, suites con LLM y juez).

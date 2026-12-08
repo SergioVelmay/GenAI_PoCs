@@ -33,7 +33,7 @@ variable "max_deliveries" {
 }
 
 variable "budget_limit_eur" {
-  description = "Tope mensual en € (14 A.4). AWS Budgets solo admite USD: se convierte con eur_per_usd."
+  description = "Tope mensual en euros (14 A.4). AWS Budgets solo admite USD: se convierte con eur_per_usd."
   type        = number
   default     = 18
 }
@@ -312,7 +312,7 @@ variable "observability_enabled" {
 }
 
 variable "llm_daily_budget_eur" {
-  description = "Presupuesto diario de modelos en € (domain/slo.py COST_BUDGET): base de la alarma de coste."
+  description = "Presupuesto diario de modelos en euros (domain/slo.py COST_BUDGET): base de la alarma de coste."
   type        = number
   default     = 20
 }

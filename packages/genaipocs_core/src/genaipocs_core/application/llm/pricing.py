@@ -94,9 +94,10 @@ DEFAULT_ROUTER_PRICES: Mapping[str, RouterPrice] = {
 
 @dataclass(frozen=True, slots=True)
 class ExchangeRate:
-    """USD -> EUR (14 A.4). Los proveedores publican los precios en USD y la contabilidad interna
-    (`PriceTable`, `LLMTracer.finish(cost_usd=...)`) los conserva; todo lo que se **muestra** o se
-    usa como **tope** (informes, presupuestos, métricas, alertas) va en euros con este tipo.
+    """USD -> EUR (14 A.4). Los proveedores publican los precios en dólares y la contabilidad
+    interna (`PriceTable`, `LLMTracer.finish(cost_usd=...)`) los conserva; todo lo que se
+    **muestra** o se usa como **tope** (informes, presupuestos, métricas, alertas) va en euros con
+    este tipo.
 
     Un tipo fijo y fechado, no uno en vivo: los informes son reproducibles y se comparan entre sí.
     """
@@ -117,7 +118,7 @@ class ExchangeRate:
         return f"1 $ = {rate} € ({self.source}, {self.date})"
 
 
-# Cociente de los precios en EUR y en USD de la API de precios de Azure (mismo medidor) el
+# Cociente de los precios en euros y en dólares de la API de precios de Azure (mismo medidor) el
 # 08-12-2026. Se cambia en `COSTS__EUR_PER_USD` y `COSTS__RATE_DATE`.
 DEFAULT_EXCHANGE_RATE = ExchangeRate(Decimal("0.91"), "2026-12-08")
 

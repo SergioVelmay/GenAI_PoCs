@@ -85,7 +85,7 @@ CATALOG: dict[str, Instrument] = {
             "{token}",
             "Tokens de entrada leídos de la caché del proveedor.",
         ),
-        _counter("genaipocs.llm.cost", "EUR", "Coste estimado del modelo (en €)."),
+        _counter("genaipocs.llm.cost", "EUR", "Coste estimado del modelo (en euros)."),
         _histogram(
             "genaipocs.llm.time_to_first_token",
             "Tiempo hasta el primer token de una respuesta en streaming.",
@@ -217,7 +217,7 @@ def _attributes(**values: AttributeValue | None) -> dict[str, AttributeValue]:
 
 
 # Tipo USD -> EUR de la métrica de coste (14 A.4): lo fija `configure_telemetry` desde
-# `COSTS__*`. El gateway calcula en USD (los precios se publican así) y aquí se convierte.
+# `COSTS__*`. El gateway calcula en dólares (los precios se publican así) y aquí se convierte.
 _exchange_rate: ExchangeRate = DEFAULT_EXCHANGE_RATE
 
 

@@ -135,7 +135,7 @@ prueba se genera con un script y no se escribe a mano:
 
 ### 14 A.4 · Costes en euros (cambio del plan)
 
-Decisión de Sergio del 08-12-2026: todo coste calculado o mostrado, y todo **tope**, en €. Solo
+Decisión de Sergio del 08-12-2026: todo coste calculado o mostrado, y todo **tope**, en euros. Solo
 código, sin coste en la nube. Un único tipo de cambio, fijo y fechado, en la configuración:
 
 ```bash
@@ -143,8 +143,8 @@ COSTS__EUR_PER_USD=0.91        # cociente EUR/USD de la lista de precios de Azur
 COSTS__RATE_DATE=2026-12-08
 ```
 
-Dónde se convierte: los proveedores publican en USD, así que `PriceTable` y los tracers
-(`finish(cost_usd=...)`) siguen calculando en USD, y se pasa a € **al mostrar o al comparar con un
+Dónde se convierte: los proveedores publican en dólares, así que `PriceTable` y los tracers
+(`finish(cost_usd=...)`) siguen calculando en dólares, y se pasa a euros **al mostrar o al comparar con un
 tope** (`ExchangeRate.to_eur`).
 
 | Pieza | Antes | Ahora |
@@ -156,7 +156,7 @@ tope** (`ExchangeRate.to_eur`).
 | Métrica OTel | `genaipocs.llm.cost` en `USD` | en `EUR` → `genaipocs_llm_cost_EUR_total` |
 | Grafana | `USD/h`, `currencyUSD` | `€/h`, `currencyEUR` |
 | Alertas (Prometheus, Cloud Monitoring, App Insights, CloudWatch) | `daily_usd = 20` | `daily_eur = 20` (`llm_daily_budget_eur`) |
-| Presupuesto de AWS | `budget_limit_usd = 20` | `budget_limit_eur = 18`, convertido a USD en Terraform |
+| Presupuesto de AWS | `budget_limit_usd = 20` | `budget_limit_eur = 18`, convertido a dólares en Terraform |
 
 Excepciones (documentadas, no olvidos):
 
@@ -165,7 +165,7 @@ Excepciones (documentadas, no olvidos):
 | Precios por millón de tokens (`DEFAULT_PRICES`) | USD | Así los publica el proveedor; son dato informativo, no un coste |
 | Langfuse (`cost_details`) | USD | Langfuse pinta el coste siempre con `$` |
 | Atributo `gen_ai.usage.cost` del span | USD | Es el que lee Langfuse |
-| `limit_unit` de AWS Budgets | USD | La API solo admite USD: el tope se fija en € y Terraform divide por `eur_per_usd` |
+| `limit_unit` de AWS Budgets | USD | La API solo admite `USD`: el tope se fija en euros y Terraform divide por `eur_per_usd` |
 | Informes medidos en la nube antes de la 14 A.4 (`evals/reports/<nube>/`) | USD | Son medidas históricas: no se regeneran (costaría); al citarlos, se convierten |
 
 ## 2. Resultados
@@ -205,7 +205,7 @@ Todo en Data Zone Standard (`swedencentral`), API v1 y Entra ID. Gasto de la sub
 según la tabla de precios del repo (Cost Management lo confirma en 8–24 h). Costes en euros con
 **1 $ = 0,91 €** (lista de precios de Azure del 08-12-2026); los informes del repo dan USD.
 
-**Precios por millón de tokens** (API de precios de Azure, Data Zone, en €):
+**Precios por millón de tokens** (API de precios de Azure, Data Zone, en euros):
 
 | Modelo | Entrada | Salida | Escritura en caché | Papel |
 |---|---:|---:|---:|---|
@@ -441,8 +441,8 @@ Sin llamadas a la nube (coste 0 €):
 
 | Comprobación | Resultado |
 |---|---|
-| Tests (`uv run pytest`) | ✅ 2090 pasan, 12 saltados (nuevos: tipo de cambio, `COSTS__*`, métrica en €) |
-| `CostMeter` con `gpt-4.1-nano` | ✅ `cost_eur` = `cost_usd` × 0,91; el tope corta en € |
+| Tests (`uv run pytest`) | ✅ 2090 pasan, 12 saltados (nuevos: tipo de cambio, `COSTS__*`, métrica en euros) |
+| `CostMeter` con `gpt-4.1-nano` | ✅ `cost_eur` = `cost_usd` × 0,91; el tope corta en euros |
 | Métrica con 1 M de tokens de entrada de `gpt-4.1-mini` | ✅ 0,40 $ → 0,20 € con un tipo de prueba de 0,5 |
 | Reglas y dashboard regenerados (`build_observability.py --check`) | ✅ al día |
 | `promtool test rules` (local y Cloud Monitoring) | ✅ `SUCCESS` en las dos, con `genaipocs_llm_cost_EUR_total` |
@@ -510,7 +510,7 @@ solo por existir; **activo** = por operación.
   comparan entre sí; se actualiza a mano en `COSTS__*` (y `eur_per_usd` en Terraform de AWS).
   Límite: con el euro moviéndose un 5 %, los € de dos fechas lejanas no son comparables al
   céntimo; por eso cada informe guarda `eur_per_usd` y `rate_date`.
-- **Se calcula en USD y se muestra en €:** cambiar `PriceTable` a € obligaría a convertir los
+- **Se calcula en dólares y se muestra en euros:** cambiar `PriceTable` a euros obligaría a convertir los
   precios publicados (y a mantenerlos); convertir en el borde es un solo punto.
 - **`data/benchmarks/` no se sobrescribe:** los JSON de octubre siguen como referencia; los de la
   14 A.2 quedan en este doc.

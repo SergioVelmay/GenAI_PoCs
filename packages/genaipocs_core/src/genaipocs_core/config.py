@@ -315,7 +315,7 @@ class SemanticCacheSettings(BaseModel):
 class CostsSettings(BaseModel):
     """Moneda de los costes (14 A.4): todo lo que se muestra o se usa como tope, en euros.
 
-    Los precios de los modelos siguen en USD (así los publican los proveedores); este tipo los
+    Los precios de los modelos siguen en dólares (así los publican los proveedores); este tipo los
     convierte en informes, presupuestos (`--budget-eur`), métricas y alertas.
     """
 

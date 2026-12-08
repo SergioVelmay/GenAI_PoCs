@@ -116,7 +116,7 @@ resource "aws_budgets_budget" "monthly" {
   account_id  = data.aws_caller_identity.current.account_id
   name        = "${local.name}-monthly"
   budget_type = "COST"
-  # AWS Budgets solo admite USD: el tope se fija en € y se convierte (14 A.4).
+  # AWS Budgets solo admite USD: el tope se fija en euros y se convierte (14 A.4).
   limit_amount = format("%.2f", var.budget_limit_eur / var.eur_per_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"

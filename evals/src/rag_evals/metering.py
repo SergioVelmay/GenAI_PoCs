@@ -1,7 +1,7 @@
 """Medidor de coste de una eval con LLM: cuenta llamadas, tokens y euros, y corta al presupuesto.
 
-Los precios de los modelos están en USD (`PriceTable`); el medidor acumula en USD y muestra y
-compara con el presupuesto en **euros** con el tipo de `COSTS__*` (14 A.4).
+Los precios de los modelos están en dólares (`PriceTable`); el medidor acumula en dólares, y
+muestra y compara con el presupuesto en **euros** con el tipo de `COSTS__*` (14 A.4).
 
 Se enchufa como `LLMTracer` en `ObservedLLM` / `build_gateway`, asi que mide exactamente las
 mismas llamadas que se facturan (incluidas las de correccion de structured outputs y las del

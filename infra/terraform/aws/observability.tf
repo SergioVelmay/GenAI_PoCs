@@ -98,7 +98,7 @@ resource "aws_cloudwatch_metric_alarm" "llm_cost_runaway" {
 
   metric_query {
     id          = "cost"
-    label       = "Coste del modelo en 15 min (EUR)"
+    label       = "Coste del modelo en 15 min (€)"
     expression  = "SELECT SUM(\"genaipocs.llm.cost\") FROM \"${local.metrics_ns}\""
     period      = 900
     return_data = true

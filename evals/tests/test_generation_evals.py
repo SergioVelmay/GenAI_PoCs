@@ -204,7 +204,7 @@ async def test_cost_meter_accumulates_and_stops_at_budget() -> None:
     snapshot = meter.snapshot()
     assert snapshot.calls == 1 and snapshot.unpriced_calls == 0
     assert Decimal(snapshot.cost_eur) > 0
-    # Se acumula en USD (precios del proveedor) y se muestra en € con el tipo fijado.
+    # Se acumula en dólares (precios del proveedor) y se muestra en euros con el tipo fijado.
     assert Decimal(snapshot.cost_eur) == (Decimal(snapshot.cost_usd) * Decimal("0.91")).quantize(
         Decimal("0.000001")
     )
