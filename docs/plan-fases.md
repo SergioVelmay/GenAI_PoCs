@@ -6,8 +6,8 @@ el bloque original de cada fase al abrir sesión. Ahora **este fichero es el pla
 en el mismo commit que el cambio.
 
 - Estado de cada fase: tabla de `AGENTS.md`. Lo hecho y medido: `docs/fase-N-*.md`.
-- Pasada GCP por las fases 0–12: [plan de GCP](fase-13-12-checkpoint.md#plan-gcp) (subfases `N.G1`...).
-- Pasada de paridad (Azure, AWS y GCP iguales antes de desplegar): [conectores candidatos](conectores-candidatos.md#pasada-p) (subfases `N.P1`...).
+- Pasada GCP por las fases 0–12: [plan de GCP](fase-13-12-checkpoint.md#plan-gcp) (subfases `N.G1`...; en el índice del README, `G.0`…`G.12`).
+- Pasada de paridad (Azure, AWS y GCP iguales antes de desplegar): [conectores candidatos](conectores-candidatos.md#pasada-p) (subfases `N.P1`...; en el índice del README, `P.2`…`P.12`). Completa el 07-12-2026.
 - Lo aplazado por coste o nube: [pendientes-cloud.md](pendientes-cloud.md).
 - Antes de las fases 13–15: [preparar las cuentas de Azure, AWS y GCP](preparar-cuentas-cloud.md) (tarjeta, créditos, limpieza e identidad).
 
@@ -220,6 +220,16 @@ dobles en local y coste 0.
   [conectores-candidatos.md](conectores-candidatos.md).
 - **Cubre:** equivalencia de nubes (Azure → AWS → GCP) con código, no solo con chuletas.
 
+<a id="checkpoint-p-13"></a>
+
+## Checkpoint P→13 · Índice y plan alineados tras la pasada de paridad
+
+**En curso (08-12-2026, rama `fase/p-13`, PR #30):** el índice del README nombra las pasadas por
+bloque y fase (`G.0`…`G.12`, `P.2`…`P.12`, ordenadas por número de fase) y da fila propia a las
+fases 13, 14, 15 y 16+. Lo que la pasada P aplazó a los despliegues queda en el apartado
+"Heredado" de las fases 13–15. Sin cambio de alcance. Detalle en
+[fase-13-p-checkpoint.md](fase-13-p-checkpoint.md).
+
 ## Fase 13 · Despliegue en AWS (producción principal)
 
 **Objetivo:** llevar todo a la nube de Genaipocs con IaC y CI/CD.
@@ -271,6 +281,25 @@ dobles en local y coste 0.
     Knowledge Base invocada por el servicio (`knowledgeBaseConfig`), que la 5.P dejó fuera.
   - Los servicios de AWS que son configuración del despliegue (*usage plans*, AgentCore
     Observability, KEDA en EKS, CDK, SAM local): [conectores-candidatos.md](conectores-candidatos.md#23-se-quedan-en-las-fases-de-despliegue).
+- **Heredado de la pasada P** (checkpoint P→13; cada punto con su casilla en
+  [pendientes-cloud.md](pendientes-cloud.md#validacion-pasada-p)):
+  - **Código** que la pasada dejó para el despliegue: que `create_runtime_app` (AgentCore) envuelva
+    el agente en `TracedAgent` y llame a `setup_observability`, con `TELEMETRY__SERVICE_NAME` =
+    `<runtime>.DEFAULT` (sin eso, el canal de evaluación de la 12.P6 no emite); igualar a
+    `POSTGRES__AUTH=aws` lo que aún usa contraseña (scripts de carga con asyncpg, el psycopg de
+    LlamaIndex y los checkpoints de LangGraph, 4.P2); y un modo de `rag_evals/databases.py` contra
+    el índice ya cargado para repetir en la nube la comparativa de la 4.P6.
+  - Aurora serverless con autenticación IAM como **carril B de retrieval en AWS** (`PgRetrieval`,
+    4.P), en red privada (hasta aquí, pública solo para una IP).
+  - MSK Serverless, efímero y desde la VPC (3.P6).
+  - AgentCore Policy en `LOG_ONLY` y después `ENFORCE`, con los servidores MCP en HTTPS y
+    `mcp_gateway_enabled` (6.P2). OAuth saliente: `partner_return_url` en la workload identity del
+    gateway y el agente que muestra la URL de consentimiento, con login de Genaipocs en la página
+    de vinculación para cerrar el riesgo de *phishing* de la URL (6.P3; también en la 14).
+  - Permisos del despliegue: política de invocación del AgentCore harness para el rol del backend
+    (7.P4), Comprehend en el runtime y los workers (`comprehend_pii_enabled`, 8.P3; en producción,
+    `GUARDRAILS__PII=aws`) y política `case-reviewer` para la consola de operaciones (9.P1).
+  - AgentCore Evaluations con el agente desplegado y el canal de evaluación (12.P5–12.P6).
 
 ## Fase 14 · Despliegue espejo en Azure
 
@@ -295,6 +324,13 @@ dobles en local y coste 0.
   servicios de Azure que son configuración del despliegue (APIM como AI gateway, Front Door + WAF,
   Foundry Tracing, KEDA en AKS, Bicep, Functions Core Tools, Microsoft MCP Gateway):
   [conectores-candidatos.md](conectores-candidatos.md#23-se-quedan-en-las-fases-de-despliegue).
+- **Heredado de la pasada P** (checkpoint P→13): Flexible Server con Entra ID y DiskANN como carril
+  B de retrieval y Cosmos DB en red privada (hasta aquí, públicos solo para una IP; 4.P); OAuth
+  saliente con el credential manager de APIM y la página de vinculación con login (6.P3); los hilos
+  de los sabores de código en PostgreSQL o Cosmos DB junto a la memoria de Foundry (7.P); Azure
+  Language en tier S en producción (el F0 corta con `429`, 8.P); Entra ID delante de `decide` de
+  Durable Functions y la interfaz web de operaciones (9.P); y la evaluación continua de Foundry con
+  el agente publicado (12.P5).
 
 ## Fase 15 · Despliegue espejo en GCP
 
@@ -309,6 +345,11 @@ dobles en local y coste 0.
   oficial y ningún emulador de GCP sirve para aplicar el Terraform, así que su subida y la IaC solo
   se validan en la nube. Del checkpoint G→13 B: AlloyDB, KEDA en GKE e Infrastructure Manager
   ([conectores-candidatos.md](conectores-candidatos.md#23-se-quedan-en-las-fases-de-despliegue)).
+  De la pasada P (checkpoint P→13): AlloyDB con autenticación IAM y ScaNN como base de datos del
+  despliegue (su Terraform existe desde la 4.P3); Managed Kafka, efímero y desde la VPC (3.P6);
+  OAuth saliente con Agent Identity y `agent_gateway_enabled` (6.P3); y que `create_runtime_app`
+  (Agent Runtime) envuelva el agente en `TracedAgent` para que los Online Monitors lean el canal de
+  evaluación (12.P5–12.P6).
 
 ## Fase 16+ · Extras
 

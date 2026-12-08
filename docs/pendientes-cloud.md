@@ -40,6 +40,19 @@ encienden, para pagar cada recurso con coste por hora una sola vez.
 | 4 | [9.G](#fase-9-gcp), [10.G](#fase-10-gcp) y [11.G](#fase-11-gcp): A2A, Workflows, Memorystore, CREMA, Cloud Armor y el collector | Lo que tiene coste por hora o por mes (Memorystore, worker pools, ALB): todo junto y apagado al terminar |
 | 5 | [12.G](#fase-12-gcp): juez Gemini, Evaluation Service, red teaming, prompts y experimentos | Céntimos, pero necesita las etiquetas humanas de la calibración |
 
+<a id="validacion-pasada-p"></a>
+
+**Validación de la pasada P (completa en la 4.P, 07-12-2026; repaso en el checkpoint P→13).**
+Quedan 46 casillas abiertas: 4 de la [2.P](#fase-2-paridad), 4 de la [3.P](#fase-3-paridad), 5
+de la [4.P](#fase-4-paridad), 5 de la [5.P](#fase-5-paridad), 8 de la [6.P](#fase-6-paridad), 4
+de la [7.P](#fase-7-paridad), 6 de la [8.P](#fase-8-paridad), 3 de la [9.P](#fase-9-paridad) y 7
+de la [12.P](#fase-12-paridad). Se reparten según necesiten o no el sistema desplegado:
+
+| Cuándo | Qué | Por qué |
+|---|---|---|
+| En cualquier sesión de la nube, desde el portátil (antes o al empezar su fase de despliegue) | Router gestionado (2.P); parsing, eventos y Event Hubs (3.P); bases de datos efímeras abiertas a una IP (4.P); Bedrock Evaluations (5.P); registros MCP (6.P1); memoria de Foundry y AgentCore harness (7.P); PII de Azure y AWS desde local (8.P); espera humana y consola de operaciones (9.P); prompts y MLflow gestionados (12.P1–12.P4) | Coste 0 o céntimos, y dan las **respuestas reales** para los dobles antes de desplegar encima |
+| Con el despliegue de su nube (fases 13–15) | MSK Serverless y Managed Kafka desde la VPC (3.P); AgentCore Policy y OAuth saliente (6.P2–6.P3); permiso de Comprehend en el runtime (8.P3); evaluación online gestionada y canal de evaluación (12.P5–12.P6) | Necesitan red privada, servidores en HTTPS o el agente desplegado; están en el apartado "Heredado" de cada fase del [plan](plan-fases.md) |
+
 **Renombrado a Genaipocs (15-11-2026):** el código y Terraform usan ahora `genaipocs`. Los
 recursos de Azure que se crearon con el nombre antiguo **ya no existen** (Sergio los borró), pero
 el estado local (`terraform.tfstate`, que no se edita a mano) todavía los lista: el próximo `plan`

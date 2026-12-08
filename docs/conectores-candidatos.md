@@ -11,8 +11,9 @@ M (una subfase), L (una fase).
 ## 1. Cómo se comprobó
 
 Búsqueda de cada servicio en el código, la IaC y los docs (`rg` sin `docs/` ni `*.md` para el
-código). **Ninguno de los servicios de nube de este documento está implementado.** Donde aparecen en
-el código es solo en comentarios de equivalencias (`infra/terraform/gcp/workflows.tf`,
+código). **Ninguno de los servicios de nube de este documento estaba implementado** el 27-11-2026;
+la pasada P (28-11 a 07-12-2026) implementó los que en la [sección 2](#pasada-p) están marcados
+como hechos. Entonces, donde aparecían en el código era solo en comentarios de equivalencias (`infra/terraform/gcp/workflows.tf`,
 `infra/terraform/gcp/edge_armor.tf`, `infra/terraform/gcp/model_armor.tf`,
 `adapters/redis_rate_limit.py`, `adapters/experiment_trackers.py`...). Matices:
 
@@ -35,6 +36,11 @@ una rama y una PR por fase (`fase/<N>-p`), código y Terraform con dobles en loc
 5), sección "Paridad (pasada N.P)" en el doc de la fase, preguntas en `preguntas-y-respuestas.md` y lo
 real en `pendientes-cloud.md`. Al iniciar cada `N.P` se comprueban la API instalada y el estado del
 servicio (GA o preview) antes de proponer las subfases.
+
+**Estado: pasada completa** (07-12-2026). Nueve pasadas, 2.P a 9.P y 12.P (PR #19 a #29), en el
+índice del README como `P.2`…`P.12`. Lo que queda por validar en la nube está en
+[pendientes-cloud.md](pendientes-cloud.md#validacion-pasada-p), y lo que necesita el despliegue, en
+el apartado "Heredado" de las fases 13–15 del [plan](plan-fases.md).
 
 ### 2.1 Huecos de paridad (compromiso)
 
@@ -79,7 +85,7 @@ desplegar y no rompen la paridad.
 |---|---|
 | 13 (AWS) | *Usage plans* de API Gateway, AgentCore Observability, KEDA en EKS, CDK, SAM local |
 | 14 (Azure) | APIM como AI gateway (`llm-token-limit`, caché semántica), Front Door + WAF, Foundry Tracing, KEDA en AKS, Bicep, Functions Core Tools, Microsoft MCP Gateway (proxy MCP en AKS) |
-| 15 (GCP) | AlloyDB, KEDA en GKE, Infrastructure Manager (Terraform gestionado con el mismo módulo) |
+| 15 (GCP) | AlloyDB como base de datos del despliegue (su Terraform y `PgRetrieval` existen desde la 4.P), KEDA en GKE, Infrastructure Manager (Terraform gestionado con el mismo módulo) |
 
 Sigue aparcado: el sabor `managedagents` (Managed Agents API de GCP, Pre-GA; ver
 [plan](plan-fases.md#ideas-aparcadas-sin-fase-asignada)).
