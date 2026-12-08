@@ -53,8 +53,8 @@ def test_router_config_has_one_group_per_provider_and_tier() -> None:
 
     groups = {m["model_name"]: m["litellm_params"]["model"] for m in model_list}
     assert groups == {
-        "azure-cheap": "azure/gpt-4.1-nano",
-        "azure-strong": "azure/gpt-4.1-mini",
+        "azure-cheap": "azure/gpt-5.6-luna",
+        "azure-strong": "azure/gpt-5.6-terra",
         "aws-cheap": "bedrock/converse/eu.amazon.nova-lite-v1:0",
         "aws-strong": "bedrock/converse/eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     }
@@ -181,3 +181,23 @@ def test_importing_the_adapter_does_not_load_dotenv(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "None"
+
+
+def test_azure_reasoning_effort_and_v1_reach_litellm() -> None:
+    # 14 A.2: `api_version="v1"` (ruta /openai/v1/ en LiteLLM) y el razonamiento por despliegue.
+    settings = Settings(
+        _env_file=None,
+        llm_provider=LLMProvider.AZURE,
+        azure_openai=AzureOpenAISettings(
+            endpoint="https://x.openai.azure.com",
+            api_key=SecretStr("k"),
+            reasoning_effort="",
+            cheap_reasoning_effort="none",
+        ),
+    )
+
+    groups = {m["model_name"]: m["litellm_params"] for m in build_router_config(settings)[0]}
+
+    assert groups["azure-cheap"]["api_version"] == "v1"
+    assert groups["azure-cheap"]["reasoning_effort"] == "none"
+    assert "reasoning_effort" not in groups["azure-strong"]

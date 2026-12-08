@@ -73,3 +73,12 @@ def test_gemini_explicit_cache_bills_write_read_and_storage() -> None:
 
 def test_unknown_model_has_no_cost() -> None:
     assert PriceTable().cost("modelo-desconocido", TokenUsage(10, 10)) is None
+
+
+def test_gpt5_azure_models_have_prices() -> None:
+    # 14 A.2: el nombre que devuelve Azure lleva la versión (`gpt-5.6-luna-2026-07-09`).
+    table = PriceTable()
+    luna = table.lookup("gpt-5.6-luna-2026-07-09")
+    assert luna is not None and luna.cache_write == Decimal("0.25")
+    assert table.lookup("gpt-5.6-terra") is not None
+    assert table.lookup("gpt-5-mini-2025-08-07") is not None

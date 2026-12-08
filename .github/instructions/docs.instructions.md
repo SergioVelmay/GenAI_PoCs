@@ -18,6 +18,24 @@ Misma estructura en todas las fases:
 7. Pendiente con coste (enlazando a `docs/pendientes-cloud.md`).
 8. **Preguntas y respuestas**: solo un enlace a la sección de la fase en `docs/preguntas-y-respuestas.md` (`preguntas-y-respuestas.md#fase-N`). Las preguntas viven **únicamente** en ese fichero.
 
+## Resultados medidos en la nube (siempre; sobre todo en las fases 13, 14 y 15)
+
+Decidido el 08-12-2026: las pruebas y comparativas se documentan con mucho detalle y en tablas que
+se puedan capturar tal cual como imagen (Sergio las usa para posts sobre el repo). Cada prueba en la
+nube deja en el doc de su fase:
+
+- **Qué se probó y cómo**: el comando exacto, la configuración (modelos, región, SKU, flags) y la
+  fecha: "medido el DD-MM-AAAA".
+- **Tablas de pocas columnas** (4–6), una idea por tabla, que se lean solas sin el texto de
+  alrededor: título corto encima y una línea de conclusión debajo.
+- **Iconos** de estado en la primera o la última columna: ✅ funciona o cumple, ❌ falla o no
+  existe, ⚠️ funciona con matices. Sin más emojis decorativos.
+- **Valores concretos y medidos**, con unidad (`$`, `€`, `ms`, `%`, tokens) y los de antes cuando
+  hay comparación (antes → ahora, o configuración A frente a B). Nada de "más barato" sin número.
+- **"Qué pasó"** con el caso literal: el error tal como lo devolvió el servicio, la respuesta del
+  modelo o el escenario que falló, en una columna o en un bloque de código corto.
+- Los datos de la cuenta o la suscripción nunca aparecen (IDs, nombres, importes del crédito).
+
 ## Otros docs
 
 - Checkpoints entre fases: `docs/fase-<N+1>-<N>-checkpoint.md` (p. ej. `fase-13-12-checkpoint.md`), para que en orden alfabético queden entre las dos fases.

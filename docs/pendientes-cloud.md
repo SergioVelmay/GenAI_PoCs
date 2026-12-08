@@ -49,7 +49,7 @@ encienden, para pagar cada recurso con coste por hora una sola vez.
 <a id="validacion-pasada-p"></a>
 
 **Validación de la pasada P (completa en la 4.P, 07-12-2026; repaso en el checkpoint P→13).**
-Quedan 46 casillas abiertas: 4 de la [2.P](#fase-2-paridad), 4 de la [3.P](#fase-3-paridad), 5
+Quedan 45 casillas abiertas: 3 de la [2.P](#fase-2-paridad), 4 de la [3.P](#fase-3-paridad), 5
 de la [4.P](#fase-4-paridad), 5 de la [5.P](#fase-5-paridad), 8 de la [6.P](#fase-6-paridad), 4
 de la [7.P](#fase-7-paridad), 6 de la [8.P](#fase-8-paridad), 3 de la [9.P](#fase-9-paridad) y 7
 de la [12.P](#fase-12-paridad). Se reparten según necesiten o no el sistema desplegado:
@@ -86,7 +86,9 @@ empieza limpio y propone crearlo todo.
 workspace de Terraform `creditos` y `-var-file=creditos.tfvars` en cada `plan`/`apply`
 ([fase 14 A](fase-14-a-azure-creditos.md)). Capa base aplicada (grupo de recursos, presupuesto por
 periodo de facturación, Service Bus Basic, Storage y roles). Los `gpt-4.1` no tienen cuota en esa
-suscripción: las casillas con modelos de Azure esperan a la migración de la 14 A.2. Los comandos de
+suscripción: desde la 14 A.2 (08-12-2026) los modelos son `gpt-5.6-terra` (potente), `gpt-5.6-luna`
+(barato) y `gpt-5.6-sol` (juez), con la API v1 y `reasoning_effort=none`; donde una casilla dice
+`gpt-4.1`, léase su equivalente. Los comandos de
 abajo con `terraform apply` llevan allí `-var-file=creditos.tfvars`.
 
 **AI Search es efímero** (`search_enabled`): se cobra por hora aunque no se use, así que solo existe
@@ -166,7 +168,10 @@ Coste: céntimos por demo (tarifa del router + modelos). Lo de AWS espera a la r
 [fase 13](plan-fases.md#fase-13--despliegue-en-aws-nube-principal-de-genaipocs): el router de Bedrock no
 está en `eu-north-1`.
 
-- [ ] **Azure**: `model_router_enabled = true` y `terraform -chdir=infra/terraform/azure plan`/`apply`
+- [x] **Azure** (08-12-2026, [14 A.2](fase-14-a-azure-creditos.md#14-a2-medido-el-08-12-2026), con
+  `gpt-5.6-luna` + `gpt-5.6-terra`): 20/20 en los dos modos; el gestionado manda 5 al potente (el
+  heurístico, 2) y cuesta 0,0116 $ frente a 0,0059 $; `model` devuelve el modelo elegido y la API v1
+  sirve el despliegue. Lo que se pedía: `model_router_enabled = true` y `terraform -chdir=infra/terraform/azure plan`/`apply`
   (solo debe añadir `azapi_resource.model_router`); después
   `llm_gateway_demo.py --limit 20 --router heuristic managed` con `LLM_PROVIDER=azure`. Anotar
   acierto, reparto de modelos (¿elige `gpt-4.1-nano` donde la heurística lo hacía?), coste con la

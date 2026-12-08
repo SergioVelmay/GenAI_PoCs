@@ -107,7 +107,7 @@ def test_committed_residual_report_is_reproducible() -> None:
     [
         ("gcp", "vertex:gemini-4-argon"),
         ("aws", "bedrock:eu.anthropic.claude-sonnet-4-5-20250929-v1:0"),
-        ("azure", "azure:chat:gpt-4.1"),
+        ("azure", "azure:chat:gpt-5.6-sol"),
     ],
 )
 def test_llm_red_teaming_uses_the_fixed_judge_of_each_cloud(

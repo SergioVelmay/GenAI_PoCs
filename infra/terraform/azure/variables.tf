@@ -122,11 +122,14 @@ variable "foundry_models" {
     judge      = object({ name = string, model = string, version = string, capacity_k_tpm = number })
   })
   default = {
-    chat       = { name = "gpt-4.1-mini", model = "gpt-4.1-mini", version = "2025-04-14", capacity_k_tpm = 200 }
-    cheap_chat = { name = "gpt-4.1-nano", model = "gpt-4.1-nano", version = "2025-04-14", capacity_k_tpm = 200 }
+    # 14 A.2: GPT-5.6 (los gpt-4.1 son Deprecated: sin cuota en suscripciones nuevas). Cuota Data
+    # Zone por defecto: 1.100 K TPM por modelo (az cognitiveservices usage list).
+    chat       = { name = "gpt-5.6-terra", model = "gpt-5.6-terra", version = "2026-07-09", capacity_k_tpm = 200 }
+    cheap_chat = { name = "gpt-5.6-luna", model = "gpt-5.6-luna", version = "2026-07-09", capacity_k_tpm = 200 }
     embedding  = { name = "text-embedding-3-small", model = "text-embedding-3-small", version = "1", capacity_k_tpm = 50 }
     # Juez de evals (fase 5): distinto y más capaz que el generador; solo se usa en evals con coste.
-    judge = { name = "gpt-4.1", model = "gpt-4.1", version = "2025-04-14", capacity_k_tpm = 100 }
+    # Fuera del subconjunto del router (luna y terra), para no juzgarse a sí mismo.
+    judge = { name = "gpt-5.6-sol", model = "gpt-5.6-sol", version = "2026-07-09", capacity_k_tpm = 100 }
   }
 }
 
@@ -165,8 +168,8 @@ variable "model_router" {
     mode           = "balanced"
     capacity_k_tpm = 50
     models = [
-      { name = "gpt-4.1-nano", version = "2025-04-14" },
-      { name = "gpt-4.1-mini", version = "2025-04-14" },
+      { name = "gpt-5.6-luna", version = "2026-07-09" },
+      { name = "gpt-5.6-terra", version = "2026-07-09" },
     ]
   }
   validation {

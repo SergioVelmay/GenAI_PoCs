@@ -37,17 +37,35 @@ class SimulatedLLMSettings(BaseModel):
     error_rate: float = 0.0
 
 
+# Razonamiento de los modelos GPT-5 de Azure (14 A.2). Vacío = modelo sin razonamiento: se envía
+# `temperature`. Con valor, se envía `reasoning_effort` y no `temperature` (los de razonamiento
+# solo admiten la de por defecto). `none` desactiva el razonamiento: los `gpt-5.6` solo admiten
+# tools en Chat Completions con `none`. Cada modelo admite un subconjunto (`gpt-5-mini`: desde
+# `minimal`).
+type ReasoningEffort = Literal["", "none", "minimal", "low", "medium", "high"]
+
+
 class AzureOpenAISettings(BaseModel):
     endpoint: str = ""
     # None => autenticación sin secretos con Entra ID (az login / Managed Identity).
     api_key: SecretStr | None = None
-    api_version: str = "2024-10-21"
+    # `v1` (14 A.2): API v1 GA de Azure OpenAI (`/openai/v1/`, sin versión fechada), la que admite
+    # `reasoning_effort`. Una versión fechada (`2024-10-21`) usa el cliente `AzureOpenAI` antiguo.
+    api_version: str = "v1"
+    # Versión fechada para los SDK que no aceptan `v1` (azure-ai-evaluation).
+    legacy_api_version: str = "2025-04-01-preview"
+    reasoning_effort: ReasoningEffort = "none"
+    cheap_reasoning_effort: ReasoningEffort = "none"
+    judge_reasoning_effort: ReasoningEffort = "none"
     # Modelo potente (por defecto) y modelo barato para el model routing.
-    chat_deployment: str = "gpt-4.1-mini"
-    cheap_chat_deployment: str = "gpt-4.1-nano"
+    # 14 A.2: los `gpt-4.1` son Deprecated (sin cuota en suscripciones nuevas; se retiran el
+    # 14-04-2027). Elegidos por calidad y ciclo de vida (docs/fase-14-a-azure-creditos.md).
+    chat_deployment: str = "gpt-5.6-terra"
+    cheap_chat_deployment: str = "gpt-5.6-luna"
     embedding_deployment: str = "text-embedding-3-small"
     # Juez de evals: modelo distinto y más capaz que el generador (sesgo de autopreferencia).
-    judge_deployment: str = "gpt-4.1"
+    # Fuera del subconjunto del router (luna y terra): si no, se juzgaría a sí mismo.
+    judge_deployment: str = "gpt-5.6-sol"
     # Router gestionado (2.P, `LLM_GATEWAY__ROUTER=managed`): despliegue de `model-router`, con el
     # modo (Balanced/Quality/Cost) y el subconjunto de modelos fijados en el despliegue.
     router_deployment: str = "model-router"
@@ -559,7 +577,7 @@ class FoundryMemorySettings(BaseModel):
     store: str = "genaipocs-preferences"
     # El almacén exige un modelo de chat y uno de embeddings (despliegues de `foundry.tf`). El de
     # chat solo trabajaría con la extracción automática (`update_memories`), que no se usa.
-    chat_model: str = "gpt-4.1-nano"
+    chat_model: str = "gpt-5.6-luna"
     embedding_model: str = "text-embedding-3-small"
     # Retención de cada memoria: se renueva al cambiar la preferencia. Solo se fija al crear el
     # almacén (cambiarla exige recrearlo). 0 = sin caducidad.
@@ -636,7 +654,7 @@ class FoundryIQSettings(BaseModel):
     knowledge_source: str = "knowledge-public-ks"
     connection: str = "knowledge-public-mcp"
     agent_name: str = "genaipocs-public-agent"
-    agent_model: str = "gpt-4.1-mini"
+    agent_model: str = "gpt-5.6-terra"
     # Audiencia fija de la knowledge source (baseFilter) y del agente vinculado a ella.
     audience: tuple[str, ...] = ("public",)
 

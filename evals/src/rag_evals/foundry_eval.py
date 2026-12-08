@@ -138,7 +138,8 @@ def main() -> None:
     model_config = AzureOpenAIModelConfiguration(
         azure_endpoint=azure.endpoint,
         azure_deployment=azure.judge_deployment,
-        api_version=azure.api_version,
+        # El SDK de evaluación usa el cliente con versión fechada: no acepta `v1`.
+        api_version=azure.legacy_api_version if azure.api_version == "v1" else azure.api_version,
     )
     evaluators = {
         "groundedness": groundedness(model_config, credential=credential),

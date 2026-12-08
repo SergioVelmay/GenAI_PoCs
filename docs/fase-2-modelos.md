@@ -401,7 +401,7 @@ flowchart LR
 | Bedrock Intelligent Prompt Routing | GA. Solo **dos modelos de la misma familia**: Nova Lite/Pro (en la UE, perfiles en `eu-west-1`, `eu-central-1` y `eu-west-3`) o Llama (solo EE. UU.). **Sin Claude** 4.x/5.x. Optimizado solo para inglés. No está en `eu-north-1` | En AWS se compara con Nova (decisión de Sergio) y se documenta como hallazgo. Afecta a la región de la fase 13 |
 | Tarifa de Bedrock | **1 $ por 1000 peticiones** (página de precios), además del modelo | `RouterPrice(per_request=0.001)` |
 | Terraform `aws` 6.67 | Sin recurso de prompt router (`CreatePromptRouter` sí está en botocore) | Router por defecto por ARN (`BEDROCK__PROMPT_ROUTER_ARN`), sin IaC |
-| Foundry model router | `model-router` `2025-11-18` GA (retirada el 20-05-2027), 45 modelos, modos `balanced`/`quality`/`cost` y subconjunto. El campo `model` de la respuesta dice qué modelo contestó. Con Data Zone nunca enruta a Claude | Despliegue DataZoneStandard con el subconjunto `gpt-4.1-nano` + `gpt-4.1-mini` (los del routing propio) |
+| Foundry model router | `model-router` `2025-11-18` GA (retirada el 20-05-2027), 45 modelos, modos `balanced`/`quality`/`cost` y subconjunto. El campo `model` de la respuesta dice qué modelo contestó. Con Data Zone nunca enruta a Claude | Despliegue DataZoneStandard con el subconjunto `gpt-4.1-nano` + `gpt-4.1-mini` (los del routing propio); desde la 14 A.2, `gpt-5.6-luna` + `gpt-5.6-terra` |
 | Tarifa de Azure | 0,14 $/M de entrada en Global y **0,154 $/M en Data Zone**, además del modelo | `RouterPrice(per_million_input=0.154)` |
 | `azurerm` 4.x | `azurerm_cognitive_deployment` no modela `properties.routing` | `azapi_resource` con la API `2025-10-01-preview` |
 | Model Optimizer (GCP) | `model-optimizer-exp-04-09`, **experimental**; el ejemplo oficial no cambia desde el 06-11-2025. `google-genai` 2.34 trae `model_selection_config` y también `routing_config.auto_mode` (solo Enterprise) | Se implementa con `model_selection_config` (el del ejemplo oficial); cuál responde se valida en la nube |
@@ -447,7 +447,8 @@ GCP, con los mismos 20 emails de triaje.
 | Nube y modelos | Modo | Acierto | Reparto de modelos | Coste | p50 |
 |---|---|---|---|---|---|
 | Azure (`gpt-4.1-nano` / `mini`) | heurístico | 20/20 | 18 / 2 | 0,00152 $ | — |
-| Azure (`gpt-4.1-nano` / `mini`) | gestionado | pendiente | pendiente | pendiente | pendiente |
+| Azure (`gpt-5.6-luna` / `terra`, 14 A.2) | heurístico | 20/20 | 18 / 2 | 0,0059 $ | 894 ms / 1.700 ms |
+| Azure (`gpt-5.6-luna` / `terra`, 14 A.2) | gestionado | 20/20 | 15 / 5 | 0,0116 $ | ~1.140 ms |
 | AWS (Nova Lite / Pro) | gestionado | pendiente | pendiente | pendiente | pendiente |
 | GCP (Gemini) | gestionado | pendiente | pendiente | pendiente | pendiente |
 
@@ -511,7 +512,9 @@ GCP, con los mismos 20 emails de triaje.
 - [ ] GCP: prueba de humo de los dos modelos de Gemini y respuestas reales capturadas para
   sustituir los dobles ([pendientes](pendientes-cloud.md#fase-2-gcp)).
 - [ ] Paridad (2.P): los routers gestionados de las tres nubes con la demo comparativa
-  ([pendientes](pendientes-cloud.md#fase-2-paridad)).
+  ([pendientes](pendientes-cloud.md#fase-2-paridad)). Azure, hecho en la
+  [14 A.2](fase-14-a-azure-creditos.md#14-a2-medido-el-08-12-2026): acierta igual que el
+  heurístico y cuesta el doble.
 
 ## 14. Preguntas y respuestas
 

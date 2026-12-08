@@ -92,15 +92,19 @@ def _litellm_params(settings: Settings, provider: LLMProvider, tier: ModelTier) 
     limits = {"rpm": gateway.requests_per_minute, "tpm": gateway.tokens_per_minute}
     if provider is LLMProvider.AZURE:
         azure = settings.azure_openai
-        deployment = (
-            azure.cheap_chat_deployment if tier is ModelTier.CHEAP else azure.chat_deployment
-        )
+        cheap = tier is ModelTier.CHEAP
+        deployment = azure.cheap_chat_deployment if cheap else azure.chat_deployment
+        # `api_version="v1"` lleva LiteLLM a `/openai/v1/` (14 A.2). Con `reasoning_effort`,
+        # LiteLLM reconoce GPT-5 por el nombre del despliegue y no envía `temperature`.
         params: dict[str, Any] = {
             "model": f"azure/{deployment}",
             "api_base": azure.endpoint,
             "api_version": azure.api_version,
             **limits,
         }
+        effort = azure.cheap_reasoning_effort if cheap else azure.reasoning_effort
+        if effort:
+            params["reasoning_effort"] = effort
         if azure.api_key is not None and azure.api_key.get_secret_value():
             params["api_key"] = azure.api_key.get_secret_value()
         else:

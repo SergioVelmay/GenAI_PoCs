@@ -46,6 +46,13 @@ DEFAULT_PRICES: Mapping[str, ModelPrice] = {
     "gpt-4.1-mini": _p("0.40", "1.60", "0.10"),
     "gpt-4.1": _p("2.00", "8.00", "0.50"),
     "gpt-4o-mini": _p("0.15", "0.60", "0.075"),
+    # GPT-5 en Azure (14 A.2, API de precios de Azure del 08-12-2026, Global Standard; Data Zone
+    # ~+10 %). Los `gpt-5.6` cobran la escritura en caché (1,25 veces la entrada) y tienen tarifa de
+    # contexto largo aparte (el doble): aquí, la de contexto corto.
+    "gpt-5-mini": _p("0.45", "3.60", "0.045"),
+    "gpt-5.6-luna": _p("0.20", "1.20", "0.02", "0.25"),
+    "gpt-5.6-terra": _p("2.00", "12.00", "0.20", "2.50"),
+    "gpt-5.6-sol": _p("4.00", "20.00", "0.40", "5.00"),
     "amazon.nova-micro": _p("0.035", "0.14", "0.00875"),
     "amazon.nova-lite": _p("0.06", "0.24", "0.015"),
     "amazon.nova-pro": _p("0.80", "3.20", "0.20"),
