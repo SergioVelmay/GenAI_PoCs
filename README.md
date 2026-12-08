@@ -107,22 +107,34 @@ ver [pendientes con coste](docs/pendientes-cloud.md).
 | 11 | Observabilidad: OpenTelemetry GenAI, propagación por colas y A2A, SLO y alertas como código, Langfuse, App Insights, X-Ray y Cloud Trace | ✅* | [fase-11](docs/fase-11-observabilidad.md) |
 | 12 | Evals de agentes (trayectoria, LLM-juez, Gen AI Evaluation Service de contraste), red teaming con PyRIT y promptfoo, prompts versionados, A/B con MLflow y Vertex AI Experiments, y drift | ✅* | [fase-12](docs/fase-12-evals-llmops.md) |
 | 12→13 | Checkpoint: glosario, arquitectura por niveles y plan para añadir GCP | ✅ | [checkpoint](docs/fase-13-12-checkpoint.md) |
-| 0.G | GCP · Cimientos: dependencias, Terraform de GCP y emulador de Pub/Sub (en la fase 1, GCP es solo documental) | ✅* | [0.G](docs/fase-0-cimientos.md#7-gcp-pasada-0g) · [plan GCP](docs/fase-13-12-checkpoint.md#plan-gcp) |
-| 2.G | GCP · Modelos: Gemini en el gateway (*thought signatures*), fallback entre tres nubes, caché implícita y explícita | ✅* | [2.G](docs/fase-2-modelos.md#10-gcp-pasada-2g) |
-| 3.G | GCP · Indexación: Pub/Sub en el contrato de brokers, embeddings de Gemini, Agent Retrieval y RAG Engine con un corpus por ACL | ✅* | [3.G](docs/fase-3-comparativa.md#7-gcp-pasada-3g) |
-| 4.G | GCP · Retrieval: híbrida en Agent Retrieval con la Ranking API, RAG Engine y Agent Search con citas verificadas | ✅* | [4.G](docs/fase-4-retrieval.md#gcp-pasada-4g) |
-| 5.G | GCP · Evals de RAG: juez Gemini, Gen AI Evaluation Service y fidelidad de RAG Engine y Agent Search | ✅* | [5.G](docs/fase-5-evals.md#8-gcp-pasada-5g) |
-| 6.G | GCP · Tools y MCP: tools con Gemini, token por servidor con `signJwt` e Identity Platform, Agent Gateway + Agent Registry y Apigee | ✅* | [6.G](docs/fase-6-tools-mcp.md#9-gcp-pasada-6g) |
-| 7.G | GCP · Agentes: firmas de Gemini en todos los sabores, sabores `adk` y `agentplatform`, Sessions y Memory Bank, Agent Identity | ✅* | [7.G](docs/fase-7-agentes.md#10-gcp-pasada-7g) |
-| 8.G | GCP · Harness: Model Armor como escudo que falla cerrado, PII con Sensitive Data Protection, plantillas y *floor setting* en Terraform | ✅* | [8.G](docs/fase-8-harness.md#9-gcp-pasada-8g) |
-| 9.G | GCP · Multi-agente: ADK como cuarto motor, Pub/Sub con *exactly-once*, A2A con ID tokens en Cloud Run y espera humana en Workflows | ✅* | [9.G](docs/fase-9-multiagente.md#7-gcp-pasada-9g) |
-| 10.G | GCP · Escala: backlog de Pub/Sub con PromQL, caché semántica y GCRA en Memorystore for Valkey, worker pools con CREMA, Cloud Armor | ✅* | [10.G](docs/fase-10-escala.md#7-gcp-pasada-10g) |
-| 11.G | GCP · Observabilidad: Telemetry API y Managed Prometheus, 36 alertas PromQL generadas desde los SLO, logs enlazados con Cloud Trace | ✅* | [11.G](docs/fase-11-observabilidad.md#7-gcp-pasada-11g) |
-| 12.G | GCP · Evals de agentes y LLMOps: juez Gemini, Evaluation Service de contraste, promptfoo con atacante LLM, prompts en Agent Platform, Vertex AI Experiments | ✅* | [12.G](docs/fase-12-evals-llmops.md#7-gcp-pasada-12g) |
+| G.0 | GCP · Cimientos: dependencias, Terraform de GCP y emulador de Pub/Sub (en la fase 1, GCP es solo documental) | ✅* | [0.G](docs/fase-0-cimientos.md#7-gcp-pasada-0g) · [plan GCP](docs/fase-13-12-checkpoint.md#plan-gcp) |
+| G.2 | GCP · Modelos: Gemini en el gateway (*thought signatures*), fallback entre tres nubes, caché implícita y explícita | ✅* | [2.G](docs/fase-2-modelos.md#10-gcp-pasada-2g) |
+| G.3 | GCP · Indexación: Pub/Sub en el contrato de brokers, embeddings de Gemini, Agent Retrieval y RAG Engine con un corpus por ACL | ✅* | [3.G](docs/fase-3-comparativa.md#7-gcp-pasada-3g) |
+| G.4 | GCP · Retrieval: híbrida en Agent Retrieval con la Ranking API, RAG Engine y Agent Search con citas verificadas | ✅* | [4.G](docs/fase-4-retrieval.md#gcp-pasada-4g) |
+| G.5 | GCP · Evals de RAG: juez Gemini, Gen AI Evaluation Service y fidelidad de RAG Engine y Agent Search | ✅* | [5.G](docs/fase-5-evals.md#8-gcp-pasada-5g) |
+| G.6 | GCP · Tools y MCP: tools con Gemini, token por servidor con `signJwt` e Identity Platform, Agent Gateway + Agent Registry y Apigee | ✅* | [6.G](docs/fase-6-tools-mcp.md#9-gcp-pasada-6g) |
+| G.7 | GCP · Agentes: firmas de Gemini en todos los sabores, sabores `adk` y `agentplatform`, Sessions y Memory Bank, Agent Identity | ✅* | [7.G](docs/fase-7-agentes.md#10-gcp-pasada-7g) |
+| G.8 | GCP · Harness: Model Armor como escudo que falla cerrado, PII con Sensitive Data Protection, plantillas y *floor setting* en Terraform | ✅* | [8.G](docs/fase-8-harness.md#9-gcp-pasada-8g) |
+| G.9 | GCP · Multi-agente: ADK como cuarto motor, Pub/Sub con *exactly-once*, A2A con ID tokens en Cloud Run y espera humana en Workflows | ✅* | [9.G](docs/fase-9-multiagente.md#7-gcp-pasada-9g) |
+| G.10 | GCP · Escala: backlog de Pub/Sub con PromQL, caché semántica y GCRA en Memorystore for Valkey, worker pools con CREMA, Cloud Armor | ✅* | [10.G](docs/fase-10-escala.md#7-gcp-pasada-10g) |
+| G.11 | GCP · Observabilidad: Telemetry API y Managed Prometheus, 36 alertas PromQL generadas desde los SLO, logs enlazados con Cloud Trace | ✅* | [11.G](docs/fase-11-observabilidad.md#7-gcp-pasada-11g) |
+| G.12 | GCP · Evals de agentes y LLMOps: juez Gemini, Evaluation Service de contraste, promptfoo con atacante LLM, prompts en Agent Platform, Vertex AI Experiments | ✅* | [12.G](docs/fase-12-evals-llmops.md#7-gcp-pasada-12g) |
 | G→13 | Checkpoint: emuladores locales oficiales (AWS Emulator con el Terraform de AWS aplicado en la CI, Azurite, Service Bus fijado en 2.0.1; Pub/Sub ya estaba) | ✅ | [checkpoint](docs/fase-13-g-checkpoint.md) |
 | G→13 B | Checkpoint B: índice por pasada GCP, conectores contrastados con el repo, pasada de paridad en el plan y cuentas de las tres nubes revisadas | ✅ | [checkpoint](docs/fase-13-g-checkpoint-b.md) |
-| P | Pasada de paridad: Azure, AWS y GCP iguales antes de desplegar (router gestionado, Bedrock Evaluations, API Center, memoria de Foundry, PII de Azure y AWS, Step Functions y Durable Functions, prompts gestionados, parsing gestionado, eventos de documentos, log tipo Kafka, retrieval en PostgreSQL gestionado y Cosmos DB...) | 2.P a 9.P y 12.P ✅ Hecha* (pasada completa); siguiente: fase 13 | [conectores candidatos](docs/conectores-candidatos.md#pasada-p) |
-| 13–16+ | Despliegue en AWS, Azure y GCP; extras | Plan | [plan de fases](docs/plan-fases.md) |
+| P.2 | Paridad · Modelos: router gestionado en las tres nubes (en AWS, con Nova: el router de Bedrock no admite Claude) | ✅* | [2.P](docs/fase-2-modelos.md#11-paridad-pasada-2p) · [pasada P](docs/conectores-candidatos.md#pasada-p) |
+| P.3 | Paridad · Indexación: *claim-check* con S3, Blob y Cloud Storage, parsing gestionado (Document Intelligence, Bedrock Data Automation, Document AI), eventos "documento publicado" y log tipo Kafka (Event Hubs, MSK, Managed Kafka) | ✅* | [3.P](docs/fase-3-comparativa.md#8-paridad-pasada-3p) |
+| P.4 | Paridad · Retrieval: híbrida dentro de PostgreSQL gestionado (Aurora, Flexible Server, AlloyDB; HNSW, DiskANN, ScaNN) y Cosmos DB for NoSQL, con las mismas evals | ✅* | [4.P](docs/fase-4-retrieval.md#paridad-pasada-4p) |
+| P.5 | Paridad · Evals de RAG: Bedrock Evaluations como carril A de AWS | ✅* | [5.P](docs/fase-5-evals.md#10-paridad-pasada-5p) |
+| P.6 | Paridad · Tools y MCP: registro MCP (API Center y AWS Agent Registry), política por tool y argumento, y OAuth saliente con AgentCore Identity, APIM y Agent Identity | ✅* | [6.P](docs/fase-6-tools-mcp.md#10-paridad-pasada-6p) |
+| P.7 | Paridad · Agentes: memoria de Foundry y sabor AgentCore harness (sustituye a Bedrock Agents, en mantenimiento) | ✅* | [7.P](docs/fase-7-agentes.md#11-paridad-pasada-7p) |
+| P.8 | Paridad · Harness: PII con Azure Language y Amazon Comprehend, siempre sobre los patrones con checksum | ✅* | [8.P](docs/fase-8-harness.md#10-paridad-pasada-8p) |
+| P.9 | Paridad · Multi-agente: espera humana con plazo en Step Functions y Durable Functions, y consola de operaciones común | ✅* | [9.P](docs/fase-9-multiagente.md#8-paridad-pasada-9p) |
+| P.12 | Paridad · LLMOps: Bedrock Prompt Management, prompts de Foundry, MLflow gestionado (SageMaker y Azure ML), evaluación online gestionada y canal de evaluación | ✅* | [12.P](docs/fase-12-evals-llmops.md#8-paridad-pasada-12p) |
+| P→13 | Checkpoint: índice por pasada de paridad, fases de despliegue por separado y plan alineado tras la pasada P | En curso | [checkpoint](docs/fase-13-p-checkpoint.md) |
+| 13 | Despliegue en AWS (producción principal): Terraform, ECS Fargate y EKS efímero, Lambda, Bedrock, SQS, Aurora, API Gateway + WAF, CI/CD con OIDC | Siguiente | [plan](docs/plan-fases.md#fase-13--despliegue-en-aws-producción-principal) |
+| 14 | Despliegue espejo en Azure: Container Apps y AKS efímero, Functions, Foundry, Service Bus, AI Search, APIM + Front Door, Terraform con backend remoto | Plan | [plan](docs/plan-fases.md#fase-14--despliegue-espejo-en-azure) |
+| 15 | Despliegue espejo en GCP: Cloud Run y GKE efímero, Agent Runtime, Pub/Sub, Cloud SQL / AlloyDB, Agent Retrieval, Cloud Armor | Plan | [plan](docs/plan-fases.md#fase-15--despliegue-espejo-en-gcp) |
+| 16+ | Extras: MLOps, recomendador, multi-región, FinOps, vLLM, text-to-SQL analítico, mismo modelo por otra nube, GraphRAG | Plan | [plan](docs/plan-fases.md#fase-16--extras) |
 
 ✅* = implementación y pruebas locales cerradas; falta la validación en la nube ([pendientes](docs/pendientes-cloud.md)). En las fases 2–8, Azure se validó en el checkpoint 8→9 (3,76 €); faltan AWS y GCP (en GCP, todas las fases). Aviso: la suscripción de Azure de entonces se perdió el 20-11-2026; los resultados se conservan como histórico y los recursos se rehacen en otra suscripción ([pendientes](docs/pendientes-cloud.md)).
 
