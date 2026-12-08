@@ -8,7 +8,8 @@ aplazó a los despliegues. Sin código de producto ni coste. Rama `fase/p-13` (0
 |---|---|---|
 | P→13.1 | `afe1946` | Índice del README (español e inglés): `0.G`…`12.G` pasan a `G.0`…`G.12`, la fila P se parte en una fila por pasada (`P.2`…`P.12`) y las fases 13, 14, 15 y 16+ tienen fila propia |
 | P→13.2 | `df8c755` | Coherencia del plan tras la pasada P: lo aplazado a los despliegues, en el "Heredado" de las fases 13–15; estado de la pasada en los conectores y en pendientes; fila P de `AGENTS.md` acortada |
-| P→13.3 | `c902ba1` + (este commit) | **Cambio del plan:** la fase 14 se parte en 14 A (pendientes de Azure en una suscripción con créditos, antes de la 13) y 14 B (despliegue espejo); presupuesto de 10 € por fase en las cuentas personales y política de limpieza; checkpoints renombrados en el índice (`12→G`, `G→P A`, `G→P B`) |
+| P→13.3 | `c902ba1` + `d886ebb` | **Cambio del plan:** la fase 14 se parte en 14 A (pendientes de Azure en una suscripción con créditos, antes de la 13) y 14 B (despliegue espejo); presupuesto de 10 € por fase en las cuentas personales y política de limpieza; checkpoints renombrados en el índice (`12→G`, `G→P A`, `G→P B`) |
+| P→13.4 | (este commit) | Ideas para divulgar lo aprendido en posts cortos (ES y EN): un fichero fuera del repo, para el agente que los redacta y publica |
 | Cierre | pendiente | Este doc completo, preguntas y respuestas y estado |
 
 ## 1. Qué se construyó
@@ -75,3 +76,13 @@ aplazó a los despliegues. Sin código de producto ni coste. Rama `fase/p-13` (0
     14 B y 15), [preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#2-qué-significa-para-el-plan),
     [pendientes-cloud.md](pendientes-cloud.md), la regla de coste de `AGENTS.md` y la instrucción de
     Terraform.
+- **P→13.4. Ideas para divulgar lo aprendido.** Un fichero de ideas para posts cortos en español e
+  inglés, fuera del repo (carpeta personal de Sergio), como base para otro agente que los redacta,
+  prepara los visuales y los programa. Tiene 29 ideas en seis bloques (lo que una nube tiene y las
+  otras no, RAG, agentes y evals, escala y observabilidad, proceso y una serie de costes reales
+  ligada a la 14 A) y un calendario para diciembre de 2026 y enero y febrero de 2027. Cada idea
+  cita su fuente en el repo (docs de fase, `lecciones-aprendidas.md`, informes de evals y
+  preguntas y respuestas) y dice qué captura real puede acompañarla. Al prepararlo salió una
+  incoherencia: la suite de agentes con modelo real aparece como "4 de 12" en las lecciones y como
+  "5 de 12" en las preguntas y respuestas (queda anotada en el fichero para confirmarla antes de
+  publicar).
