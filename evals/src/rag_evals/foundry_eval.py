@@ -12,6 +12,7 @@ Uso (con coste; perfil de `az` aislado; extra `evals`):
 
 import argparse
 import json
+import os
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
@@ -135,15 +136,25 @@ def main() -> None:
     settings = Settings()
     azure = settings.azure_openai
     credential = DefaultAzureCredential()
+    api_key = azure.api_key.get_secret_value() if azure.api_key else ""
+    if not api_key:
+        # Sin clave en Settings, el SDK no usa Entra ID si hay una AZURE_OPENAI_API_KEY en el
+        # entorno (la lee como respaldo): con la de otro recurso daba 401 (14 A.3).
+        os.environ.pop("AZURE_OPENAI_API_KEY", None)
     model_config = AzureOpenAIModelConfiguration(
         azure_endpoint=azure.endpoint,
         azure_deployment=azure.judge_deployment,
         # El SDK de evaluación usa el cliente con versión fechada: no acepta `v1`.
         api_version=azure.legacy_api_version if azure.api_version == "v1" else azure.api_version,
+        **({"api_key": api_key} if api_key else {}),
     )
+    # Juez de razonamiento (GPT-5): sin `max_tokens` ni `temperature` (400 si se envían, 14 A.3).
+    reasoning = bool(azure.judge_reasoning_effort)
     evaluators = {
-        "groundedness": groundedness(model_config, credential=credential),
-        "relevance": relevance(model_config, credential=credential),
+        "groundedness": groundedness(
+            model_config, credential=credential, is_reasoning_model=reasoning
+        ),
+        "relevance": relevance(model_config, credential=credential, is_reasoning_model=reasoning),
     }
     items = load_set()
     with tempfile.TemporaryDirectory() as workdir:
