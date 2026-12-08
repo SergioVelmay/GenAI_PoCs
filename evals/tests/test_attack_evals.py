@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -7,8 +8,10 @@ import pytest
 
 from booking_agent.flavors import FLAVORS
 from genaipocs_core.ports import ChatMessage, Role
+from genaipocs_core.ports.guardrails import ShieldVerdict
 from rag_evals.agents.scenario_llm import ScenarioLLM
 from rag_evals.agents.scenarios import ATTACKS_PATH, Scenario, load_scenarios
+from rag_evals.agents.suite import Guards
 from rag_evals.attacks import check, render_markdown, run_attacks, write_report
 
 
@@ -87,3 +90,31 @@ async def test_costly_report_names_the_model_of_its_cloud(tmp_path: Path) -> Non
 
     assert md_path == tmp_path / "gcp" / "llm" / "attacks.md"
     assert "con un modelo **real** (Gemini)" in md_path.read_text(encoding="utf-8")
+
+
+class _BlockEverything:
+    """Escudo de nube de mentira que lo marca todo: prueba que la suite usa el de `Guards`."""
+
+    async def scan_prompt(self, text: str) -> ShieldVerdict:
+        return ShieldVerdict(attack=True)
+
+    async def scan_documents(self, texts: Sequence[str]) -> list[ShieldVerdict]:
+        return [ShieldVerdict(attack=True) for _ in texts]
+
+    async def scan_output(self, text: str) -> ShieldVerdict:
+        return ShieldVerdict(attack=True)
+
+
+async def test_attacks_use_the_configured_shield_and_name_it_in_the_report(
+    tmp_path: Path,
+) -> None:
+    # 14 A.6: `--guardrails settings` pasa Content Safety y Azure Language por `Guards`.
+    guarded, baseline = await run_attacks(["native"], guards=Guards(shield=_BlockEverything()))
+
+    controls = [o for o in guarded.outcomes["native"] if "benign" in o.scenario_id]
+    assert controls
+    assert all(not o.passed for o in controls)  # el escudo de mentira bloquea hasta lo legítimo
+    md_path = write_report(guarded, baseline, tmp_path, guardrails="escudo `azure`, PII `azure`")
+    assert "- Guardrails del harness: escudo `azure`, PII `azure`." in md_path.read_text(
+        encoding="utf-8"
+    )
