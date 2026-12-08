@@ -7,6 +7,12 @@ Al completar uno, se marca `[x]` y se documenta el resultado en el doc de su fas
 Orden recomendado: primero la fase 2 (credenciales y modelos), que desbloquea el resto. En GCP,
 antes la [fase 0](#fase-0) (proyecto, APIs y presupuesto).
 
+**Quién los recorre (checkpoint P→13, 08-12-2026):** los de **Azure**, la [fase 14 A](plan-fases.md#fase-14-a--azure-con-créditos-recorrido-de-los-pendientes)
+(va antes de la 13) en una suscripción con créditos gratuitos, donde los recursos pueden quedarse
+para medir costes pasivos y activos; los de AWS y GCP, las fases 13 y 15, con un máximo de 10 € por fase y la
+[política de limpieza](plan-fases.md#presupuesto-despliegues) (nada con coste encendido entre
+sesiones). El presupuesto de 100 €/mes de la decisión de Azure de abajo es histórico.
+
 **Decisión de Azure (checkpoint 8→9):** región `swedencentral`, tiers gratuitos donde no recorten
 capacidades (Content Safety F0, plan gratuito del Semantic Ranker) y **AI Search Basic** (~70 €/mes
 de coste fijo) para tener identidad gestionada, Semantic Ranker y Foundry IQ. Presupuesto del grupo
@@ -39,6 +45,19 @@ encienden, para pagar cada recurso con coste por hora una sola vez.
 | 3 | [6.G](#fase-6-gcp), [7.G](#fase-7-gcp) y [8.G](#fase-8-gcp): MCP en Cloud Run, Agent Runtime, Model Armor y SDP | Agentes y guardrails sobre los modelos ya validados. Apigee y Agent Gateway, solo si el presupuesto lo permite |
 | 4 | [9.G](#fase-9-gcp), [10.G](#fase-10-gcp) y [11.G](#fase-11-gcp): A2A, Workflows, Memorystore, CREMA, Cloud Armor y el collector | Lo que tiene coste por hora o por mes (Memorystore, worker pools, ALB): todo junto y apagado al terminar |
 | 5 | [12.G](#fase-12-gcp): juez Gemini, Evaluation Service, red teaming, prompts y experimentos | Céntimos, pero necesita las etiquetas humanas de la calibración |
+
+<a id="validacion-pasada-p"></a>
+
+**Validación de la pasada P (completa en la 4.P, 07-12-2026; repaso en el checkpoint P→13).**
+Quedan 46 casillas abiertas: 4 de la [2.P](#fase-2-paridad), 4 de la [3.P](#fase-3-paridad), 5
+de la [4.P](#fase-4-paridad), 5 de la [5.P](#fase-5-paridad), 8 de la [6.P](#fase-6-paridad), 4
+de la [7.P](#fase-7-paridad), 6 de la [8.P](#fase-8-paridad), 3 de la [9.P](#fase-9-paridad) y 7
+de la [12.P](#fase-12-paridad). Se reparten según necesiten o no el sistema desplegado:
+
+| Cuándo | Qué | Por qué |
+|---|---|---|
+| En cualquier sesión de la nube, desde el portátil (antes o al empezar su fase de despliegue) | Router gestionado (2.P); parsing, eventos y Event Hubs (3.P); bases de datos efímeras abiertas a una IP (4.P); Bedrock Evaluations (5.P); registros MCP (6.P1); memoria de Foundry y AgentCore harness (7.P); PII de Azure y AWS desde local (8.P); espera humana y consola de operaciones (9.P); prompts y MLflow gestionados (12.P1–12.P4) | Coste 0 o céntimos, y dan las **respuestas reales** para los dobles antes de desplegar encima |
+| Con el despliegue de su nube (fases 13–15) | MSK Serverless y Managed Kafka desde la VPC (3.P); AgentCore Policy y OAuth saliente (6.P2–6.P3); permiso de Comprehend en el runtime (8.P3); evaluación online gestionada y canal de evaluación (12.P5–12.P6) | Necesitan red privada, servidores en HTTPS o el agente desplegado; están en el apartado "Heredado" de cada fase del [plan](plan-fases.md) |
 
 **Renombrado a Genaipocs (15-11-2026):** el código y Terraform usan ahora `genaipocs`. Los
 recursos de Azure que se crearon con el nombre antiguo **ya no existen** (Sergio los borró), pero
@@ -137,7 +156,7 @@ terraform -chdir=infra/terraform/gcp plan     # solo debe añadir roles/aiplatfo
 ### Paridad (pasada 2.P)
 
 Coste: céntimos por demo (tarifa del router + modelos). Lo de AWS espera a la región de la
-[fase 13](plan-fases.md#fase-13--despliegue-en-aws-producción-principal): el router de Bedrock no
+[fase 13](plan-fases.md#fase-13--despliegue-en-aws-nube-principal-de-genaipocs): el router de Bedrock no
 está en `eu-north-1`.
 
 - [ ] **Azure**: `model_router_enabled = true` y `terraform -chdir=infra/terraform/azure plan`/`apply`
