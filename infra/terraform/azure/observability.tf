@@ -86,13 +86,13 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_cost_runaway" {
     query                   = <<-KQL
       customMetrics
       | where name == "genaipocs.llm.cost"
-      | summarize usd = sum(valueSum)
-      | extend usd_per_day = usd * 96.0
+      | summarize eur = sum(valueSum)
+      | extend eur_per_day = eur * 96.0
     KQL
     time_aggregation_method = "Maximum"
-    metric_measure_column   = "usd_per_day"
+    metric_measure_column   = "eur_per_day"
     operator                = "GreaterThan"
-    threshold               = var.llm_daily_budget_usd * 3
+    threshold               = var.llm_daily_budget_eur * 3
   }
 
   action {

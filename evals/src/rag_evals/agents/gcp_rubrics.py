@@ -300,7 +300,7 @@ def main() -> None:
         )
         scored = scores_from_outcomes(items, outcomes_by_case(result, len(items)))
         # El servicio no devuelve tokens: se factura con el SKU de los modelos juez (consola).
-        meta = {"metrics": list(METRICS), "cost_usd": None, "samples": len(items)}
+        meta = {"metrics": list(METRICS), "cost_eur": None, "samples": len(items)}
         path = write_scores(scored, meta, out_dir)
         print(f"{path}: {sum(s.error is None for s in scored)} puntuadas de {len(scored)}")
         return

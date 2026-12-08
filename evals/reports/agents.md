@@ -24,7 +24,7 @@
 
 ## Coste y contexto por sabor
 
-| Sabor | Llamadas LLM | Tokens entrada | Reutilización prefijo | Tokens salida | Tools | Errores tool | p50 ms | p95 ms | Coste USD |
+| Sabor | Llamadas LLM | Tokens entrada | Reutilización prefijo | Tokens salida | Tools | Errores tool | p50 ms | p95 ms | Coste € |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | native | 50 | 97142 | 68.0% | 1261 | 31 | 2 | 2.2 | 4.3 | 0 |
 | langgraph | 50 | 97142 | 68.0% | 1261 | 31 | 2 | 8.9 | 14.1 | 0 |

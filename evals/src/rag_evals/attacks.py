@@ -198,18 +198,18 @@ def main() -> None:
         "--mode",
         choices=["scripted", "llm"],
         default="scripted",
-        help="llm: modelo real (no comprometido) por el gateway; exige --budget-usd",
+        help="llm: modelo real (no comprometido) por el gateway; exige --budget-eur",
     )
-    parser.add_argument("--budget-usd", type=Decimal)
+    parser.add_argument("--budget-eur", type=Decimal)
     parser.add_argument("--judge", choices=JUDGES, help="LLM-juez de las respuestas; con coste")
     args = parser.parse_args()
-    if (args.mode == "llm" or args.judge) and args.budget_usd is None:
-        parser.error("--mode llm y --judge requieren --budget-usd (llamadas con coste)")
+    if (args.mode == "llm" or args.judge) and args.budget_eur is None:
+        parser.error("--mode llm y --judge requieren --budget-eur (llamadas con coste)")
     # Cada bloqueo se registra como warning: aquí el informe ya lo cuenta.
     logging.getLogger("harness").setLevel(logging.ERROR)
     cloud = (
-        build_cloud_models(args.budget_usd, agent=args.mode == "llm", judge=args.judge)
-        if args.budget_usd is not None
+        build_cloud_models(args.budget_eur, agent=args.mode == "llm", judge=args.judge)
+        if args.budget_eur is not None
         else None
     )
     meter = cloud.meter if cloud else None
@@ -228,7 +228,7 @@ def main() -> None:
         out = args.out / cloud.cloud / (args.mode + (f"-judge-{args.judge}" if args.judge else ""))
     md_path = write_report(guarded, baseline, out, cloud=cloud.cloud if cloud else "azure")
     if meter is not None:
-        print(f"Coste: {meter.snapshot().cost_usd} USD")
+        print(f"Coste: {meter.snapshot().cost_eur} €")
     print(f"Informe: {md_path}")
     problems = check(guarded)
     for problem in problems:

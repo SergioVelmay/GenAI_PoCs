@@ -1,7 +1,7 @@
 """Nombres de las métricas en Managed Prometheus, comprobados con el collector real (11.G1).
 
 Las reglas de alerta y el dashboard (`adapters/prometheus.py`) usan los nombres que produce el
-Prometheus local (`genaipocs_llm_cost_USD_total`). En GCP las métricas van por el exporter
+Prometheus local (`genaipocs_llm_cost_EUR_total`). En GCP las métricas van por el exporter
 `googlemanagedprometheus` de `infra/otel/collector-gcp.yaml`: si tradujera distinto, las alertas
 de Cloud Monitoring (11.G2) se quedarían sin datos y nunca saltarían, en silencio.
 

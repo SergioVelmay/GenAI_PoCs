@@ -113,10 +113,11 @@ resource "aws_iam_policy" "indexer_worker" {
 resource "aws_budgets_budget" "monthly" {
   # Explícito (en AWS es el mismo valor que pone el provider): sin él, con
   # skip_requesting_account_id (tests-emulator, G→13.3) la API recibe un accountId vacío.
-  account_id   = data.aws_caller_identity.current.account_id
-  name         = "${local.name}-monthly"
-  budget_type  = "COST"
-  limit_amount = tostring(var.budget_limit_usd)
+  account_id  = data.aws_caller_identity.current.account_id
+  name        = "${local.name}-monthly"
+  budget_type = "COST"
+  # AWS Budgets solo admite USD: el tope se fija en € y se convierte (14 A.4).
+  limit_amount = format("%.2f", var.budget_limit_eur / var.eur_per_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 

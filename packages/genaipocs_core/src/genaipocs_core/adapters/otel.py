@@ -56,6 +56,7 @@ from genaipocs_core.application.telemetry import (
     redact_text,
     set_telemetry,
 )
+from genaipocs_core.application.telemetry import metrics as cost_metrics
 from genaipocs_core.config import Settings, TelemetrySettings
 from genaipocs_core.ports.telemetry import (
     Attributes,
@@ -529,6 +530,7 @@ def configure_telemetry(
         ),
         eval_agent=settings.telemetry.eval_agent,
     )
+    cost_metrics.set_exchange_rate(settings.costs.exchange_rate())
     set_telemetry(telemetry)
     return telemetry
 

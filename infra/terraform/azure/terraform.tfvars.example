@@ -62,7 +62,7 @@ queue_workers_enabled = false
 # Fase 11.7: Application Insights + Log Analytics + alertas (pago por GB, tope diario).
 observability_enabled      = false
 observability_daily_cap_gb = 0.5
-llm_daily_budget_usd       = 20
+llm_daily_budget_eur       = 20
 
 # Pasada 9.P3: espera humana con SLA en Durable Functions (Flex Consumption, ~0 € en reposo). El
 # código se despliega aparte (services/review_functions; pendientes-cloud.md).

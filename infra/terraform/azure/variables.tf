@@ -413,8 +413,8 @@ variable "observability_daily_cap_gb" {
   default     = 0.5
 }
 
-variable "llm_daily_budget_usd" {
-  description = "Presupuesto diario de modelos (domain/slo.py COST_BUDGET): base de la alerta de coste."
+variable "llm_daily_budget_eur" {
+  description = "Presupuesto diario de modelos en € (domain/slo.py COST_BUDGET): base de la alerta de coste."
   type        = number
   default     = 20
 }

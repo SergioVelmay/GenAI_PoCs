@@ -96,7 +96,7 @@ cd infra/terraform/azure && terraform workspace select creditos
 terraform plan -var-file=creditos.tfvars -out=creditos.tfplan && terraform apply creditos.tfplan
 # pruebas (con LLM_PROVIDER=azure y el endpoint de `terraform output`)
 uv run python scripts/llm_gateway_demo.py --limit 20 --router heuristic managed
-uv run python -m rag_evals.agents --mode llm --flavor native --judge native --budget-usd 0.50
+uv run python -m rag_evals.agents --mode llm --flavor native --judge native --budget-eur 0.50
 uv run python scripts/llm_cache_benchmark.py --provider azure --tier cheap   # y --tier strong
 ```
 
@@ -116,12 +116,12 @@ uv run python -m indexer.producer --source data/synthetic/knowledge-classified.j
 uv run python scripts/managed_ingestion.py azure --source data/synthetic/knowledge-classified.jsonl --apply
 uv run python scripts/provision_foundry_iq.py --apply
 uv run python -m rag_evals.retrieval_eval --engine azure --engine azure-semantic
-uv run python -m rag_evals.retrieval_eval --engine azure --budget-usd 0.50       # estrategias con LLM
-uv run python -m rag_evals.generation_eval --mode llm --judge native --limit 20 --budget-usd 5   # y ragas, deepeval
-uv run python -m rag_evals.calibration judge --judge native --budget-usd 5                       # y ragas, deepeval
+uv run python -m rag_evals.retrieval_eval --engine azure --budget-eur 0.50       # estrategias con LLM
+uv run python -m rag_evals.generation_eval --mode llm --judge native --limit 20 --budget-eur 5   # y ragas, deepeval
+uv run python -m rag_evals.calibration judge --judge native --budget-eur 5                       # y ragas, deepeval
 uv run python -m rag_evals.foundry_eval
 uv run python -m rag_evals.calibration agreement --cloud azure
-uv run python -m rag_evals.managed_eval --engine foundry_iq --answerable 20 --unanswerable 10 --budget-usd 0.30
+uv run python -m rag_evals.managed_eval --engine foundry_iq --answerable 20 --unanswerable 10 --budget-eur 0.30
 ```
 
 Tres trampas del entorno local (en [lecciones](lecciones-aprendidas.md)); por eso el entorno de la
@@ -132,6 +132,41 @@ prueba se genera con un script y no se escribe a mano:
 | Variable vacía en el shell | `SERVICE_BUS__CONNECTION_STRING=` no anula la del `.env` (`env_ignore_empty`): el worker conectaba al emulador (`WinError 1225`) | El objeto entero en JSON: `SERVICE_BUS='{"fully_qualified_namespace":"...","connection_string":null}'` |
 | Git Bash y los IDs de ARM | `Invalid resource ID string format: C:/Users/.../Git/subscriptions/...` en el carril A | `export MSYS_NO_PATHCONV=1` |
 | Clave de otro recurso en Windows | `foundry_eval` daba `401`: el SDK de evaluación usa `AZURE_OPENAI_API_KEY` del entorno si `model_config` no trae clave | `foundry_eval.py` la retira del proceso cuando se usa Entra ID |
+
+### 14 A.4 · Costes en euros (cambio del plan)
+
+Decisión de Sergio del 08-12-2026: todo coste calculado o mostrado, y todo **tope**, en €. Solo
+código, sin coste en la nube. Un único tipo de cambio, fijo y fechado, en la configuración:
+
+```bash
+COSTS__EUR_PER_USD=0.91        # cociente EUR/USD de la lista de precios de Azure (mismo medidor)
+COSTS__RATE_DATE=2026-12-08
+```
+
+Dónde se convierte: los proveedores publican en USD, así que `PriceTable` y los tracers
+(`finish(cost_usd=...)`) siguen calculando en USD, y se pasa a € **al mostrar o al comparar con un
+tope** (`ExchangeRate.to_eur`).
+
+| Pieza | Antes | Ahora |
+|---|---|---|
+| Topes de los 12 CLIs de evals | `--budget-usd 5` | `--budget-eur 5` |
+| Red teaming con LLM | `REDTEAM_BUDGET_USD` | `REDTEAM_BUDGET_EUR` |
+| `CostMeter` e informes JSON | `cost_usd`, `budget_usd` | `cost_eur`, `budget_eur` (+ `cost_usd`, `eur_per_usd` y `rate_date` para auditar) |
+| Informes Markdown, demos y CLIs de agentes | `Coste USD`, `$0.0123` | `Coste €`, `0.012300 €` |
+| Métrica OTel | `genaipocs.llm.cost` en `USD` | en `EUR` → `genaipocs_llm_cost_EUR_total` |
+| Grafana | `USD/h`, `currencyUSD` | `€/h`, `currencyEUR` |
+| Alertas (Prometheus, Cloud Monitoring, App Insights, CloudWatch) | `daily_usd = 20` | `daily_eur = 20` (`llm_daily_budget_eur`) |
+| Presupuesto de AWS | `budget_limit_usd = 20` | `budget_limit_eur = 18`, convertido a USD en Terraform |
+
+Excepciones (documentadas, no olvidos):
+
+| Qué | Se queda en | Por qué |
+|---|---|---|
+| Precios por millón de tokens (`DEFAULT_PRICES`) | USD | Así los publica el proveedor; son dato informativo, no un coste |
+| Langfuse (`cost_details`) | USD | Langfuse pinta el coste siempre con `$` |
+| Atributo `gen_ai.usage.cost` del span | USD | Es el que lee Langfuse |
+| `limit_unit` de AWS Budgets | USD | La API solo admite USD: el tope se fija en € y Terraform divide por `eur_per_usd` |
+| Informes medidos en la nube antes de la 14 A.4 (`evals/reports/<nube>/`) | USD | Son medidas históricas: no se regeneran (costaría); al citarlos, se convierten |
 
 ## 2. Resultados
 
@@ -400,6 +435,20 @@ que da "al menos una vez"); no se ha medido aparte.
 ~6,1 € en modelos, de los que ~3,2 € son ejecuciones cortadas por el tope o paradas por falta de
 memoria en el portátil, más AI Search (~0,09 €/h) y Event Hubs (~0,03 €/h) mientras existan.
 
+### 14 A.4 (verificado el 08-12-2026)
+
+Sin llamadas a la nube (coste 0 €):
+
+| Comprobación | Resultado |
+|---|---|
+| Tests (`uv run pytest`) | ✅ 2090 pasan, 12 saltados (nuevos: tipo de cambio, `COSTS__*`, métrica en €) |
+| `CostMeter` con `gpt-4.1-nano` | ✅ `cost_eur` = `cost_usd` × 0,91; el tope corta en € |
+| Métrica con 1 M de tokens de entrada de `gpt-4.1-mini` | ✅ 0,40 $ → 0,20 € con un tipo de prueba de 0,5 |
+| Reglas y dashboard regenerados (`build_observability.py --check`) | ✅ al día |
+| `promtool test rules` (local y Cloud Monitoring) | ✅ `SUCCESS` en las dos, con `genaipocs_llm_cost_EUR_total` |
+| `terraform validate` (Azure, AWS, GCP) | ✅ los tres |
+| Gates de evals | ✅ sin cambios de resultado; en los informes locales solo cambia la cabecera `Coste €` |
+
 ## 3. Tabla de costes de Azure
 
 Se rellena en cada subfase con Cost Management (los datos tardan 8–24 h). **Pasivo** = por día,
@@ -457,6 +506,12 @@ solo por existir; **activo** = por operación.
   se pagó sin informe. Lo medido aquí fija los topes de las fases 12, 14 B y 15.
 - **Juez nativo en los gates, no RAGAS:** el mismo kappa que en octubre por un cuarto del coste;
   RAGAS no mide relevancia (kappa 0,03) y con `gpt-5.6` es el más caro.
+- **Tipo de cambio fijo y fechado, no en vivo** (14 A.4): los informes son reproducibles y se
+  comparan entre sí; se actualiza a mano en `COSTS__*` (y `eur_per_usd` en Terraform de AWS).
+  Límite: con el euro moviéndose un 5 %, los € de dos fechas lejanas no son comparables al
+  céntimo; por eso cada informe guarda `eur_per_usd` y `rate_date`.
+- **Se calcula en USD y se muestra en €:** cambiar `PriceTable` a € obligaría a convertir los
+  precios publicados (y a mantenerlos); convertir en el borde es un solo punto.
 - **`data/benchmarks/` no se sobrescribe:** los JSON de octubre siguen como referencia; los de la
   14 A.2 quedan en este doc.
 

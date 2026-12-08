@@ -461,8 +461,8 @@ que pide Memorystore:
 
 ```powershell
 uv run python -m rag_evals.semantic_cache --check                                   # CI, coste 0
-uv run python -m rag_evals.semantic_cache --embeddings gcp --budget-usd 0.01        # ~0,0002 $
-uv run python -m rag_evals.semantic_cache --embeddings bedrock --budget-usd 0.01    # ~0,00003 $
+uv run python -m rag_evals.semantic_cache --embeddings gcp --budget-eur 0.01        # ~0,0002 $
+uv run python -m rag_evals.semantic_cache --embeddings bedrock --budget-eur 0.01    # ~0,00003 $
 uv run pytest -m integration -k redis_gemini                                         # Redis y Valkey
 ```
 

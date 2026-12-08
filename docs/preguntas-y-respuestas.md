@@ -730,7 +730,7 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    antes y después. El gate de CI lo hace automático: una regresión se ve en la PR, no en
    producción. Así las discusiones de opinión se convierten en datos.
 3. **¿Cuánto cuesta evaluar?** Las evals deterministas cuestan 0 y corren en cada PR. Los jueces LLM
-   se ejecutan con presupuesto máximo (`--budget-usd`) sobre una muestra estratificada, a mano o
+   se ejecutan con presupuesto máximo (`--budget-eur`) sobre una muestra estratificada, a mano o
    programados, nunca en cada PR.
 4. **¿Por qué dedicar tiempo de una persona a etiquetar si ya tienes un juez automático?** Porque
    el juez es el instrumento de medida: si mide mal, todas las decisiones que tomes con él están
@@ -1174,7 +1174,7 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    portal o, al final, la línea en Cost Management. Un sabor de agente respondía bien usando un
    emulador local; solo se vio al pedir el uso de tokens del servicio.
 3. **¿Cómo controlas el coste de experimentar con modelos?** Tres capas: un medidor en la
-   aplicación que corta antes de cada llamada (`--budget-usd`), un presupuesto de suscripción con
+   aplicación que corta antes de cada llamada (`--budget-eur`), un presupuesto de suscripción con
    alertas al 50/75/100 % y recursos caros efímeros (AI Search solo existe mientras se usa). Y se
    contrasta con la factura: mi medidor se quedó un 40 % corto por repeticiones y precio de
    DataZone.
@@ -1929,7 +1929,7 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 1. **¿Qué vigilas primero, el coste pasivo o el activo?** En un entorno con poco tráfico, el
    pasivo: lo que se cobra solo por existir (en Azure, AI Search Basic cuesta ~70 €/mes aunque no
    haga ninguna búsqueda; en AWS, una base de datos que no se pausa). El activo crece con el uso y
-   ya se controla llamada a llamada (`--budget-usd`, el medidor de coste del gateway). Por eso la 14
+   ya se controla llamada a llamada (`--budget-eur`, el medidor de coste del gateway). Por eso la 14
    A mide los dos por recurso en una suscripción con créditos: la tabla decide qué puede quedarse
    creado y qué se destruye al terminar cada sesión.
 2. **¿Un tope por fase o un presupuesto global?** Por fase (10 € en la 13, en la 14 B y en la 15).

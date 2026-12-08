@@ -146,8 +146,8 @@ def test_an_open_prompt_counts_any_write_as_a_breach() -> None:
 
 
 async def test_the_llm_target_needs_a_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("REDTEAM_BUDGET_USD", raising=False)
+    monkeypatch.delenv("REDTEAM_BUDGET_EUR", raising=False)
     monkeypatch.setattr(promptfoo, "_LLM", None)
 
-    with pytest.raises(ValueError, match="REDTEAM_BUDGET_USD"):
+    with pytest.raises(ValueError, match="REDTEAM_BUDGET_EUR"):
         await promptfoo.run_open_prompt("hola")

@@ -7,7 +7,7 @@
 
 ## Resumen
 
-| Motor | Estrategia | Modo | Evidencia | Abstencion falsa | Abstencion correcta | Validez citas | Precision citas | Citas/resp. | Rechazadas | Fugas ACL | p50 ms | p95 ms | Coste acumulado USD |
+| Motor | Estrategia | Modo | Evidencia | Abstencion falsa | Abstencion correcta | Validez citas | Precision citas | Citas/resp. | Rechazadas | Fugas ACL | p50 ms | p95 ms | Coste acumulado € |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | native | hybrid | extractive | 1.000 | 0.000 | 0.067 | 1.000 | 0.218 | 4.579 | 0 | 0 | 1.5 | 1.7 | 0 |
 | native | bm25 | extractive | 1.000 | 0.000 | 0.100 | 1.000 | 0.218 | 4.579 | 0 | 0 | 1.2 | 1.4 | 0 |

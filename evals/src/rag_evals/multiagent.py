@@ -1,7 +1,7 @@
 """Evals multi-agente (fase 9.7): el mismo dataset sobre los cuatro motores de orquestación.
 
     uv run python -m rag_evals.multiagent [--engine langgraph] [--check]
-    uv run python -m rag_evals.multiagent --mode llm --budget-usd 0.20   # coste: modelo real
+    uv run python -m rag_evals.multiagent --mode llm --budget-eur 0.20   # coste: modelo real
 
 Motores: `langgraph` (RouterGraph), `maf` (MafCaseWorkflow), `adk` (AdkCaseWorkflow, 9.G2) y
 `async` (cola en memoria + CaseStore). Con el modelo guionizado (coste 0) mide el comportamiento
@@ -543,7 +543,7 @@ def render_markdown(report: MultiAgentReport) -> str:
             f"| {r.status or '-'} | {verdict} |"
         )
     if report.cost:
-        lines += ["", f"Coste: {report.cost['cost_usd']} USD en {report.cost['calls']} llamadas."]
+        lines += ["", f"Coste: {report.cost['cost_eur']} € en {report.cost['calls']} llamadas."]
     return "\n".join(lines) + "\n"
 
 
@@ -576,7 +576,9 @@ def _gateway(budget: Decimal) -> tuple[LLMPort, CostMeter]:
     from genaipocs_core.config import Settings
 
     settings = Settings()
-    meter = CostMeter(budget_usd=budget, forward_to=build_tracer(settings))
+    meter = CostMeter(
+        budget_eur=budget, rate=settings.costs.exchange_rate(), forward_to=build_tracer(settings)
+    )
     return build_gateway(settings, tracer=meter), meter
 
 
@@ -587,13 +589,13 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=REPORTS_DIR)
     parser.add_argument("--check", action="store_true", help="Sale con 1 si algo falla")
     parser.add_argument("--mode", choices=["scripted", "llm"], default="scripted")
-    parser.add_argument("--budget-usd", type=Decimal)
+    parser.add_argument("--budget-eur", type=Decimal)
     args = parser.parse_args()
-    if args.mode == "llm" and args.budget_usd is None:
-        parser.error("--mode llm requiere --budget-usd (llamadas con coste)")
+    if args.mode == "llm" and args.budget_eur is None:
+        parser.error("--mode llm requiere --budget-eur (llamadas con coste)")
     for noisy in ("harness", "orchestrator", "genaipocs_core", "agent_framework", "google_adk"):
         logging.getLogger(noisy).setLevel(logging.CRITICAL)
-    llm, meter = _gateway(args.budget_usd) if args.mode == "llm" else (None, None)
+    llm, meter = _gateway(args.budget_eur) if args.mode == "llm" else (None, None)
     engines: list[Engine] = args.engine or list(ENGINES)
     report = asyncio.run(run_suite(engines, args.dataset, llm=llm, meter=meter))
     md_path = write_report(report, report_dir(args.mode, args.out))

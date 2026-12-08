@@ -77,7 +77,7 @@ ENGINE_STRATEGIES: dict[Engine, tuple[RetrievalStrategy, ...]] = {
     "gcp-semantic": ("hybrid",),
 }
 # Estrategias que planifican la consulta con un LLM (fase 4): solo en la nube y con
-# `--budget-usd`, sobre la busqueda hibrida de cada motor en la nube.
+# `--budget-eur`, sobre la busqueda hibrida de cada motor en la nube.
 LLM_STRATEGIES: tuple[RetrievalStrategy, ...] = (
     "rewrite",
     "hyde",
@@ -508,7 +508,9 @@ def _planner(budget: Decimal) -> tuple[LLMPort, CostMeter]:
     from genaipocs_core.config import Settings
 
     settings = Settings()
-    meter = CostMeter(budget_usd=budget, forward_to=build_tracer(settings))
+    meter = CostMeter(
+        budget_eur=budget, rate=settings.costs.exchange_rate(), forward_to=build_tracer(settings)
+    )
     return build_gateway(settings, tracer=meter), meter
 
 
@@ -532,7 +534,7 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--candidate-k", type=int, default=20)
     parser.add_argument(
-        "--budget-usd",
+        "--budget-eur",
         type=Decimal,
         help="Activa las estrategias con LLM en los motores de la nube (con coste).",
     )
@@ -542,9 +544,9 @@ def main() -> None:
         cloud = engines_cloud(engines)
     except ValueError as error:
         parser.error(str(error))
-    if args.budget_usd is not None and cloud is None:
-        parser.error("--budget-usd solo tiene sentido con un motor en la nube (azure*, gcp*)")
-    llm, meter = _planner(args.budget_usd) if args.budget_usd is not None else (None, None)
+    if args.budget_eur is not None and cloud is None:
+        parser.error("--budget-eur solo tiene sentido con un motor en la nube (azure*, gcp*)")
+    llm, meter = _planner(args.budget_eur) if args.budget_eur is not None else (None, None)
     meta, items = load_golden(args.dataset)
     report = asyncio.run(
         run_retrieval_eval(
@@ -567,7 +569,7 @@ def main() -> None:
     print(f"Informe: {md_path} y {json_path}")
     if meter is not None:
         snapshot = meter.snapshot()
-        print(f"Coste LLM: {snapshot.cost_usd} USD en {snapshot.calls} llamadas")
+        print(f"Coste LLM: {snapshot.cost_eur} € en {snapshot.calls} llamadas")
     for run in report.runs:
         s = run.overall
         print(

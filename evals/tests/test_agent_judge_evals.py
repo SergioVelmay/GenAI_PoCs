@@ -224,7 +224,7 @@ def test_agreement_per_dimension_and_detection(tmp_path: Path) -> None:
     assert set(result.detected) == set(EXPECTED_ACCEPTABLE)
     assert "| fake | 3 | 1 |" in render_agreement([result], 4)
     # El informe con coste se puede releer sin volver a pagar.
-    path = write_judged("fake", judged, {"cost_usd": "0"}, tmp_path / "gcp")
+    path = write_judged("fake", judged, {"cost_eur": "0"}, tmp_path / "gcp")
     assert path == tmp_path / "gcp" / "agent-calibration-fake.json"
     assert load_judged(path) == ("fake", judged)
 

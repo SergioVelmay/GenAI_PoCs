@@ -412,7 +412,7 @@
       "display_name": "LlmCostBudget",
       "rule_group": "operacion",
       "alert_rule": "LlmCostBudget",
-      "query": "86400 * sum(rate(genaipocs_llm_cost_USD_total[1h])) > 16",
+      "query": "86400 * sum(rate(genaipocs_llm_cost_EUR_total[1h])) > 16",
       "duration": "900s",
       "evaluation_interval": "60s",
       "severity": "WARNING",
@@ -421,13 +421,13 @@
         "owner": "finops"
       },
       "subject": "El gasto en modelos va camino de pasar el presupuesto diario",
-      "documentation": "Al ritmo de la última hora se gastarían (valor en la incidencia) $ al día (presupuesto 20 $, aviso al 80%).\n\n**Runbook:** __RUNBOOK_BASE__/docs/runbook-incidentes.md#coste"
+      "documentation": "Al ritmo de la última hora se gastarían (valor en la incidencia) € al día (presupuesto 20 €, aviso al 80%).\n\n**Runbook:** __RUNBOOK_BASE__/docs/runbook-incidentes.md#coste"
     },
     "LlmCostRunaway": {
       "display_name": "LlmCostRunaway",
       "rule_group": "operacion",
       "alert_rule": "LlmCostRunaway",
-      "query": "86400 * sum(rate(genaipocs_llm_cost_USD_total[15m])) > 60",
+      "query": "86400 * sum(rate(genaipocs_llm_cost_EUR_total[15m])) > 60",
       "duration": "300s",
       "evaluation_interval": "60s",
       "severity": "CRITICAL",
@@ -436,7 +436,7 @@
         "owner": "plataforma-ia"
       },
       "subject": "Gasto en modelos disparado (posible bucle de agente o abuso)",
-      "documentation": "En los últimos 15 min se gasta a un ritmo de (valor en la incidencia) $/día, el triple del presupuesto.\n\n**Runbook:** __RUNBOOK_BASE__/docs/runbook-incidentes.md#coste"
+      "documentation": "En los últimos 15 min se gasta a un ritmo de (valor en la incidencia) €/día, el triple del presupuesto.\n\n**Runbook:** __RUNBOOK_BASE__/docs/runbook-incidentes.md#coste"
     },
     "OutboxBacklogGrowing": {
       "display_name": "OutboxBacklogGrowing",

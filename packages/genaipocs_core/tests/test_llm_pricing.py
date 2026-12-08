@@ -4,7 +4,14 @@ from decimal import Decimal
 
 import pytest
 
-from genaipocs_core.application.llm import PriceTable, normalize_model_name
+from genaipocs_core.application.llm import (
+    DEFAULT_EXCHANGE_RATE,
+    ExchangeRate,
+    PriceTable,
+    format_eur,
+    normalize_model_name,
+)
+from genaipocs_core.config import Settings
 from genaipocs_core.ports import TokenUsage
 
 
@@ -82,3 +89,22 @@ def test_gpt5_azure_models_have_prices() -> None:
     assert luna is not None and luna.cache_write == Decimal("0.25")
     assert table.lookup("gpt-5.6-terra") is not None
     assert table.lookup("gpt-5-mini-2025-08-07") is not None
+
+
+def test_exchange_rate_converts_and_describes_itself() -> None:
+    rate = ExchangeRate(Decimal("0.91"), "2026-12-08")
+
+    assert rate.to_eur(Decimal(1)) == Decimal("0.91")
+    assert rate.to_usd(Decimal("0.91")) == Decimal(1)
+    assert rate.describe() == "1 $ = 0,91 € (lista de precios de Azure, 2026-12-08)"
+    assert format_eur(Decimal("0.1")) == "0.100000 €"
+    assert rate == DEFAULT_EXCHANGE_RATE
+
+
+def test_the_rate_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COSTS__EUR_PER_USD", "0.95")
+    monkeypatch.setenv("COSTS__RATE_DATE", "2027-01-01")
+
+    rate = Settings(_env_file=None).costs.exchange_rate()
+
+    assert rate == ExchangeRate(Decimal("0.95"), "2027-01-01")

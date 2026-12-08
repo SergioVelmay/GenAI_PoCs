@@ -308,7 +308,8 @@ despliegues.
   4. **14 A.4** **Costes en euros** (cambio del plan, decisión de Sergio del 08-12-2026): todo
      coste calculado o mostrado (evals, topes `--budget-eur`, informes, demos, telemetría,
      Prometheus y Grafana) en €, con un tipo de cambio único en la configuración. Los precios por
-     millón siguen en USD (dato de la fuente).
+     millón siguen en USD (dato de la fuente). Hecha: `COSTS__*`, `--budget-eur`,
+     `genaipocs_llm_cost_EUR_total`, `llm_daily_budget_eur`; excepciones en el doc de la fase.
   5. **14 A.5** Bases de datos (4.P: Flexible Server con DiskANN y Cosmos DB).
   6. **14 A.6** Agentes y guardrails (7.P, 8.P, suites con LLM y juez).
   7. **14 A.7** Multi-agente y escala (9.P, Service Bus asíncrono, caché semántica, streaming).
@@ -369,7 +370,7 @@ máximo de 10 € ([presupuesto](#presupuesto-despliegues)). Va después de la 1
   - A2A con Cognito *client credentials* (fase 9).
   - `edge_api` detrás de un balanceador: fijar `--forwarded-allow-ips` de uvicorn (por defecto confía
     en `X-Forwarded-For` desde 127.0.0.1; ver `services/edge_api/src/edge_api/identity.py`).
-  - Workflow de CI para los jueces LLM (manual o programado, con OIDC y `--budget-usd`).
+  - Workflow de CI para los jueces LLM (manual o programado, con OIDC y `--budget-eur`).
   - Carril A de evals en AWS (**Bedrock Evaluations**): asignado a la 13 en el checkpoint G→13,
     **se adelanta a la 5.P** de la [pasada de paridad](#pasada-p) (checkpoint G→13 B; hecha el
     28-11-2026). Aquí solo se ejecuta en la nube

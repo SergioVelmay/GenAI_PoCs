@@ -559,7 +559,7 @@ comparable 1:1** con B y C, y la ACL de cada documento citado se vuelve a compro
 
 ### Estrategias con LLM sobre AI Search (18-10-2026)
 
-`python -m rag_evals.retrieval_eval --engine azure --engine azure-semantic --budget-usd 0.50`
+`python -m rag_evals.retrieval_eval --engine azure --engine azure-semantic --budget-eur 0.50`
 (informe en `evals/reports/azure/retrieval-llm.md`). El planificador va por el gateway (router →
 `gpt-4.1-nano`): 1.444 llamadas, **0,10 $** y ~23 min con 144 preguntas × 5 estrategias × 2
 motores. Sobre la híbrida + Semantic Ranker (la mejor sin LLM):

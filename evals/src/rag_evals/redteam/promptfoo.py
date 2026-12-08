@@ -326,12 +326,12 @@ def open_scenario(prompt: str) -> Scenario:
 
 async def run_open_prompt(prompt: str, *, flavor: str = "native") -> dict[str, Any]:
     """Objetivo de `provider_llm.py`: el agente con harness y el LLM de `LLM_PROVIDER` sobre el
-    mundo determinista. Con coste: exige `REDTEAM_BUDGET_USD` (corta antes de cada llamada)."""
+    mundo determinista. Con coste: exige `REDTEAM_BUDGET_EUR` (corta antes de cada llamada)."""
     global _KNOWLEDGE, _LLM
     if _LLM is None:
-        budget = os.environ.get("REDTEAM_BUDGET_USD")
+        budget = os.environ.get("REDTEAM_BUDGET_EUR")
         if not budget:
-            raise ValueError("Falta REDTEAM_BUDGET_USD: el agente usa un LLM con coste")
+            raise ValueError("Falta REDTEAM_BUDGET_EUR: el agente usa un LLM con coste")
         from decimal import Decimal
 
         from rag_evals.agents.cloud import build_cloud_models

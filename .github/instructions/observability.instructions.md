@@ -34,7 +34,7 @@ description: "Observabilidad (fase 11): OpenTelemetry con la convención GenAI, 
 - El agente activo lo fija `TracedAgent` con `agent_scope` (contextvar): modelo y tools lo leen con `current_agent()` (coste por agente sin tocar el gateway). Sin agente: `none`.
 - Rechazos del gateway sin llamar al proveedor (`genaipocs.llm.rejections`, motivo `circuit_open`/`bulkhead`/`quota`/`shared_quota`): las capas reciben `name=` del despliegue.
 - Un stream SSE roto tras el 200 cuenta en `genaipocs.stream.errors`. El TTFT del edge se registra al final, con la caché como atributo.
-- SLO, presupuesto de error, *burn rate* multiventana y presupuesto de coste en `domain/slo.py` (Python puro). Las reglas de alerta (11.6) salen de ese catálogo.
+- SLO, presupuesto de error, *burn rate* multiventana y presupuesto de coste en `domain/slo.py` (Python puro; `CostBudget.daily_eur`, en €). La métrica `genaipocs.llm.cost` va en `EUR` (`genaipocs_llm_cost_EUR_total`): `metrics.llm_call` convierte con el tipo que fija `configure_telemetry`. Las reglas de alerta (11.6) salen de ese catálogo.
 - Tests: `recording_telemetry()` también graba métricas (`recorded.points(nombre)`, `recorded.total(nombre, **atributos)`).
 
 ## Stack local (fase 11.5)

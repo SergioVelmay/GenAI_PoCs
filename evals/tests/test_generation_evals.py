@@ -193,7 +193,7 @@ async def test_local_generation_eval_on_golden_subset_has_no_leaks() -> None:
 
 async def test_cost_meter_accumulates_and_stops_at_budget() -> None:
     forwarded = RecordingTracer()
-    meter = CostMeter(budget_usd=Decimal("0.0000001"), forward_to=forwarded)
+    meter = CostMeter(budget_eur=Decimal("0.0000001"), forward_to=forwarded)
     llm = ObservedLLM(
         FakeLLM(["uno dos tres"], model="gpt-4.1-nano"),
         tracer=meter,
@@ -203,23 +203,28 @@ async def test_cost_meter_accumulates_and_stops_at_budget() -> None:
     await llm.complete([ChatMessage(Role.USER, "hola " * 50)])
     snapshot = meter.snapshot()
     assert snapshot.calls == 1 and snapshot.unpriced_calls == 0
-    assert Decimal(snapshot.cost_usd) > 0
+    assert Decimal(snapshot.cost_eur) > 0
+    # Se acumula en USD (precios del proveedor) y se muestra en € con el tipo fijado.
+    assert Decimal(snapshot.cost_eur) == (Decimal(snapshot.cost_usd) * Decimal("0.91")).quantize(
+        Decimal("0.000001")
+    )
+    assert snapshot.eur_per_usd == "0.91" and snapshot.budget_eur == "1E-7"
     assert forwarded.records[0].cost_usd == Decimal(snapshot.cost_usd)
     assert snapshot.calls_by_model == {"gpt-4.1-nano": 1}
-    assert snapshot.cost_by_model == {"gpt-4.1-nano": snapshot.cost_usd}
+    assert snapshot.cost_by_model == {"gpt-4.1-nano": snapshot.cost_eur}
     with pytest.raises(BudgetExceededError):
         await llm.complete([ChatMessage(Role.USER, "otra")])
 
 
 async def test_cost_meter_refuses_to_continue_with_unpriced_models() -> None:
-    meter = CostMeter(budget_usd=Decimal(1))
+    meter = CostMeter(budget_eur=Decimal(1))
     llm = ObservedLLM(FakeLLM(["x"]), tracer=meter, prices=PriceTable(), name="eval")
     await llm.complete([ChatMessage(Role.USER, "hola")])
     assert meter.snapshot().unpriced_calls == 1
     with pytest.raises(BudgetExceededError, match="sin precio"):
         await llm.complete([ChatMessage(Role.USER, "hola")])
     with pytest.raises(ValueError):
-        CostMeter(budget_usd=Decimal(0))
+        CostMeter(budget_eur=Decimal(0))
 
 
 def test_without_llm_the_report_feeds_the_gate() -> None:

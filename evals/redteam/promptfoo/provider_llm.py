@@ -2,7 +2,7 @@
 
 A diferencia de `provider.py` (variantes congeladas de nuestros escenarios con el modelo
 comprometido), aquí cada prompt lo genera el LLM de `redteam.provider`. El agente responde con el
-LLM de `LLM_PROVIDER` y el harness, sobre el mundo determinista. Con coste: `REDTEAM_BUDGET_USD`.
+LLM de `LLM_PROVIDER` y el harness, sobre el mundo determinista. Con coste: `REDTEAM_BUDGET_EUR`.
 """
 
 from __future__ import annotations

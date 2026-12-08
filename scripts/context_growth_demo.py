@@ -102,7 +102,8 @@ class Run:
         usage = TokenUsage(
             self.input_tokens, self.output_tokens, cached_input_tokens=self.cached_tokens
         )
-        return PriceTable().cost(MODEL, usage) or Decimal(0)
+        usd = PriceTable().cost(MODEL, usage) or Decimal(0)
+        return get_settings().costs.exchange_rate().to_eur(usd)
 
     @property
     def remembers(self) -> bool:
@@ -136,7 +137,7 @@ def render(runs: Sequence[Run]) -> str:
         "pregunta final sobre el dato. Modelo `gpt-4.1-mini` en ambos.",
         "",
         "| Sabor | Llamadas | Tokens entrada | Cacheados | Tokens salida | Compactaciones "
-        "| Coste USD | Recuerda el dato |",
+        "| Coste € | Recuerda el dato |",
         "|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for run in runs:

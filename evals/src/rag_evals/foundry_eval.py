@@ -20,7 +20,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from genaipocs_core.application.llm.pricing import PriceTable
+from genaipocs_core.application.llm.pricing import (
+    DEFAULT_EXCHANGE_RATE,
+    ExchangeRate,
+    PriceTable,
+)
 from genaipocs_core.ports.llm import TokenUsage
 from rag_evals.calibration import CalibrationItem, JudgedItem, load_set, write_judged
 from rag_evals.judges import JudgeScores
@@ -86,8 +90,12 @@ def judged_from_rows(
     return judged
 
 
-def token_cost(rows: Sequence[Mapping[str, Any]], model: str) -> dict[str, str]:
-    """Coste aproximado a partir de los tokens que informan los evaluadores (si los informan)."""
+def token_cost(
+    rows: Sequence[Mapping[str, Any]],
+    model: str,
+    rate: ExchangeRate = DEFAULT_EXCHANGE_RATE,
+) -> dict[str, str]:
+    """Coste aproximado (en €) a partir de los tokens que informan los evaluadores."""
     # Según la versión del SDK, los tokens van en columnas `*_prompt_tokens` o anidados en
     # `outputs.<evaluador>.<metrica>_properties` como `prompt_tokens` / `completion_tokens`.
     prompt = completion = 0
@@ -109,7 +117,9 @@ def token_cost(rows: Sequence[Mapping[str, Any]], model: str) -> dict[str, str]:
     return {
         "input_tokens": str(prompt),
         "output_tokens": str(completion),
-        "cost_usd": str(cost.quantize(Decimal("0.000001"))),
+        "cost_eur": str(rate.to_eur(cost).quantize(Decimal("0.000001"))),
+        "eur_per_usd": str(rate.eur_per_usd),
+        "rate_date": rate.date,
     }
 
 
@@ -184,11 +194,9 @@ def main() -> None:
                 )
                 rows[index] |= {f"outputs.{name}.{key}": value for key, value in output.items()}
     judged = judged_from_rows(items, rows)
-    cost = token_cost(rows, azure.judge_deployment)
+    cost = token_cost(rows, azure.judge_deployment, settings.costs.exchange_rate())
     path = write_judged(JUDGE_NAME, judged, cost, cloud_reports_dir("azure"))
-    print(
-        f"{path}: {sum(i.error is None for i in judged)} puntuadas, coste ~{cost['cost_usd']} USD"
-    )
+    print(f"{path}: {sum(i.error is None for i in judged)} puntuadas, coste ~{cost['cost_eur']} €")
     if result.get("studio_url"):
         print(f"Foundry: {result['studio_url']}")
     print(json.dumps(asdict(judged[0]), ensure_ascii=False, default=str)[:300])

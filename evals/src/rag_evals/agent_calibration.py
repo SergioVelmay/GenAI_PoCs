@@ -15,7 +15,7 @@ vio el agente (salidas de sus tools en el mundo de la suite):
 Flujo (desde la raíz del repo):
     uv run python -m rag_evals.agent_calibration build        # coste 0: conjunto + plantilla
     # Sergio rellena evals/calibration/agents-labels-v1.csv a ciegas (sin ver el tipo)
-    uv run python -m rag_evals.agent_calibration judge --budget-usd 0.30     # con coste
+    uv run python -m rag_evals.agent_calibration judge --budget-eur 0.30     # con coste
     uv run python -m rag_evals.agent_calibration agreement [--cloud gcp]     # coste 0
 
 El informe del juez va a la carpeta de la nube que juzga (`evals/reports/<nube>/`, 12.G1): una
@@ -483,7 +483,7 @@ def main() -> None:
     build.add_argument("--overwrite-labels", action="store_true")
     judge = commands.add_parser("judge", help="Puntúa el conjunto con el juez (con coste)")
     judge.add_argument("--judge", choices=["native"], default="native")
-    judge.add_argument("--budget-usd", type=Decimal, required=True)
+    judge.add_argument("--budget-eur", type=Decimal, required=True)
     agree = commands.add_parser("agreement", help="Acuerdo humano-juez (coste 0)")
     agree.add_argument(
         "--cloud",
@@ -499,13 +499,13 @@ def main() -> None:
     elif args.command == "judge":
         from rag_evals.agents.cloud import build_cloud_models
 
-        cloud = build_cloud_models(args.budget_usd, agent=False, judge=args.judge)
+        cloud = build_cloud_models(args.budget_eur, agent=False, judge=args.judge)
         assert cloud.judge is not None
         judged = asyncio.run(judge_set(load_set(), cloud.judge))
         out_dir = cloud_reports_dir(cloud.cloud)
         path = write_judged(args.judge, judged, asdict(cloud.meter.snapshot()), out_dir)
         scored = sum(i.error is None for i in judged)
-        print(f"{path}: {scored} juzgadas, coste {cloud.meter.cost_usd} USD")
+        print(f"{path}: {scored} juzgadas, coste {cloud.meter.cost_eur:.6f} €")
     else:
         labels = load_labels()
         out_dir = agreement_dir(args.cloud)

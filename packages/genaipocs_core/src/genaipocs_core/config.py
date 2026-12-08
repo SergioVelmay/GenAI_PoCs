@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from genaipocs_core.application.llm.pricing import ExchangeRate
 
 
 class LLMProvider(StrEnum):
@@ -306,6 +310,22 @@ class SemanticCacheSettings(BaseModel):
     index_version: str = "v1"
     # Sin *hash tag* (a diferencia del rate limiter): Valkey no lo admite en el prefijo del índice.
     key_prefix: str = "genaipocs-sc"
+
+
+class CostsSettings(BaseModel):
+    """Moneda de los costes (14 A.4): todo lo que se muestra o se usa como tope, en euros.
+
+    Los precios de los modelos siguen en USD (así los publican los proveedores); este tipo los
+    convierte en informes, presupuestos (`--budget-eur`), métricas y alertas.
+    """
+
+    eur_per_usd: Decimal = Decimal("0.91")
+    rate_date: str = "2026-12-08"  # fecha del tipo: aparece en cada informe
+
+    def exchange_rate(self) -> ExchangeRate:
+        from genaipocs_core.application.llm.pricing import ExchangeRate
+
+        return ExchangeRate(self.eur_per_usd, self.rate_date)
 
 
 class LangfuseSettings(BaseModel):
@@ -925,6 +945,7 @@ class Settings(BaseSettings):
     bedrock_guardrail: BedrockGuardrailSettings = BedrockGuardrailSettings()
     gcp_model_armor: GcpModelArmorSettings = GcpModelArmorSettings()
     gcp_sensitive_data: GcpSensitiveDataSettings = GcpSensitiveDataSettings()
+    costs: CostsSettings = CostsSettings()
     langfuse: LangfuseSettings = LangfuseSettings()
     llmops: LlmopsSettings = LlmopsSettings()
     telemetry: TelemetrySettings = TelemetrySettings()

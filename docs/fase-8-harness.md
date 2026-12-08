@@ -330,7 +330,7 @@ Dos variables, desactivadas por defecto (sin coste en reposo; se paga lo evaluad
 
 ```powershell
 uv run python -m rag_evals.attacks --check                                    # coste 0 (CI)
-uv run python -m rag_evals.attacks --mode llm --budget-usd 0.20               # con LLM_PROVIDER=gcp
+uv run python -m rag_evals.attacks --mode llm --budget-eur 0.20               # con LLM_PROVIDER=gcp
 ```
 
 - **Informes con coste por nube**: `attacks --mode llm|--judge` escribía siempre en

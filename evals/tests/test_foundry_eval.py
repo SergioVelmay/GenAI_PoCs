@@ -61,5 +61,7 @@ def test_cost_from_reported_tokens() -> None:
     assert token_cost(rows, "gpt-4.1") == {
         "input_tokens": "1500000",
         "output_tokens": "125000",
-        "cost_usd": "4.000000",
+        "cost_eur": "3.640000",
+        "eur_per_usd": "0.91",
+        "rate_date": "2026-12-08",
     }
