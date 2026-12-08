@@ -11,7 +11,7 @@ en el mismo commit que el cambio.
 - Checkpoints con otro nombre en el índice del README (desde el P→13): el 12→13 es `12→G`, y los
   G→13 y G→13 B son `G→P A` y `G→P B`. Los docs y sus títulos conservan el nombre original.
 - Lo aplazado por coste o nube: [pendientes-cloud.md](pendientes-cloud.md).
-- Antes de las fases 13 A–15: [preparar las cuentas de Azure, AWS y GCP](preparar-cuentas-cloud.md) (tarjeta, créditos, limpieza e identidad) y el [presupuesto y la limpieza de los despliegues](#presupuesto-despliegues).
+- Antes de las fases 13–15 (orden: 14 A, 13, 14 B y 15): [preparar las cuentas de Azure, AWS y GCP](preparar-cuentas-cloud.md) (tarjeta, créditos, limpieza e identidad) y el [presupuesto y la limpieza de los despliegues](#presupuesto-despliegues).
 
 ## Cómo se trabaja cada fase
 
@@ -229,15 +229,18 @@ dobles en local y coste 0.
 **En curso (08-12-2026, rama `fase/p-13`, PR #30):** el índice del README nombra las pasadas por
 bloque y fase (`G.0`…`G.12`, `P.2`…`P.12`, ordenadas por número de fase), renombra los checkpoints
 (`12→G`, `G→P A`, `G→P B`) y da fila propia a cada fase de despliegue y a la 16+. Lo que la pasada
-P aplazó a los despliegues queda en el apartado "Heredado" de las fases 13 B–15. **Cambio del
-plan** (decisión de Sergio): la fase 13 se parte en **13 A** (recorrido de los pendientes de Azure
-en una suscripción con créditos) y **13 B** (despliegue en AWS), con un presupuesto nuevo y una
-política de limpieza para los despliegues ([sección siguiente](#presupuesto-despliegues)). Detalle
-en [fase-13-p-checkpoint.md](fase-13-p-checkpoint.md).
+P aplazó a los despliegues queda en el apartado "Heredado" de las fases 13–15. **Cambio del
+plan** (decisión de Sergio): la fase 14 se parte en **14 A** (recorrido de los pendientes de Azure
+en una suscripción con créditos, que va **antes de la 13**) y **14 B** (el despliegue espejo en
+Azure), con un presupuesto nuevo y una política de limpieza para los despliegues
+([sección siguiente](#presupuesto-despliegues)). Orden de ejecución: **14 A → 13 → 14 B → 15**.
+Los números no se intercambian (Azure a la 13 y AWS a la 14) porque los commits y las PR ya
+fusionadas dicen "fase 13 = AWS" y "fase 14 = Azure", y no se pueden reescribir. Detalle en
+[fase-13-p-checkpoint.md](fase-13-p-checkpoint.md).
 
 <a id="presupuesto-despliegues"></a>
 
-## Presupuesto y limpieza de recursos (fases 13 A–15)
+## Presupuesto y limpieza de recursos (fases 13–15)
 
 Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterior (200 $ en Azure,
 100 $ en AWS y 100 $ en GCP).
@@ -246,36 +249,37 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
   personales. Nada se mantiene levantado en el tiempo: se crea cuando hace falta y se borra al
   terminar. Genaipocs y su "producción en AWS" son el contexto hipotético del diseño, no un
   entorno real.
-- **13 A** (Azure, suscripción con créditos gratuitos): el límite son los créditos, y los recursos
+- **14 A** (Azure, suscripción con créditos gratuitos): el límite son los créditos, y los recursos
   **pueden quedarse** entre sesiones para medir sus costes pasivos y activos.
-- **13 B (AWS), 14 (Azure) y 15 (GCP)**: cuentas personales a nombre de Sergio (su correo, pago por
+- **13 (AWS), 14 B (Azure) y 15 (GCP)**: cuentas personales a nombre de Sergio (su correo, pago por
   uso con su tarjeta). **Máximo 10 € por fase, 30 € en total**, con presupuesto y alertas en
   Terraform (`aws_budgets_budget`, `azurerm_consumption_budget_resource_group`,
   `google_billing_budget`). Si una cuenta tiene créditos (AWS, hasta el 04-04-2027), el tope se
   mide en bruto, como ya hace el presupuesto de GCP.
 - **Política de limpieza con Terraform** para todo lo que no sea gratuito o no tenga coste 0. Se
-  diseña y se prueba en la 13 A con la tabla de costes, y cada fase de despliegue la implementa
+  diseña y se prueba en la 14 A con la tabla de costes, y cada fase de despliegue la implementa
   en su primera subfase:
   - **Capa base y capa efímera.** La base solo tiene recursos de coste 0 (grupo de recursos,
     identidades, roles, presupuesto). Lo demás va detrás de un flag `*_enabled = false` por defecto
     (la convención que ya sigue el repo) y se aplica y se destruye en cada sesión.
   - **Red de seguridad** por si una sesión se queda a medias: etiqueta de caducidad en cada recurso
     con coste, un barrido programado que borra lo caducado y una acción del presupuesto al
-    acercarse al tope. El mecanismo de cada nube se decide en la 13 A.
+    acercarse al tope. El mecanismo de cada nube se decide en la 14 A.
   - **Comprobación al cerrar la sesión:** inventario desde la CLI
     ([preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#5-inventario-desde-la-cli)) que confirme
     que solo queda lo de coste 0.
 
-## Fase 13 A · Azure con créditos: recorrido de los pendientes
+## Fase 14 A · Azure con créditos: recorrido de los pendientes
 
-Añadida el 08-12-2026 en el checkpoint P→13 (decisión de Sergio). Va antes de la 13 B.
+Añadida el 08-12-2026 en el checkpoint P→13 (decisión de Sergio). Va **antes de la 13**, aunque
+su número sea mayor: es la primera parte de la fase de Azure.
 
 **Objetivo:** recorrer los pendientes de Azure de [pendientes-cloud.md](pendientes-cloud.md)
 (fases 2–12 y pasada P) en una **suscripción con créditos gratuitos**, distinta de la personal,
 para medir costes, aprender lecciones y resolver dudas antes de gastar dinero propio en los
 despliegues.
 
-- **Suscripción:** con créditos gratuitos y fuera de las cuentas personales (13 B, 14 y 15 van
+- **Suscripción:** con créditos gratuitos y fuera de las cuentas personales (13, 14 B y 15 van
   contra cuentas a nombre de Sergio). Al iniciar la fase se concretan el importe y la caducidad
   de los créditos, el tenant y un perfil aislado de `az` propio (`AZURE_CONFIG_DIR`).
 - **Recursos que pueden quedarse:** a diferencia de las otras fases, aquí se mantienen creados
@@ -284,21 +288,20 @@ despliegues.
   dentro de los créditos y con alertas.
 - **Entregables:** las casillas de Azure cerradas, con su resultado en el doc de cada fase; una
   **tabla de costes de Azure** (pasivo por día y activo por operación de cada recurso) que decide
-  qué es coste 0 y qué se crea y se borra en las fases 13 B–15; la política de limpieza diseñada y
+  qué es coste 0 y qué se crea y se borra en las fases 13, 14 B y 15; la política de limpieza diseñada y
   probada en Azure; y las lecciones en [lecciones-aprendidas.md](lecciones-aprendidas.md).
 - **Riesgo que hay que resolver al iniciar:** el estado de Terraform de Azure es local y único. Con
-  dos suscripciones (13 A y 14) hay que separarlo (un `terraform workspace` o un estado por
+  dos suscripciones (14 A y 14 B) hay que separarlo (un `terraform workspace` o un estado por
   suscripción), para que el `plan` de una no proponga borrar lo de la otra.
 - **Cubre:** FinOps con números reales (coste pasivo frente a activo), validación en la nube y
   equivalencias con lo medido.
 
 <a id="fase-13--despliegue-en-aws-producción-principal"></a>
 
-## Fase 13 B · Despliegue en AWS (nube principal de Genaipocs)
+## Fase 13 · Despliegue en AWS (nube principal de Genaipocs)
 
 **Objetivo:** llevar todo a la nube de Genaipocs con IaC y CI/CD, en un entorno efímero y con un
-máximo de 10 € ([presupuesto](#presupuesto-despliegues)). En los docs anteriores al checkpoint
-P→13, "fase 13" es esta 13 B.
+máximo de 10 € ([presupuesto](#presupuesto-despliegues)). Va después de la 14 A.
 
 - **Aprenderás:**
   - Terraform en AWS (los módulos ya existen con lo caro en `*_enabled = false`).
@@ -312,7 +315,7 @@ P→13, "fase 13" es esta 13 B.
     `release-gate` como condición. **Sin entorno de producción** (checkpoint P→13): un único
     entorno efímero; las etapas dev → pro se modelan en el pipeline (entornos de GitHub con
     aprobación) sobre ese mismo entorno.
-  - **Política de limpieza de AWS** en la primera subfase, con lo diseñado en la 13 A.
+  - **Política de limpieza de AWS** en la primera subfase, con lo diseñado en la 14 A.
   - **Ecosistema nativo de AWS (compromiso del plan):** un ejemplo pequeño con **CDK** y otro con
     **CodeBuild `buildspec.yml`**, para comparar con Bicep y Azure Pipelines.
 - **Entregables:** infraestructura reproducible y pipeline de despliegue con gates de evals.
@@ -370,11 +373,14 @@ P→13, "fase 13" es esta 13 B.
     `GUARDRAILS__PII=aws`) y política `case-reviewer` para la consola de operaciones (9.P1).
   - AgentCore Evaluations con el agente desplegado y el canal de evaluación (12.P5–12.P6).
 
-## Fase 14 · Despliegue espejo en Azure
+<a id="fase-14--despliegue-espejo-en-azure"></a>
+
+## Fase 14 B · Despliegue espejo en Azure
 
 **Objetivo:** el mismo sistema en el terreno de Sergio, para dominar la traducción en ambos sentidos.
 En la suscripción personal, efímero y con un máximo de 10 € ([presupuesto](#presupuesto-despliegues)),
-partiendo de lo medido en la 13 A (tabla de costes, lecciones y política de limpieza de Azure).
+partiendo de lo medido en la 14 A (tabla de costes, lecciones y política de limpieza de Azure). En
+los docs anteriores al checkpoint P→13, "fase 14" es esta 14 B.
 
 - **Aprenderás:**
   - **Cómputo:** Container Apps frente a **AKS** (efímero), Functions.
@@ -388,7 +394,7 @@ partiendo de lo medido en la 13 A (tabla de costes, lecciones y política de lim
 - **Heredado:** App Registrations como código con `azuread` y OBO de extremo a extremo (fase 6,
   decisión del 18-10-2026: nada a mano en el tenant), `apim_enabled`, colas en Service Bus con
   `ORCHESTRATOR__BROKER=servicebus` (fase 9), Container Apps + KEDA `azure-servicebus` (fase 10),
-  tokens de servicio de Entra ID para A2A (fase 9), `--forwarded-allow-ips` como en la 13 B. Del
+  tokens de servicio de Entra ID para A2A (fase 9), `--forwarded-allow-ips` como en la 13. Del
   checkpoint G→13: la subida incremental de blobs del carril A (`upload_if_changed`) ya está
   probada contra Azurite, pero no la identidad gestionada ni RBAC; y `azurerm` no puede apuntar a
   ningún emulador, así que el primer `plan` de Azure es el real. Del checkpoint G→13 B: los
@@ -399,7 +405,7 @@ partiendo de lo medido en la 13 A (tabla de costes, lecciones y política de lim
   B de retrieval y Cosmos DB en red privada (hasta aquí, públicos solo para una IP; 4.P); OAuth
   saliente con el credential manager de APIM y la página de vinculación con login (6.P3); los hilos
   de los sabores de código en PostgreSQL o Cosmos DB junto a la memoria de Foundry (7.P); Azure
-  Language en F0 (corta con `429` al agotarse; el tier S, solo si la 13 A demuestra que hace falta,
+  Language en F0 (corta con `429` al agotarse; el tier S, solo si la 14 A demuestra que hace falta,
   8.P); Entra ID delante de `decide` de
   Durable Functions y la interfaz web de operaciones (9.P); y la evaluación continua de Foundry con
   el agente publicado (12.P5).

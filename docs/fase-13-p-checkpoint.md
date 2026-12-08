@@ -8,7 +8,7 @@ aplazó a los despliegues. Sin código de producto ni coste. Rama `fase/p-13` (0
 |---|---|---|
 | P→13.1 | `afe1946` | Índice del README (español e inglés): `0.G`…`12.G` pasan a `G.0`…`G.12`, la fila P se parte en una fila por pasada (`P.2`…`P.12`) y las fases 13, 14, 15 y 16+ tienen fila propia |
 | P→13.2 | `df8c755` | Coherencia del plan tras la pasada P: lo aplazado a los despliegues, en el "Heredado" de las fases 13–15; estado de la pasada en los conectores y en pendientes; fila P de `AGENTS.md` acortada |
-| P→13.3 | (este commit) | **Cambio del plan:** la fase 13 se parte en 13 A (pendientes de Azure en una suscripción con créditos) y 13 B (AWS); presupuesto de 10 € por fase en las cuentas personales y política de limpieza; checkpoints renombrados en el índice (`12→G`, `G→P A`, `G→P B`) |
+| P→13.3 | `c902ba1` + (este commit) | **Cambio del plan:** la fase 14 se parte en 14 A (pendientes de Azure en una suscripción con créditos, antes de la 13) y 14 B (despliegue espejo); presupuesto de 10 € por fase en las cuentas personales y política de limpieza; checkpoints renombrados en el índice (`12→G`, `G→P A`, `G→P B`) |
 | Cierre | pendiente | Este doc completo, preguntas y respuestas y estado |
 
 ## 1. Qué se construyó
@@ -44,29 +44,34 @@ aplazó a los despliegues. Sin código de producto ni coste. Rama `fase/p-13` (0
   - `AGENTS.md`: la fila P (una celda con nueve pasadas) se acorta a la lista y el enlace al
     resumen de cada una en el plan; nueva fila `P→13`.
 - **P→13.3. Cambio del plan** (decisiones de Sergio del 08-12-2026):
-  - **Fase 13 partida en dos.** La **13 A** recorre los pendientes de Azure (fases 2–12 y pasada
+  - **Fase 14 partida en dos.** La **14 A** recorre los pendientes de Azure (fases 2–12 y pasada
     P) en una **suscripción con créditos gratuitos**, fuera de las cuentas personales. Ahí los
     recursos pueden quedarse para medir su coste **pasivo** (solo por existir) y **activo** (por
-    uso), aprender lecciones y resolver dudas antes de gastar dinero propio. La **13 B** es la
-    antigua fase 13 (despliegue en AWS). En los docs anteriores, "fase 13" es la 13 B.
-  - **Presupuesto nuevo.** Las fases 13 B (AWS), 14 (Azure) y 15 (GCP) usan las cuentas personales
+    uso), aprender lecciones y resolver dudas antes de gastar dinero propio. La **14 B** es la
+    antigua fase 14 (despliegue espejo en Azure). En los docs anteriores, "fase 14" es la 14 B.
+  - **Orden de ejecución: 14 A → 13 → 14 B → 15.** Primero se planteó partir la 13 (13 A en Azure
+    y 13 B en AWS) y después intercambiar los números (Azure a la 13 y AWS a la 14). Se descartó
+    porque hay ~140 menciones de "fase 13" (AWS) y "fase 14" (Azure) en 30 docs y ~49 en código,
+    Terraform y tests. Además, los commits y las PR ya fusionadas no se pueden reescribir, así que
+    los números cambiarían de significado y la historia quedaría ambigua. Con 14 A y 14 B, "13"
+    sigue siendo AWS y "14" sigue siendo Azure; solo se pierde el orden numérico de ejecución.
+  - **Presupuesto nuevo.** Las fases 13 (AWS), 14 B (Azure) y 15 (GCP) usan las cuentas personales
     de Sergio, de pago por uso con su tarjeta, con **10 € como máximo por fase** (30 € en total).
     Sustituye a los 200 $ + 100 $ + 100 $ de antes.
   - **Sin entorno de producción.** Es un repo para aprender: nada se mantiene levantado en el
-    tiempo. En la 13 B, las etapas dev → pro del pipeline se modelan sobre un único entorno
-    efímero.
+    tiempo. En la 13, las etapas dev → pro del pipeline se modelan sobre un único entorno efímero.
   - **Política de limpieza con Terraform** para lo que no es gratuito: una capa base de coste 0,
     una capa efímera detrás de `*_enabled` que se aplica y se destruye en cada sesión, una red de
     seguridad (caducidad, barrido programado y acción del presupuesto) y un inventario al cerrar.
-    Se diseña en la 13 A con la tabla de costes; cada fase de despliegue la implementa en su
+    Se diseña en la 14 A con la tabla de costes; cada fase de despliegue la implementa en su
     primera subfase.
-  - **Riesgo detectado:** el estado de Terraform de Azure es local y único, y la 13 A y la 14 van
+  - **Riesgo detectado:** el estado de Terraform de Azure es local y único, y la 14 A y la 14 B van
     contra suscripciones distintas. Hay que separarlo (workspace o estado por suscripción) al
-    iniciar la 13 A.
+    iniciar la 14 A.
   - **Nombres en el índice:** `12→13` pasa a `12→G` (es el checkpoint que prepara la pasada GCP),
     y `G→13` / `G→13 B` pasan a `G→P A` / `G→P B` (están entre la pasada G y la P). Los docs y sus
     títulos conservan el nombre original.
-  - Dónde queda: [plan](plan-fases.md#presupuesto-despliegues) (sección nueva y fases 13 A, 13 B,
-    14 y 15), [preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#2-qué-significa-para-el-plan),
+  - Dónde queda: [plan](plan-fases.md#presupuesto-despliegues) (sección nueva y fases 14 A, 13,
+    14 B y 15), [preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#2-qué-significa-para-el-plan),
     [pendientes-cloud.md](pendientes-cloud.md), la regla de coste de `AGENTS.md` y la instrucción de
     Terraform.
