@@ -130,7 +130,7 @@ async def test_a_failing_leader_fails_its_followers_and_frees_the_key() -> None:
 
 @pytest.mark.parametrize(
     ("embeddings", "threshold", "expected"),
-    [("hashing", None, 0.55), ("azure", 0.88, 0.88), ("azure", None, None)],
+    [("hashing", None, 0.55), ("azure", 0.88, 0.88), ("bedrock", None, None)],
     ids=["calibrated", "explicit", "uncalibrated"],
 )
 def test_threshold_comes_from_the_calibration_for_those_embeddings(

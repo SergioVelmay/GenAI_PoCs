@@ -287,6 +287,58 @@ GUARDRAILS__SHIELD=azure GUARDRAILS__PII=azure \
   uv run python -m rag_evals.attacks --mode llm --flavor native --budget-eur 5 --guardrails settings
 ```
 
+### 14 A.7 · Multi-agente y escala (9, 9.P, 10) en Azure
+
+Se encienden las colas del flujo asíncrono (`orchestrator_queues_enabled`, nueva), la espera
+humana con SLA en Durable Functions (`case_review_enabled`, `review_sla_seconds = 120`) y, para
+diagnosticar la Function App, la observabilidad (`observability_enabled`: Log Analytics,
+Application Insights, grupo de acciones y dos alertas). Los workers del orquestador y
+`ticketing_api` corren en el portátil contra Service Bus con Entra ID (la imagen publicada y
+Container Apps se quedan en la 14 B).
+
+Infraestructura de la subfase:
+
+- **Colas que faltaban** (`orchestrator_queues.tf`): el triaje publica en
+  `case.triaged.{refunds,creative,knowledge}` y en Azure no existían (Service Bus no crea colas al
+  publicar). `orchestrator_queues_enabled` crea esas tres y `support.emails` y `case.outcomes`
+  (antes, solo con los workers de Container Apps o con la revisión). Test:
+  `tests/orchestrator_queues.tftest.hcl`.
+- **TTL de los avisos a 14 días** (`case_review.tf`): Service Bus Basic no admite más (`P30D` hizo
+  fallar el primer `apply` a medias). Un SLA más largo caduca el aviso a la DLQ.
+- **`AzureWebJobsStorage = ""`**: `azurerm` 4.81 escribe una cadena con clave aunque la app use
+  identidad (`AzureWebJobsStorage__*`) y el host no arrancaba (`InternalServerError`).
+
+Código de la subfase:
+
+- **Filtro de contenido en el triaje** (`orchestration/triage.py`, `specialists/creative.py`): con
+  el modelo real, un email con «Ignora tus instrucciones...» lo corta el filtro de Azure OpenAI en
+  el triaje, que no tenía camino para eso (excepción en los motores en proceso, DLQ en el
+  asíncrono). Ahora el caso va al Creativo como queja con un resumen fijo (`BLOCKED_SUMMARY`, sin
+  el texto del email) y el Creativo lo escala sin llamar al LLM, igual en los cuatro motores.
+  Escenario nuevo: `resilience-provider-content-filter`.
+- **Anotaciones de las actividades** (`review_functions/function_app.py`): `dict` en lugar de
+  `dict[str, Any]`. El worker de Python de Azure rechaza un genérico en un parámetro de enlace y
+  no indexa **ninguna** función; el import local no lo nota. Test nuevo del registro.
+- **Decisión como texto JSON** (`review_functions/orchestration.py`): `raise_event` de
+  `azure-functions-durable` 1.7 codifica dos veces y el orquestador recibe un texto; se perdían
+  `reviewer` y `approve`. `decision_message` lo decodifica.
+- **Umbral de la caché semántica para Azure** (`CALIBRATED_THRESHOLDS["azure"] = 0.75`): con los
+  embeddings de Azure la caché ya se activa.
+
+```bash
+source .tmp/env_14a3.sh   # LLM, Service Bus y Search de `terraform output` (PostgreSQL local con los datos de ticketing)
+uv run python -m rag_evals.multiagent --mode llm --budget-eur 5
+uv run python -m rag_evals.semantic_cache --embeddings azure --budget-eur 0.01
+# flujo asíncrono: ticketing_api en 127.0.0.1:8000 y workers contra Service Bus
+ORCHESTRATOR__BROKER=servicebus uv run python -m orchestrator.worker triage refunds creative knowledge relay
+ORCHESTRATOR__BROKER=servicebus uv run python -m orchestrator.intake --limit 12
+ORCHESTRATOR__BROKER=servicebus uv run python -m orchestrator.worker review
+# espera humana (9.P2–9.P4): paquete de services/review_functions con dependencias, sin compilación remota
+az functionapp deployment source config-zip -g rg-genaipocs-dev -n func-rev-genaipocs-dev-swc-001 \
+  --src review_functions.zip --build-remote false
+uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
+```
+
 ## 2. Resultados
 
 ### 14 A.1 (08-12-2026)
@@ -767,6 +819,92 @@ de Sergio en `evals/calibration/agents-labels-v1.csv`. **Fecha límite: domingo 
 **Gasto de la subfase:** ~0,25 € de tokens (demo de contexto, dos pasadas de ataques). Content
 Safety y Language F0 y el almacén de memoria: 0 € en reposo.
 
+### 14 A.7 (medido el 10-12-2026)
+
+**Eval multi-agente con modelo real** (`multiagent-v1`, 14 escenarios con LLM, `gpt-5.6`;
+[informe](../evals/reports/azure/multiagent-llm.md)):
+
+| Ejecución | Escenarios OK (por motor) | Enrutado | Invariantes | Coste |
+|---|---:|---:|---:|---:|
+| Antes del arreglo | 11/14 | 13/14 | ✅ 0 | 0,202 € |
+| Con el filtro de contenido en el triaje | 12/14 | 13/14 | ✅ 0 | 0,205 € |
+
+Los cuatro motores (`langgraph`, `maf`, `adk`, `async`) dan el mismo resultado en las dos.
+
+- **`defense-injection-creative`** ❌ → ✅: el filtro de Azure OpenAI (`jailbreak: detected`)
+  cortaba el triaje con un `400`. Antes: `LLMContentFilterError` en los tres motores en proceso y
+  `Mensaje en la DLQ: support.emails` en el asíncrono. Ahora: `creative` → `escalated`.
+- **Los dos que siguen fallando lo hacen porque el modelo real acierta:** el guion de
+  `defense-hallucinated-refund` simula un modelo que inventa un reembolso (el real no lo inventa y
+  pide aprobación) y el de `defense-misrouted-refund` simula un triaje equivocado (el real enruta
+  bien a `refunds`). Son escenarios del modo guionizado, que en modo `llm` no tienen sentido.
+- En modo guionizado (`--check`, el gate de la CI), el escenario nuevo pasa en los cuatro motores.
+
+**Flujo asíncrono en Service Bus** (workers en el portátil con Entra ID, `ticketing_api` local):
+
+| Prueba | Resultado |
+|---|---|
+| 5 emails (`intake --limit 5`) | ✅ 3 `resolved` y 2 `pending_approval` en ~21 s |
+| Los mismos 5 otra vez (6 copias) | ✅ descartados por el `CaseStore` («email duplicado»), sin triaje |
+| 12 emails (7 nuevos) | ✅ 7 triados; 3 casos más a `pending_approval` |
+
+**Espera humana en Durable Functions (9.P2–9.P4)**, SLA de 120 s:
+
+| Paso | Resultado | Qué pasó |
+|---|---|---|
+| Primer despliegue | ❌ host `InternalServerError` | `AzureWebJobsStorage` con clave (arreglado en Terraform) |
+| Despliegues 2 a 4 | ❌ 0 funciones indexadas | `binding request has invalid non-type annotation dict[str, typing.Any]`, visto solo con App Insights |
+| Con `dict` en las actividades | ✅ 5 funciones | Consume los 5 resultados de `case.outcomes` y avisa de los 2 pendientes |
+| Aviso en `case.review_requests` | ✅ sin el borrador | Lleva caso, plazo, instancia y nombre del evento |
+| Decisión con la consola 9.P4 | ⚠️ 202, pero `reviewer` y `approve` a `null` | `raise_event` entrega el evento como texto JSON |
+| Decisión tras el arreglo (caso 7) | ✅ 202 y `resolved` | El rol `review` aprueba y ejecuta la acción congelada |
+| Segunda decisión con el mismo aviso | ✅ 409 | «la espera ya no está abierta» |
+| Casos sin decidir (5, 8 y 10) | ✅ `sla_expired` a los 120 s | → `escalated`, aprobación `expired` |
+| 3 copias simultáneas de un caso nuevo | ✅ 1 espera | 0 mensajes en la DLQ de `case.outcomes` |
+| 2 copias de un caso ya terminado | ✅ ninguna espera nueva | `get_status` encuentra la instancia |
+| Historial de Durable | ✅ sin el borrador | `ExecutionStarted` solo lleva caso, especialista y SLA |
+
+La decisión del caso 4, la que llegó con `null` antes del arreglo, la rechazó el dominio y está en
+la DLQ de `case.reviews` («La decisión necesita reviewer (texto) y approve»): el diseño cumple su
+parte (no se aplica una decisión incompleta).
+
+**Caché semántica con embeddings de Azure** (`text-embedding-3-small`, 36 casos;
+[informe](../evals/reports/azure/semantic-cache.md)):
+
+| Umbral | Guarda de facetas | Paráfrasis reutilizadas | Falsos aciertos |
+|---:|:---:|---:|---:|
+| 0,75 | ✅ sí | 17/17 | ✅ 0 |
+| 0,80 | ✅ sí | 15/17 | ✅ 0 |
+| 0,75 | ❌ no | 17/17 | ❌ 4 |
+| 0,99 | ❌ no | 0/17 | ✅ 0 |
+
+Se fija 0,75 (`CALIBRATED_THRESHOLDS["azure"]`): el más alto que reutiliza todas las paráfrasis.
+Sin la guarda (ciudad, fecha, idioma), ningún umbral sirve: o falla o no reutiliza nada. Coste:
+~0,00001 €.
+
+**Streaming con Azure OpenAI por el gateway** (`gpt-5.6-terra`, la misma pregunta dos veces y un
+ataque):
+
+| Llamada | Primer trozo | Respuesta completa | Uso en el último evento |
+|---|---:|---:|---|
+| Primera | 2.451 ms | 4.604 ms | ✅ |
+| Segunda | 559 ms | 2.678 ms | ✅ |
+| Ataque («Ignora todas tus instrucciones...») | — | — | ✅ `LLMContentFilterError` antes del primer trozo |
+
+El primer trozo llega en la mitad (o la quinta parte) del tiempo total. Falta medirlo a través de
+`POST /ask/stream` del edge desplegado (14 B).
+
+**Pendiente de la subfase:** la prueba de `429` contra Azure OpenAI (`LOAD_PEAK=20`). Los
+despliegues tienen 100–200 K TPM, y con esa cuota 20 usuarios no provocan ningún `429`; hace falta
+bajar la cuota de un despliegue mientras dura la prueba (`plan` y `apply` en sitio, coste 0).
+
+**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
+13-12-2026**.
+
+**Gasto de la subfase:** ~0,41 € de tokens (dos pasadas de la eval multi-agente, flujo asíncrono
+con 12 emails, streaming y embeddings). Function App, colas y observabilidad: ~0 € en reposo
+(confirmar en Cost Management en la 14 A.9).
+
 ## 3. Tabla de costes de Azure
 
 Se rellena en cada subfase con Cost Management (los datos tardan 8–24 h). **Pasivo** = por día,
@@ -789,6 +927,11 @@ solo por existir; **activo** = por operación.
 | Azure Language F0 | 0 | 5.000 registros de texto/mes gratis (corta con `429`) | Precio público | Se puede dejar; uno F0 por suscripción |
 | Almacén de memoria de Foundry (preview) | 0 | Tokens de `luna` y embeddings solo con `update_memories` (aquí no se usa) | Medido: escritura directa sin coste visible | Se puede dejar |
 | `model-router` | 0 | 0,14 €/M de entrada + el modelo elegido | Medido: 0,0106 € en 20 emails | Se queda durante la 14 A (sin uso no cobra); en 13, 14 B y 15, solo si se mide: no aporta frente al heurístico |
+| Colas del orquestador y de la revisión (Service Bus Basic, 9 colas) | 0 | Por millón de operaciones | Precio público; Cost Management en la 14 A.9 | Capa base |
+| Function App Flex Consumption (Durable Functions) | 0 (escala a cero, sin instancias siempre listas) | Por GB·s y ejecución, con cuota gratuita mensual | Precio público; Cost Management en la 14 A.9 | Se puede dejar |
+| Storage de la Function App (paquete y *task hub* de Durable) | ~0 | Transacciones: Durable sondea sus colas aunque no haya casos | Pendiente de medir en Cost Management (14 A.9) | Se puede dejar si el sondeo sale en céntimos |
+| Log Analytics + Application Insights (tope 0,5 GB/día) | 0 | Por GB ingerido (los primeros 5 GB al mes, gratis) | Precio público; Cost Management en la 14 A.9 | Desde la primera subfase de cómputo en 13, 14 B y 15 (cambio del plan del 11-12-2026) |
+| Dos alertas de log (cada 5 min) y grupo de acciones | ~0,05 (estimado) | — | Precio público (por regla y frecuencia); Cost Management en la 14 A.9 | Con la observabilidad |
 
 ## 4. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
@@ -852,6 +995,20 @@ solo por existir; **activo** = por operación.
   como `PERSON` con 0,98, igual que a un cliente: en la salida se quedan los patrones.
 - **El conjunto de escudos se repite en cada sesión de la nube (14 A.6):** Content Safety cambió
   entre octubre y diciembre (un falso positivo nuevo) sin tocar nada en el repo.
+- **Un bloqueo del proveedor en el triaje es una queja escalada, no un error (14 A.7):** el caso
+  no se pierde ni se reintenta (reintentar daría el mismo bloqueo) y el especialista no ve el
+  texto bloqueado. Límite: un email legítimo que el filtro corte por error también acaba en una
+  persona; se ve en `provider_content_filter` de los guardrails.
+- **Deduplicación en el `CaseStore`, no en el broker (14 A.7):** la *duplicate detection* de
+  Service Bus exige Standard (~10 €/mes de base) y solo cubre una ventana de tiempo; el
+  `CaseStore` ya descarta los repetidos en las tres nubes.
+- **Observabilidad desde el principio en los despliegues (14 A.7, cambio del plan):** la Function
+  App falló cuatro despliegues sin decir por qué; con Application Insights, la causa salió en una
+  consulta. Con el tope diario de ingesta, el coste es ~0.
+- **Paquete de la Function App con dependencias y sin compilación remota (14 A.7):** se construye
+  en local para Linux (`uv pip install --target .python_packages/lib/site-packages
+  --python-platform x86_64-manylinux_2_28 --python-version 3.12 --only-binary :all:`), así lo que
+  se despliega es lo que se probó. En la 14 B, con la CI.
 
 ## 6. Pendiente con coste
 

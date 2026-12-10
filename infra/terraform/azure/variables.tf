@@ -381,6 +381,12 @@ variable "queue_workers_enabled" {
   default     = false
 }
 
+variable "orchestrator_queues_enabled" {
+  description = "14 A.7: colas del flujo asíncrono del orquestador (support.emails, case.triaged.* y case.outcomes) sin los workers de Container Apps. Coste por operación."
+  type        = bool
+  default     = false
+}
+
 variable "queue_worker_image" {
   description = "Imagen del orquestador (services/orchestrator/Dockerfile) en un registro accesible (fase 14)."
   type        = string

@@ -10,8 +10,9 @@ locals {
   queue_workers = var.queue_workers_enabled ? 1 : 0
 }
 
+# También sin workers, con orchestrator_queues_enabled (14 A.7, orchestrator_queues.tf).
 resource "azurerm_servicebus_queue" "support_emails" {
-  count                                = local.queue_workers
+  count                                = local.orchestrator_queues_on ? 1 : 0
   name                                 = "support.emails"
   namespace_id                         = azurerm_servicebus_namespace.main.id
   max_delivery_count                   = var.max_deliveries

@@ -59,6 +59,10 @@ apim_enabled = false
 queue_workers_enabled = false
 # queue_worker_image  = "<registro>.azurecr.io/genaipocs-agents:<versión>"
 
+# 14 A.7: solo las colas del flujo asíncrono (support.emails, case.triaged.*, case.outcomes), para
+# ejecutar los workers desde el portátil con Entra ID (por operación, ~0 € en reposo).
+orchestrator_queues_enabled = false
+
 # Fase 11.7: Application Insights + Log Analytics + alertas (pago por GB, tope diario).
 observability_enabled      = false
 observability_daily_cap_gb = 0.5

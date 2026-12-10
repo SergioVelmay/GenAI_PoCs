@@ -36,14 +36,19 @@ locals {
 # ---------- Colas (Service Bus Basic: colas sí; topics no) ----------
 
 resource "azurerm_servicebus_queue" "case_review" {
-  for_each                             = var.case_review_enabled ? local.case_review_queues : {}
+  # case.outcomes también con las colas del orquestador (14 A.7): es la salida del flujo asíncrono.
+  for_each = merge(
+    var.case_review_enabled ? local.case_review_queues : {},
+    local.orchestrator_queues_on ? { outcomes = local.case_review_queues.outcomes } : {},
+  )
   name                                 = each.value
   namespace_id                         = azurerm_servicebus_namespace.main.id
   max_delivery_count                   = var.max_deliveries
   lock_duration                        = "PT1M" # Arrancar una orquestación o publicar tarda ms.
   dead_lettering_on_message_expiration = true
-  # Los avisos a operaciones viven lo que dura el plazo máximo (30 días); el resto, lo de siempre.
-  default_message_ttl = each.key == "review_requests" ? "P30D" : null
+  # Los avisos a operaciones viven 14 días, el máximo de Basic (14 A.7: con P30D, `400` en el apply).
+  # Con un plazo mayor, el aviso caduca antes y pasa a la DLQ (dead_lettering_on_message_expiration).
+  default_message_ttl = each.key == "review_requests" ? "P14D" : null
 }
 
 # ---------- Identidad de la app (asignada por el usuario) ----------
@@ -164,11 +169,14 @@ resource "azurerm_function_app_flex_consumption" "review" {
     identity_ids = [azurerm_user_assigned_identity.review[0].id]
   }
 
-  # Con identidad, el proveedor no escribe AzureWebJobsStorage: van aquí las conexiones por
-  # identidad (<PREFIJO>__accountName / __fullyQualifiedNamespace + credential + clientId). Durable
-  # no admite managedIdentityResourceId: con identidad del usuario, clientId.
+  # Conexiones por identidad (<PREFIJO>__accountName / __fullyQualifiedNamespace + credential +
+  # clientId). Durable no admite managedIdentityResourceId: con identidad del usuario, clientId.
+  # AzureWebJobsStorage vacío a propósito (14 A.7): el proveedor 4.81 lo escribe con una cadena con
+  # AccountKey aunque el Storage no admite claves, el host le da prioridad sobre __accountName y no
+  # arranca (InternalServerError, ninguna función cargada).
   app_settings = merge(
     {
+      AzureWebJobsStorage                 = ""
       AzureWebJobsStorage__accountName    = azurerm_storage_account.review[0].name
       AzureWebJobsStorage__credential     = "managedidentity"
       AzureWebJobsStorage__clientId       = azurerm_user_assigned_identity.review[0].client_id

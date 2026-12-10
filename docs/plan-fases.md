@@ -268,6 +268,14 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
   - **Comprobación al cerrar la sesión:** inventario desde la CLI
     ([preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#5-inventario-desde-la-cli)) que confirme
     que solo queda lo de coste 0.
+- **Observabilidad desde la primera subfase** (**cambio del plan**, decisión de Sergio del
+  11-12-2026, tras la 14 A.7): en las fases 13, 14 B y 15, `observability_enabled = true` va con la
+  primera subfase que despliega cómputo, no al final, con su tope de ingesta (Azure:
+  `observability_daily_cap_gb`; AWS: retención corta de los grupos de logs; GCP: retención y
+  exclusiones de logs). Motivo: en la 14 A.7 la Function App de Durable Functions no indexaba
+  ninguna función y, sin Application Insights, Flex Consumption no guarda el error del worker de
+  Python; con los logs activados, la causa salió en una consulta. Coste: ~0 € con el tope (Log
+  Analytics y App Insights cobran por GB ingerido; lo medido, en la tabla de costes de la 14 A.9).
 
 ## Fase 14 A · Azure con créditos: recorrido de los pendientes
 

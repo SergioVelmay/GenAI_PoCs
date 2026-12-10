@@ -104,8 +104,8 @@ run "queues_use_the_domain_topic_names" {
   }
 
   assert {
-    condition     = azurerm_servicebus_queue.case_review["review_requests"].default_message_ttl == "P30D"
-    error_message = "Un aviso a operaciones vive lo que el plazo máximo (30 días)."
+    condition     = azurerm_servicebus_queue.case_review["review_requests"].default_message_ttl == "P14D"
+    error_message = "Un aviso a operaciones vive 14 días, el máximo de Service Bus Basic (con P30D, 400 en el apply; 14 A.7)."
   }
 }
 
@@ -143,7 +143,8 @@ run "flex_consumption_app_without_keys" {
       && azurerm_function_app_flex_consumption.review[0].app_settings["AzureWebJobsStorage__clientId"] == "00000000-0000-0000-0000-000000000005"
       && azurerm_function_app_flex_consumption.review[0].app_settings["SERVICEBUS__fullyQualifiedNamespace"] == "sb-genaipocs-dev-swc-001.servicebus.windows.net"
       && azurerm_function_app_flex_consumption.review[0].app_settings["SERVICEBUS__credential"] == "managedidentity"
-      && !contains(keys(azurerm_function_app_flex_consumption.review[0].app_settings), "AzureWebJobsStorage")
+      # Vacío a propósito (14 A.7): azurerm 4.81 escribe aquí una cadena con clave y el host no arranca.
+      && azurerm_function_app_flex_consumption.review[0].app_settings["AzureWebJobsStorage"] == ""
     )
     error_message = "Conexiones por identidad (prefijos AzureWebJobsStorage y SERVICEBUS de function_app.py), sin connection strings."
   }
