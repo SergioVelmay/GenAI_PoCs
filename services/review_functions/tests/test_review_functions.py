@@ -7,6 +7,7 @@ import importlib.util
 import inspect
 import json
 import sys
+import typing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -98,7 +99,18 @@ def test_a_reviewer_cannot_redirect_the_decision_or_add_fields() -> None:
     assert set(message) == {"kind", "case_id", "reviewer", "approve", "note", "correlation_id"}
 
 
-@pytest.mark.parametrize("decision", ["sí", None, 1, ["ops-ana", True]])
+def test_a_decision_that_arrives_as_json_text_keeps_its_fields() -> None:
+    """Azure (14 A.7): `raise_event` codifica dos veces y el evento llega como texto JSON."""
+    context = FakeReviewContext(CASE, NOW)
+    decision = json.dumps({"reviewer": "ops-ana", "approve": True, "note": ""})
+
+    run_case_review(context, winner="decision", decision=decision)
+
+    message = context.activities[-1].input
+    assert (message["reviewer"], message["approve"]) == ("ops-ana", True)
+
+
+@pytest.mark.parametrize("decision", ["sí", "[1]", "{", None, 1, ["ops-ana", True]])
 def test_a_malformed_decision_is_forwarded_for_the_domain_to_reject(decision: Any) -> None:
     context = FakeReviewContext(CASE, NOW)
 
@@ -257,6 +269,18 @@ def test_the_app_wires_the_names_the_orchestrator_calls() -> None:
     assert http["route"] == "reviews/{case_id}"
     assert [getattr(m, "value", m) for m in http["methods"]] == ["POST"]
     assert str(http["authLevel"]).lower().endswith("function")
+
+
+def test_every_binding_parameter_has_an_annotation_the_azure_worker_accepts() -> None:
+    """El worker de Python de Azure exige una clase o `func.Out[...]` en cada parámetro: con
+    `dict[str, Any]` no indexa ninguna función de la app (14 A.7) y el import local no falla."""
+    for function in _function_app().app.get_functions():
+        user_function = inspect.unwrap(function.get_user_function())
+        hints = typing.get_type_hints(user_function)
+        for name in inspect.signature(user_function).parameters:
+            annotation = hints[name]
+            accepted = isinstance(annotation, type) or typing.get_origin(annotation) is func.Out
+            assert accepted, (function.get_function_name(), name, annotation)
 
 
 async def test_decide_http_rejects_a_body_that_is_not_json() -> None:

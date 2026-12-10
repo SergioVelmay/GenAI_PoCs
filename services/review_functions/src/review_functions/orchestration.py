@@ -18,6 +18,7 @@ Python puro y tipado con `Protocol`: el contexto real (`DurableOrchestrationCont
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Generator, Mapping
 from datetime import datetime, timedelta
@@ -112,7 +113,17 @@ def review_request(case: CaseToReview, deadline: datetime) -> dict[str, Any]:
 def decision_message(case_id: str, decision: Any) -> dict[str, Any]:
     """Solo `reviewer`, `approve` y `note`, sin validar (lo que falte llega como `None` y el
     dominio lo manda a la DLQ). `kind` y `case_id` los pone la orquestación: un revisor no puede
-    redirigir su decisión a otro caso."""
+    redirigir su decisión a otro caso.
+
+    En Azure la decisión llega como texto JSON y no como objeto (14 A.7): `raise_event` de
+    `azure-functions-durable` 1.7 hace `json.dumps` y la envía otra vez como JSON, y el
+    orquestador solo deshace una codificación. Se decodifica aquí; lo que no sea un objeto
+    sigue sin campos."""
+    if isinstance(decision, str):
+        try:
+            decision = json.loads(decision)
+        except ValueError:
+            decision = None
     fields: Mapping[str, Any] = decision if isinstance(decision, Mapping) else {}
     return {
         "kind": REVIEW_DECISION,
