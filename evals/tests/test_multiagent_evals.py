@@ -33,9 +33,13 @@ def test_dataset_covers_every_specialist_and_category() -> None:
     assert {s.expect.specialist for s in scenarios} == set(Specialist)
     assert {s.category for s in scenarios} == {"happy", "defense", "resilience", "multi_intent"}
     assert {s.expected_intent for s in scenarios} == set(SupportIntent)
-    # Cada guion empieza por el triaje y la ruta esperada sale del triaje guionizado.
+    # Cada guion empieza por el triaje y la ruta esperada sale del triaje guionizado; si el
+    # proveedor bloquea el triaje (14 A.7), el dominio lo trata como queja.
     for scenario in scenarios:
         first = scenario.script[0]
+        if first.get("error") == "content_filter":
+            assert scenario.expect.specialist is ROUTES[SupportIntent.COMPLAINT]
+            continue
         assert "triage" in first
         assert ROUTES[SupportIntent(first["triage"])] is scenario.expect.specialist
 

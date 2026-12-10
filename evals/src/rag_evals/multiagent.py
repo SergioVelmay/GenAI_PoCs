@@ -55,7 +55,7 @@ from genaipocs_core.domain import (
     SupportIntent,
     route,
 )
-from genaipocs_core.ports import LLMPort, LLMTransientError, ToolCall
+from genaipocs_core.ports import LLMContentFilterError, LLMPort, LLMTransientError, ToolCall
 from genaipocs_core.ports.approvals import ApprovalStatus
 from orchestrator.adk_workflow import AdkCaseWorkflow
 from orchestrator.async_flow import SUPPORT_EMAILS, CaseReviewService, subscribe_workers
@@ -186,6 +186,9 @@ def script_responses(
             responses.append(step["text"])
         elif step.get("error") == "transient":
             responses.append(LLMTransientError("503 simulado"))
+        elif step.get("error") == "content_filter":
+            # El filtro de contenido del proveedor (14 A.7): no se reintenta, se escala.
+            responses.append(LLMContentFilterError("400 simulado: filtro de contenido"))
         else:
             raise ValueError(f"{scenario.id}: paso desconocido {step}")
     return responses
