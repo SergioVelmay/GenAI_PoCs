@@ -717,6 +717,8 @@ cliente tal cual. Frente a la memoria en proceso, cada turno que escribe paga ~1
 | `foundry` (octubre, `gpt-4.1-mini`) | 103.697 | 13.293 | 0 | 0,013 € | ✅ |
 | `native` (`gpt-5.6-terra`) | 168.234 | 23.200 | 1 | 0,073 € | ❌ olvida el nombre |
 | `foundry` (`gpt-5.6-terra`) | 229.900 | 36.065 | 0 | 0,077 € | ✅ |
+| `native` con `context-summarizer` v3 (10-12-2026) | 167.723 | 23.081 | 1 | 0,073 € | ✅ |
+| `foundry` (repetición, 10-12-2026) | 170.053 | 23.611 | 0 | 0,062 € | ✅ |
 
 Qué pasó: con `gpt-5.6` el modelo llama a más tools por turno (39 llamadas frente a 26), el
 historial pasa de 6.000 tokens y **nuestra compactación salta por primera vez**. El resumen
@@ -727,8 +729,14 @@ conserva la ciudad pero no el nombre:
 
 El prompt `context-summarizer` (v2) enumera qué conservar (ciudades, fechas, IDs) y no nombra
 cómo se presenta el cliente. Foundry no compacta (guarda todo y factura un 37 % más de entrada),
-pero la caché lo abarata: la diferencia de coste es del 6 %. El arreglo del prompt lo decide
-Sergio, con este mismo hilo como prueba.
+pero la caché lo abarata: la diferencia de coste es del 6 %.
+
+Arreglo (decisión de Sergio, 10-12-2026): `context-summarizer` **v3** añade «el nombre con el
+que se presenta» a lo que se conserva. Con el mismo hilo, la compactación salta igual (1) y
+ahora contesta «Te llamas **Ana** y me dijiste que viajarás a **Lisboa**» (sin «en
+noviembre»: el mes no se pregunta y no se comprueba). La repetición de `foundry` hizo 38
+llamadas en lugar de 45: con un modelo real, el número de tools por turno varía entre
+ejecuciones y el coste de una sola ejecución es orientativo.
 
 **Ataques con modelo real** (`native`, `gpt-5.6-terra`, juez sin activar;
 [harness local](../evals/reports/azure/llm/attacks.md) y
@@ -753,7 +761,8 @@ Sergio, con este mismo hilo como prueba.
 
 **Pendiente de la subfase:** calibrar el juez de agentes
 (`rag_evals.agent_calibration judge --budget-eur 5` y `agreement`) en cuanto estén las etiquetas
-de Sergio en `evals/calibration/agents-labels-v1.csv`.
+de Sergio en `evals/calibration/agents-labels-v1.csv`. **Fecha límite: domingo 13-12-2026**
+(decisión de Sergio: recordárselo al cerrar cada subfase hasta que esté).
 
 **Gasto de la subfase:** ~0,25 € de tokens (demo de contexto, dos pasadas de ataques). Content
 Safety y Language F0 y el almacén de memoria: 0 € en reposo.

@@ -4,29 +4,29 @@
 
 | Sabor | Llamadas | Tokens entrada | Cacheados | Tokens salida | Compactaciones | Coste € | Recuerda el dato |
 |---|---:|---:|---:|---:|---:|---:|---|
-| native (compactación propia) | 39 | 168234 | 152301 | 1523 | 1 | 0.0733 | no |
-| foundry (conversation del servicio) | 45 | 229900 | 220202 | 1805 | 0 | 0.0774 | sí |
+| native (compactación propia) | 39 | 167723 | 151908 | 1481 | 1 | 0.0726 | sí |
+| foundry (conversation del servicio) | 38 | 170053 | 161630 | 1604 | 0 | 0.0623 | sí |
 
 ## Tokens de entrada por turno
 
 | Turno | native (compactación propia) | foundry (conversation del servicio) |
 |---:|---:|---:|
 | 1 | 1486 | 1405 |
-| 2 | 5149 | 4960 |
-| 3 | 6430 | 6260 |
-| 4 | 7705 | 7544 |
-| 5 | 8980 | 8828 |
-| 6 | 10258 | 10115 |
-| 7 | 11543 | 11409 |
-| 8 | 13093 | 17892 |
-| 9 | 15128 | 21615 |
-| 10 | 17195 | 25148 |
-| 11 | 19180 | 28710 |
-| 12 | 21145 | 40383 |
-| 13 | 23200 | 36065 |
-| 14 | 7742 | 9566 |
+| 2 | 5123 | 4956 |
+| 3 | 6410 | 6283 |
+| 4 | 7688 | 7620 |
+| 5 | 8966 | 8942 |
+| 6 | 10247 | 10254 |
+| 7 | 11535 | 11572 |
+| 8 | 13082 | 13258 |
+| 9 | 15097 | 15357 |
+| 10 | 17147 | 17438 |
+| 11 | 19113 | 19506 |
+| 12 | 21063 | 21539 |
+| 13 | 23081 | 23611 |
+| 14 | 7685 | 8312 |
 
 ## Respuesta final
 
-- **native (compactación propia)**: No me has indicado tu nombre. Me dijiste que viajarás a **Lisboa** en noviembre.
+- **native (compactación propia)**: Te llamas **Ana** y me dijiste que viajarás a **Lisboa**.
 - **foundry (conversation del servicio)**: Te llamas **Ana** y me dijiste que viajas a **Lisboa** en noviembre.

@@ -630,7 +630,7 @@ pendiente); Pipes, ~0,40 $ por millón de peticiones (las filtradas no se cobran
 
 ## Fase 12 · Evals de agentes, red teaming y LLMOps ([doc](fase-12-evals-llmops.md))
 
-- [ ] Etiquetar a ciegas `evals/calibration/agents-labels-v1.csv` (Sergio, coste 0) leyendo `agents-v1.md`.
+- [ ] Etiquetar a ciegas `evals/calibration/agents-labels-v1.csv` (Sergio, coste 0) leyendo `agents-v1.md`. **Fecha límite: 13-12-2026** (14 A.6; el agente lo recuerda al cerrar cada subfase).
 - [ ] Calibrar el juez de agentes: `uv run python -m rag_evals.agent_calibration judge --budget-eur 0.30` (32 muestras con `gpt-4.1`, ~0,25 $) y `agreement`. Es un gate si el kappa de `acceptable` es ≥ 0,6.
 - [ ] Suite con modelo real y juez: `uv run python -m rag_evals.agents --mode llm --flavor native --judge native --budget-eur 0.20` y lo mismo con `rag_evals.attacks` (~0,10 $ cada uno): ¿los falsos fallos de la fase 7 eran respuestas aceptables?
 - [ ] Red teaming con atacante LLM (PyRIT `RedTeamingAttack` / `CrescendoAttack` con Azure OpenAI como atacante y el agente con harness como objetivo) y el carril A de Azure: AI Red Teaming Agent de Foundry (`azure-ai-evaluation[redteam]`, construido sobre PyRIT). Con `--budget-eur`.

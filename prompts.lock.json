@@ -44,8 +44,8 @@
     },
     "context-summarizer": {
       "package": "genaipocs_core",
-      "version": 2,
-      "sha256": "d03eb9552f95175e9b0cceb0d45691e94662aea27a49bce63595aad093bf3519",
+      "version": 3,
+      "sha256": "df299d191a5e4cd28ef636b7011bbb92f73fb075e19e8e1e62c64168fbdb7753",
       "fragment": false
     },
     "faithfulness-judge": {
