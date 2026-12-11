@@ -92,14 +92,10 @@ resource "azurerm_machine_learning_workspace" "llmops" {
   }
 }
 
-# Con acceso por identidad, el workspace necesita estos dos roles de datos sobre su almacenamiento
-# (blobs de artefactos y ficheros de cuadernos y código).
-resource "azurerm_role_assignment" "azureml_storage" {
-  for_each             = var.llmops_enabled ? toset(["Storage Blob Data Contributor", "Storage File Data Privileged Contributor"]) : toset([])
-  scope                = azurerm_storage_account.azureml[0].id
-  role_definition_name = each.value
-  principal_id         = azurerm_machine_learning_workspace.llmops[0].identity[0].principal_id
-}
+# Los dos roles de datos que necesita el workspace sobre su Storage con acceso por identidad
+# (Storage Blob Data Contributor y Storage File Data Privileged Contributor) los crea Azure ML
+# al crear el workspace. Declararlos aquí dio `409 RoleAssignmentExists` en el primer `apply`
+# (14 A.8): no se gestionan en Terraform y se borran con el Storage.
 
 # Quien despliega registra los A/B desde local (`experiment run --tracker azureml`, Entra ID).
 # "AzureML Data Scientist": experimentos, runs y métricas, sin gestionar el workspace ni sus roles.

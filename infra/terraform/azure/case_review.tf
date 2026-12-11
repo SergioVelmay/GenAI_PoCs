@@ -204,6 +204,10 @@ resource "azurerm_function_app_flex_consumption" "review" {
   ]
 
   lifecycle {
+    # La API descarta los ajustes vacíos: sin esto, cada `plan` proponía volver a poner
+    # AzureWebJobsStorage = "" (14 A.8). Al crear la app sí se envía vacío.
+    ignore_changes = [app_settings["AzureWebJobsStorage"]]
+
     precondition {
       condition     = length(local.review_function_name) <= 32
       error_message = "El nombre de la Function App pasa de 32 caracteres: acorta project/environment."

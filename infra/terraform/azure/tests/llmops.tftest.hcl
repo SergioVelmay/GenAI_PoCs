@@ -65,7 +65,6 @@ run "llmops_disabled_by_default" {
   assert {
     condition = (
       length(azurerm_machine_learning_workspace.llmops) == 0
-      && length(azurerm_role_assignment.azureml_storage) == 0
       && output.azureml_mlflow_tracking_uri == null
     )
     error_message = "Sin llmops_enabled no hay workspace, dependencias, roles ni output."
@@ -95,19 +94,6 @@ run "workspace_is_basic_keyless_and_with_caf_names" {
       && azurerm_storage_account.azureml[0].shared_access_key_enabled == false
     )
     error_message = "Workspace Basic (sin cómputo) y almacenamiento sin claves, con la identidad del workspace."
-  }
-
-  assert {
-    condition     = toset(keys(azurerm_role_assignment.azureml_storage)) == toset(["Storage Blob Data Contributor", "Storage File Data Privileged Contributor"])
-    error_message = "Con acceso por identidad, el workspace necesita los dos roles de datos sobre su Storage."
-  }
-
-  assert {
-    condition = alltrue([
-      for assignment in azurerm_role_assignment.azureml_storage :
-      assignment.principal_id == "00000000-0000-0000-0000-000000000006"
-    ])
-    error_message = "Los roles de datos son para la identidad del workspace."
   }
 
   assert {
