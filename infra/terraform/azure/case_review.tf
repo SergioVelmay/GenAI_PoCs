@@ -204,9 +204,10 @@ resource "azurerm_function_app_flex_consumption" "review" {
   ]
 
   lifecycle {
-    # La API descarta los ajustes vacíos: sin esto, cada `plan` proponía volver a poner
-    # AzureWebJobsStorage = "" (14 A.8). Al crear la app sí se envía vacío.
-    ignore_changes = [app_settings["AzureWebJobsStorage"]]
+    # Sin ignore_changes de AzureWebJobsStorage (14 A.9): la API descarta el ajuste vacío y el
+    # `plan` propone volver a ponerlo siempre, pero ese cambio es la cura. En cada actualización
+    # en sitio, el proveedor 4.81 escribe la cadena con AccountKey si Terraform no envía el vacío;
+    # con ignore_changes (14 A.8) no lo enviaba y el host dejó de arrancar (403 del Storage).
 
     precondition {
       condition     = length(local.review_function_name) <= 32
