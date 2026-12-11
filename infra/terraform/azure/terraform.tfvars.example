@@ -67,6 +67,8 @@ orchestrator_queues_enabled = false
 observability_enabled      = false
 observability_daily_cap_gb = 0.5
 llm_daily_budget_eur       = 20
+# 14 A.8: trazas del agente publicado de Foundry en el mismo Application Insights (pago por GB).
+foundry_tracing_enabled = false
 
 # Pasada 9.P3: espera humana con SLA en Durable Functions (Flex Consumption, ~0 € en reposo). El
 # código se despliega aparte (services/review_functions; pendientes-cloud.md).

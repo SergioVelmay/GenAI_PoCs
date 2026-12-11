@@ -339,6 +339,47 @@ az functionapp deployment source config-zip -g rg-genaipocs-dev -n func-rev-gena
 uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
 ```
 
+### 14 A.8 · Observabilidad y LLMOps (11, 12, 12.P) en Azure
+
+Se encienden el workspace de Azure ML Basic (`llmops_enabled`), el rol de la evaluación continua
+de Foundry (`online_eval_enabled`) y Foundry Tracing (`foundry_tracing_enabled`, nueva: conexión
+`AppInsights` del proyecto de Foundry con `azapi`). La observabilidad ya estaba encendida desde la
+14 A.7. Para la prueba de `429` y la alerta de coste, dos `apply` temporales en sitio (luna a 1 K
+TPM y `llm_daily_budget_eur = 0.1`) y su vuelta atrás.
+
+Infraestructura y configuración de la subfase:
+
+- **Foundry Tracing** (`observability.tf`): la connection string va en `sensitive_body` (no sale
+  en el `plan` y la API no la devuelve). Test: `tests/foundry_tracing.tftest.hcl`.
+- **Roles del Storage de Azure ML, fuera de Terraform** (`llmops.tf`): Azure ML crea los dos roles
+  de datos al crear el workspace y el `apply` dio `409 RoleAssignmentExists`.
+- **`AzureWebJobsStorage` con `ignore_changes`** (`case_review.tf`): la API descarta los ajustes
+  vacíos y cada `plan` lo proponía otra vez.
+- **Collector de Azure** (`infra/otel/collector-azure.yaml`): `cumulativetodelta` en las métricas
+  (ver resultados) y los nombres nuevos de los componentes (`azure_monitor`, `azure_auth`,
+  `resource_detection`; los antiguos daban avisos de alias obsoletos).
+- **Identidad gestionada emulada en local** (`scripts/local_identity_endpoint.py`): el collector
+  corre en Docker y Application Insights solo admite Entra ID. El script hace de endpoint de
+  identidad de App Service con la sesión de `az`: solo escucha en 127.0.0.1, exige una cabecera
+  secreta y solo da tokens de la audiencia de Azure Monitor. Sin service principal ni claves.
+
+```bash
+export LOCAL_IDENTITY_SECRET=$(python -c "import secrets; print(secrets.token_hex(16))")
+uv run python scripts/local_identity_endpoint.py --port 8181 &
+APPLICATIONINSIGHTS_CONNECTION_STRING=$(terraform output -raw appinsights_connection_string) \
+IDENTITY_ENDPOINT=http://host.docker.internal:8181/msi/token IDENTITY_HEADER=$LOCAL_IDENTITY_SECRET \
+  docker run -d -p 127.0.0.1:4317:4317 -p 127.0.0.1:4318:4318 -v "$PWD/infra/otel:/cfg:ro" \
+  -e APPLICATIONINSIGHTS_CONNECTION_STRING -e IDENTITY_ENDPOINT -e IDENTITY_HEADER \
+  otel/opentelemetry-collector-contrib:0.163.1 --config=/cfg/collector-azure.yaml
+uv run python scripts/telemetry_demo.py --rounds 5                     # 0 €: modelos falsos
+uv run python -m rag_evals.llmops.prompts publish --store azure --apply  # 12.P2
+uv sync --all-packages --extra llmops
+LLMOPS__AZUREML_MLFLOW_URI=$(terraform output -raw azureml_mlflow_tracking_uri) \
+  uv run --no-sync python -m rag_evals.llmops.experiment run evals/experiments/harness-on-vs-off.yaml --tracker azureml
+uv run python scripts/provision_foundry_online_eval.py --apply         # 12.P5 (Azure)
+# edge con modelo real y juez online: EDGE__ANSWER_MODE=generative EDGE__ONLINE_EVAL_RATE=1.0 TELEMETRY__EXPORTER=otlp
+```
+
 ## 2. Resultados
 
 ### 14 A.1 (08-12-2026)
@@ -894,9 +935,8 @@ ataque):
 El primer trozo llega en la mitad (o la quinta parte) del tiempo total. Falta medirlo a través de
 `POST /ask/stream` del edge desplegado (14 B).
 
-**Pendiente de la subfase:** la prueba de `429` contra Azure OpenAI (`LOAD_PEAK=20`). Los
-despliegues tienen 100–200 K TPM, y con esa cuota 20 usuarios no provocan ningún `429`; hace falta
-bajar la cuota de un despliegue mientras dura la prueba (`plan` y `apply` en sitio, coste 0).
+**La prueba de `429`** se hizo en la 14 A.8 (decisión de Sergio del 11-12-2026), con la cuota de
+luna bajada mientras duraba: [resultados](#14-a8-medido-el-11-12-2026).
 
 **Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
 13-12-2026**.
@@ -904,6 +944,118 @@ bajar la cuota de un despliegue mientras dura la prueba (`plan` y `apply` en sit
 **Gasto de la subfase:** ~0,41 € de tokens (dos pasadas de la eval multi-agente, flujo asíncrono
 con 12 emails, streaming y embeddings). Function App, colas y observabilidad: ~0 € en reposo
 (confirmar en Cost Management en la 14 A.9).
+
+### 14 A.8 (medido el 11-12-2026)
+
+**Trazas y métricas en Application Insights** (collector de Azure en Docker con la identidad
+emulada; `telemetry_demo.py`, modelos falsos, 0 € en tokens):
+
+| Prueba | Resultado | Qué pasó |
+|---|---|---|
+| Token del collector | ✅ 200 con la cabecera, 401 sin ella | `azure_auth` pide el token al endpoint local como a uno de App Service |
+| Envío | ✅ `Items accepted/received: 85/85` | Sin claves: la ingesta solo admite Entra ID |
+| Traza asíncrona de un caso | ✅ 14 spans y un solo `OperationId` | La misma que en Jaeger (3 `requests` + 11 `dependencies`) |
+| Primera vez de `AppRequests` | ⚠️ 2 min 44 s después que las `dependencies` | Primera ingesta en una tabla nueva; después, p50 de 9 s |
+| Métricas | ❌ acumuladas → ✅ delta | Ver abajo |
+| Alerta de coste (umbral bajado a 0,3 €/día) | ✅ `Fired`, Sev1, 4 min 25 s después del tráfico | Correo del grupo de acciones `oncall` |
+
+Qué pasó con las métricas: el SDK exporta acumulado (lo que pide Prometheus) y Azure Monitor
+guarda cada envío tal cual. El coste del edge aparecía así en `customMetrics`, cada 15 s:
+
+| Hora | `gpt-5.6-terra` | `gpt-5.6-sol` |
+|---|---:|---:|
+| 08:14:20 | 0,0628 € | 0,1015 € |
+| 08:14:35 | 0,0628 € | 0,1094 € |
+| 08:14:50 | 0,0628 € | 0,1094 € |
+
+La alerta de coste hace `sum(valueSum)` en 15 minutos: habría contado el mismo total unas 60 veces
+(y la de errores mezclaba el pasado en la proporción). Con `cumulativetodelta` en el collector,
+cada envío lleva solo su incremento (0,0087 € y después 0). AWS y GCP no lo necesitan: sus
+exporters (EMF y Managed Prometheus) ya convierten.
+
+**Volumen de telemetría** (5 rondas de la demo: 5 casos asíncronos y 75 peticiones al edge):
+
+| Tabla | Elementos | Tamaño facturado |
+|---|---:|---:|
+| `AppDependencies` | 163 | 198 KB |
+| `AppRequests` | 75 | 112 KB |
+| `AppMetrics` | 66 | 69 KB |
+| `AppExceptions` | 1 | 2 KB |
+
+~1,3 KB por span: la traza de un caso (14 spans) son ~18 KB. Con 1.000 casos al día, ~0,55 GB al
+mes de trazas, dentro de los 5 GB gratis de la cuenta de facturación. Las métricas no dependen
+del tráfico sino del intervalo (5 s en la demo, 15 s por defecto) y del número de procesos. Con
+esto no hace falta muestrear en Genaipocs a escala de PoC; con tráfico real se fija
+`TELEMETRY__SAMPLE_RATIO` a partir del GB/día medido.
+
+**Foundry Tracing**: ⚠️ conexión creada y visible para el proyecto
+(`telemetry.get_application_insights_connection_string()` la devuelve), pero tras 32 respuestas del
+agente publicado y dos comprobaciones (a los ~10 min y más tarde) **no llegó ninguna traza** a Application Insights. Hipótesis: el
+servicio escribe con la clave de instrumentación y nuestro Application Insights solo admite
+Entra ID (`local_authentication_enabled = false`). Comprobarlo exige permitir claves un rato: se
+decide con Sergio.
+
+**Juez online del edge** (`gpt-5.6-sol`, 100 % de muestreo, preguntas de `golden-v2`; respuestas
+con `gpt-5.6-terra`):
+
+| Ronda | Respuestas | Evaluadas | Fieles | Coste de las respuestas | Coste del juez |
+|---|---:|---:|---:|---:|---:|
+| 1.ª | 41 | 36 | ✅ 36/36 | 0,063 € | 0,109 € (0,0030 € cada una) |
+| 2.ª | 10 | 10 | ✅ 10/10 | 0,009 € | 0,015 € (0,0015 € cada una) |
+
+- **1.000 respuestas evaluadas cuestan 1,5–3,0 €** según la caché del prompt del juez: más que
+  las propias respuestas (1,6–1,9 veces). Con el 5 % del plan (`EDGE__ONLINE_EVAL_RATE=0.05`), el
+  juez suma un ~8–10 % al coste de responder.
+- Offline (14 A.3) la fidelidad también era 1,00: las dos están en el techo y no hay varianza que
+  correlacionar. Para medir la correlación hacen falta respuestas malas (el carril de ataques).
+
+**Evaluación continua de Foundry (12.P5)**, regla `booking-agent-online` (10 %, 60 por hora) con
+32 respuestas del agente publicado:
+
+| Criterio | Evaluadas | Aprobadas |
+|---|---:|---:|
+| `safety` | 4 | ✅ 4 |
+| `response_quality` | 2 | ✅ 2 |
+| `grounded` | 2 | ✅ 2 |
+| `tool_use` | 0 | — (ninguna llamó a tools) |
+
+4 ejecuciones de 32 respuestas (lo esperado con el 10 %). Una segunda pasada del script dice «ya
+existía». Dos de las cuatro solo traen `safety`: el servicio no explica por qué; se mira en la
+14 B con más tráfico.
+
+**Prompts en Foundry (12.P2):** ✅ 22 *prompt agents* `prompt-<nombre>` creados y una segunda
+pasada da 22 `up_to_date`. Sin `conflict` (el servicio guarda las instrucciones tal cual) y
+`bedrock-eval-relevance` se acepta con `{{prompt}}` sin `structured_inputs`.
+
+**MLflow de Azure ML sin plugin (12.P3/12.P4):** ✅ el `RestStore` estándar con el token de Entra
+ID basta. Dos ejecuciones del A/B `harness-on-vs-off` = 4 runs, cada uno con sus parámetros
+(`artifacts`, `variant`, `model`...), métricas (`pass_rate`, `p_value`...) y las etiquetas
+`decision` y `git_commit`. Decisión del A/B: desplegar el tratamiento (p = 0,016), como en local.
+
+**Prueba de `429` (10)**, `gpt-5.6-luna` bajado a 1 K TPM y el edge apuntando a luna, 20 usuarios
+durante 60 s con los límites propios del gateway altos:
+
+| Medida | Resultado |
+|---|---|
+| Cabeceras del `429` real | `retry-after: 9`, `retry-after-ms: 8716`; con 1 K TPM pasa 1 petición cada ~10 s |
+| Respuestas del proveedor | 2 con `200` y 38 `429` (`LLMRateLimitError`: 25 de `azure:strong`, 13 de `azure:cheap`) |
+| Breaker | ✅ se abre (`Circuito azure:strong: open`) y deja de llamar al proveedor |
+| Usuarios | ✅ 10.743 peticiones con `200`: 2 generativas y 10.741 degradadas (extractivas), 0 errores |
+| Latencia | p50 83 ms, p95 179 ms (la degradada no llama al LLM) |
+
+El comportamiento es el mismo que con el proveedor simulado de la fase 10: el `429` real no se
+propaga al usuario. El adaptador usa `retry-after-ms` antes que `retry-after`, como debe.
+
+**Pendiente de la subfase (propuesta):** red teaming con atacante LLM (PyRIT multi-turno, AI Red
+Teaming Agent de Foundry o promptfoo con Azure: código nuevo o paquetes nuevos) y drift por
+embeddings (no existe en el repo). Y Foundry Tracing con claves (decisión de Sergio).
+
+**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
+13-12-2026**.
+
+**Gasto de la subfase:** ~0,30 € de tokens (respuestas y juez del edge ~0,20 €, 32 respuestas del
+agente de Foundry y sus 4 evaluaciones, la prueba de `429`). Azure ML Basic, Key Vault y su
+Storage: ~0 € en reposo (confirmar en Cost Management en la 14 A.9).
 
 ## 3. Tabla de costes de Azure
 
@@ -932,6 +1084,10 @@ solo por existir; **activo** = por operación.
 | Storage de la Function App (paquete y *task hub* de Durable) | ~0 | Transacciones: Durable sondea sus colas aunque no haya casos | Pendiente de medir en Cost Management (14 A.9) | Se puede dejar si el sondeo sale en céntimos |
 | Log Analytics + Application Insights (tope 0,5 GB/día) | 0 | Por GB ingerido (los primeros 5 GB al mes, gratis) | Precio público; Cost Management en la 14 A.9 | Desde la primera subfase de cómputo en 13, 14 B y 15 (cambio del plan del 11-12-2026) |
 | Dos alertas de log (cada 5 min) y grupo de acciones | ~0,05 (estimado) | — | Precio público (por regla y frecuencia); Cost Management en la 14 A.9 | Con la observabilidad |
+| Telemetría de la PoC en Application Insights | — | ~1,3 KB por span (~18 KB por caso asíncrono); métricas según el intervalo | Medido en la 14 A.8 (382 KB en 5 rondas) | Muestrear solo con tráfico real |
+| Azure ML Basic (workspace, Key Vault, Storage y su Application Insights) | ~0 | Operaciones de Key Vault y Storage al registrar runs | Precio público; Cost Management en la 14 A.9 | Se puede dejar; MLflow sin plugin |
+| Evaluación continua de Foundry (10 %, 60 por hora) | 0 | Tokens del juez por evaluación | Medido: 4 evaluaciones con 32 respuestas | Con tope de muestreo siempre |
+| Juez online del edge (`gpt-5.6-sol`) | 0 | 1,5–3,0 € por 1.000 evaluaciones | Medido en la 14 A.8 | 5 % de muestreo: +8–10 % sobre el coste de responder |
 
 ## 4. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
@@ -1009,6 +1165,19 @@ solo por existir; **activo** = por operación.
   en local para Linux (`uv pip install --target .python_packages/lib/site-packages
   --python-platform x86_64-manylinux_2_28 --python-version 3.12 --only-binary :all:`), así lo que
   se despliega es lo que se probó. En la 14 B, con la CI.
+- **`cumulativetodelta` en el collector de Azure (14 A.8):** el SDK sigue exportando acumulado
+  (Prometheus y Grafana en local lo necesitan) y la conversión va solo en la salida a Azure
+  Monitor. Límite: si el collector se reinicia, el primer punto de cada serie se descarta.
+- **Los roles de Azure ML sobre su Storage no van en Terraform (14 A.8):** el servicio los crea
+  él mismo al crear el workspace y un segundo intento da `409 RoleAssignmentExists`. Límite: no
+  aparecen en el `plan`; se ven con `az role assignment list`.
+- **Identidad emulada en local para el collector, no un service principal (14 A.8):** un endpoint
+  en `127.0.0.1` que firma tokens con la sesión de `az` y solo para `https://monitor.azure.com`.
+  Sin secretos nuevos en disco ni en Entra ID; en la nube, la identidad gestionada de verdad con
+  el mismo collector.
+- **Foundry Tracing sin claves, por ahora (14 A.8):** Application Insights solo admite Entra ID y
+  las trazas del servicio no llegan. Permitir claves un rato para comprobarlo es decisión de
+  Sergio; mientras, las trazas propias del repo (OpenTelemetry) cubren el agente.
 
 ## 6. Pendiente con coste
 

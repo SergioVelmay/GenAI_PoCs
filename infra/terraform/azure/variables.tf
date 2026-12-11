@@ -413,6 +413,12 @@ variable "observability_enabled" {
   default     = false
 }
 
+variable "foundry_tracing_enabled" {
+  description = "Foundry Tracing (14 A.8): conecta el proyecto de Foundry con Application Insights (requiere observability_enabled y foundry_enabled)."
+  type        = bool
+  default     = false
+}
+
 variable "observability_daily_cap_gb" {
   description = "Tope diario de ingesta (GB) en Log Analytics y Application Insights: freno ante un bucle."
   type        = number

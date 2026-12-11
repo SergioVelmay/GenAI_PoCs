@@ -3,7 +3,7 @@
 #   servicios ──OTLP/HTTP :4318──▶ collector ──▶ Jaeger (trazas, sin contenido)
 #                                            └──▶ Prometheus (métricas, scrape de :8889)
 #
-# En la nube se cambia este fichero, no el código: Azure Monitor (exporter `azuremonitor`) y
+# En la nube se cambia este fichero, no el código: Azure Monitor (exporter `azure_monitor`) y
 # AWS (ADOT con `awsxray` y `awsemf`). El reenvío a Langfuse va en
 # `otel-collector.langfuse.yaml`, que se fusiona encima con un segundo `--config`.
 

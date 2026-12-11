@@ -132,3 +132,31 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_error_burn" {
     action_groups = [azurerm_monitor_action_group.oncall[0].id]
   }
 }
+
+# ---------- 14 A.8: Foundry Tracing ----------
+# Conecta el proyecto de Foundry con este Application Insights: las ejecuciones del agente
+# publicado (Foundry Agent Service) dejan sus trazas aquí y se ven en la pestaña Tracing del
+# portal, junto a los spans propios que llegan por el collector. azurerm no modela las
+# conexiones del proyecto: va con azapi, como el router gestionado. Coste: el de la ingesta (tope
+# diario de arriba). La conexión guarda la connection string, que con
+# `local_authentication_enabled = false` solo identifica el recurso (no es una clave para escribir).
+resource "azapi_resource" "foundry_tracing" {
+  count     = var.observability_enabled && var.foundry_enabled && var.foundry_tracing_enabled ? 1 : 0
+  type      = "Microsoft.CognitiveServices/accounts/projects/connections@2025-10-01-preview"
+  name      = "appi-tracing"
+  parent_id = azurerm_cognitive_account_project.main[0].id
+
+  body = {
+    properties = {
+      category      = "AppInsights"
+      target        = azurerm_application_insights.main[0].id
+      authType      = "ApiKey"
+      isSharedToAll = false
+      metadata      = { ApiType = "Azure", ResourceId = azurerm_application_insights.main[0].id }
+    }
+  }
+  # Fuera de `body`: no sale en el plan y la API no la devuelve (no propone reescribirla).
+  sensitive_body = {
+    properties = { credentials = { key = azurerm_application_insights.main[0].connection_string } }
+  }
+}
