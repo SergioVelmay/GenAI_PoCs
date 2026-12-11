@@ -451,6 +451,48 @@ variable "review_sla_seconds" {
   }
 }
 
+# ---------- Fase 14 A.9: red de seguridad de costes (sweeper.tf y etiquetas de main.tf) ----------
+
+variable "ephemeral_expires_on" {
+  description = "Caducidad de la capa efímera (etiqueta expires_on): fecha AAAA-MM-DD (medianoche UTC) o instante con zona. Vacío = sin etiqueta, y el barrido trata lo efímero como caducado."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ephemeral_expires_on == "" || can(regex("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2})?(Z|[+-]\\d{2}:\\d{2}))?$", var.ephemeral_expires_on))
+    error_message = "AAAA-MM-DD o AAAA-MM-DDTHH:MM[:SS]Z (con zona: el barrido no adivina la hora local)."
+  }
+}
+
+variable "sweeper_enabled" {
+  description = "Function App del barrido (Flex Consumption, cada hora) con un rol propio de leer y borrar en el grupo (~0 € en reposo)."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_apply" {
+  description = "false = simulacro (solo deja en el log lo que borraría); true = borra."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_budget_kill_ratio" {
+  description = "Gasto / presupuesto del grupo a partir del cual el barrido borra toda la capa efímera (0,9 = 90 %)."
+  type        = number
+  default     = 0.9
+
+  validation {
+    condition     = var.sweeper_budget_kill_ratio > 0 && var.sweeper_budget_kill_ratio <= 2
+    error_message = "Entre 0 (sin incluir) y 2 (el mismo rango que valida la app)."
+  }
+}
+
+variable "sweeper_schedule" {
+  description = "Expresión NCRONTAB (con segundos) del barrido: cada hora por defecto."
+  type        = string
+  default     = "0 0 * * * *"
+}
+
 # ---------- Pasada 12.P4: MLflow gestionado en Azure ML (llmops.tf) ----------
 
 variable "llmops_enabled" {

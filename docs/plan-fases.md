@@ -264,7 +264,10 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
     (la convención que ya sigue el repo) y se aplica y se destruye en cada sesión.
   - **Red de seguridad** por si una sesión se queda a medias: etiqueta de caducidad en cada recurso
     con coste, un barrido programado que borra lo caducado y una acción del presupuesto al
-    acercarse al tope. El mecanismo de cada nube se decide en la 14 A.
+    acercarse al tope. **Decidido en la 14 A.9:** `services/cloud_sweeper` (misma regla en las
+    tres nubes; en Azure, Function App cada hora que además lee el gasto del presupuesto y por
+    encima del 90 % borra toda la capa efímera). En la 13 y la 15, su adaptador (Lambda y Cloud
+    Run functions) en la primera subfase.
   - **Comprobación al cerrar la sesión:** inventario desde la CLI
     ([preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#5-inventario-desde-la-cli)) que confirme
     que solo queda lo de coste 0.
@@ -323,7 +326,16 @@ despliegues.
   7. **14 A.7** Multi-agente y escala (9.P, Service Bus asíncrono, caché semántica, streaming).
   8. **14 A.8** Observabilidad y LLMOps (App Insights, Foundry Tracing, 12.P2–12.P4).
   9. **14 A.9** Tabla de costes y política de limpieza probada. Todo lo destructivo de la 14 A
-     (apagar, borrar, `destroy`) se deja para aquí (decisión de Sergio del 08-12-2026).
+     (apagar, borrar, `destroy`) se deja para aquí (decisión de Sergio del 08-12-2026). Hecha:
+     barrido `services/cloud_sweeper` (Python con puertos, decisión de Sergio del 11-12-2026) con
+     etiquetas `layer`/`expires_on` y el gasto del presupuesto; el borrado de lo de pago, aplazado
+     por Sergio.
+  10. **14 A.10** (**cambio del plan**, decisión de Sergio del 11-12-2026): **levantar de nuevo**
+     lo borrado y medirlo. Un script por nube que recrea la capa efímera y recarga sus datos
+     (índice de AI Search, migraciones y chunks de PostgreSQL, colas), con el tiempo de cada paso
+     (RTO), sus riesgos (nombres globales, borrado suave, roles que tardan en propagarse) y su
+     coste. Base para saltar de nube: el diseño de la **conmutación entre nubes** (caída,
+     saturación, coste) se hace aquí y la prueba real, con las tres desplegadas (fase 16+).
 
   Se quedan en la 14 B (necesitan servidores en HTTPS o imágenes publicadas): APIM y sus
   políticas y OAuth (6.P2, 6.P3), App Registrations con OBO, A2A con Entra ID, KEDA en Container
@@ -469,6 +481,9 @@ efímero y con un máximo de 10 € ([presupuesto](#presupuesto-despliegues)).
   Agent Platform) y medición con las evals de la fase 5.
 - **Recomendador de eventos** (ML clásico + LLM).
 - Multi-región y residencia de datos (UE / EE. UU.).
+- **Conmutación entre nubes** (decisión de Sergio del 11-12-2026, diseño en la 14 A.10): pasar
+  Genaipocs de una nube a otra ante una caída, saturación (cuotas, `429`) o coste, con el RTO
+  medido al levantar cada nube y la recarga de datos. Requiere las tres desplegadas (13, 14 B, 15).
 - **FinOps:** coste por conversación y presupuestos.
 - Modelos *self-hosted* (vLLM en EKS/AKS/GKE con GPU) frente a la API gestionada.
 - **Text-to-SQL analítico** sobre un *data warehouse* (Redshift / Athena frente a Fabric / Synapse

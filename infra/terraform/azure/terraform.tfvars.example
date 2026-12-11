@@ -95,3 +95,14 @@ vector_db_location             = "" # Vacío = la del grupo; otra si no hay capa
 cosmos_enabled           = false
 cosmos_client_cidr       = "" # Tu IP pública /32
 cosmos_full_text_preview = true # Full-text en español (preview)
+
+# Fase 14 A.9: red de seguridad de costes. Caducidad de la capa efímera (AI Search, PostgreSQL,
+# Event Hubs, APIM, Container Apps): AAAA-MM-DD o con hora y zona. Vacío = sin etiqueta, y el
+# barrido trata lo efímero como caducado. Barrido cada hora (services/cloud_sweeper, ~0 €): nace
+# en simulacro; con sweeper_apply = true borra lo caducado y, si el gasto pasa del umbral del
+# presupuesto, toda la capa efímera (nunca la base).
+ephemeral_expires_on      = ""
+sweeper_enabled           = false
+sweeper_apply             = false
+sweeper_budget_kill_ratio = 0.9
+sweeper_schedule          = "0 0 * * * *"

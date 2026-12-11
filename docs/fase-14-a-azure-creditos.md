@@ -10,7 +10,13 @@ créditos, fuera de las cuentas personales. Rama `fase/14-a`.
 |---|---|---|
 | 14 A.1 | `f6e7659` | Suscripción con créditos, perfil de `az` propio, estado de Terraform separado por workspace, capa base de coste 0 y presupuesto |
 | 14 A.2 | `84f6b54` | Migración de modelos a `gpt-5.6` (API v1, `reasoning_effort`, escritura en caché), Foundry y `model-router` desplegados, comparativa de dos configuraciones y validación de la 2.P en Azure |
-| 14 A.3 | (este) | AI Search, carriles A y B, Foundry IQ y evals de RAG repetidas con `gpt-5.6`; 3.P en Azure: Document Intelligence, Event Grid y Event Hubs |
+| 14 A.3 | `f67fb96` | AI Search, carriles A y B, Foundry IQ y evals de RAG repetidas con `gpt-5.6`; 3.P en Azure: Document Intelligence, Event Grid y Event Hubs |
+| 14 A.4 | `8f29761` | Costes en euros en todo el repo (cambio del plan) |
+| 14 A.5 | `a53f000` | Bases de datos (4.P): Flexible Server con DiskANN y Cosmos DB |
+| 14 A.6 | `0174975` | Agentes y guardrails (7.P, 8.P): Content Safety, Azure Language, memoria y agente de Foundry |
+| 14 A.7 | `aa3877a` | Multi-agente y escala (9, 9.P, 10): Service Bus, Durable Functions, caché semántica, streaming |
+| 14 A.8 | `8acd3ba` | Observabilidad y LLMOps (11, 12, 12.P): App Insights, Foundry, Azure ML, `429` reales |
+| 14 A.9 | (este) | Red de seguridad de costes (barrido con etiquetas y presupuesto) y tabla de costes de Cost Management |
 
 ## Arquitectura
 
@@ -31,6 +37,8 @@ flowchart LR
 | Variables de la 14 A (ID de la suscripción, presupuesto, flags) | `infra/terraform/azure/creditos.tfvars` (ignorado por Git, copia completa de la plantilla) |
 | Estado de la 14 A | `infra/terraform/azure/terraform.tfstate.d/creditos/` (local, ignorado; no borrarlo) |
 | Perfil aislado de `az` de la 14 A | `%USERPROFILE%\.azure-genaipocs-14a` (el de la 14 B sigue en `.azure-genaipocs`) |
+| Etiquetas de capa (`layer`, `expires_on`) | `infra/terraform/azure/main.tf` (`local.tags`, `local.ephemeral_tags`) |
+| Barrido (regla, puertos, adaptador ARM, CLI) y su Function App | `services/cloud_sweeper` e `infra/terraform/azure/sweeper.tf` (test: `tests/sweeper.tftest.hcl`) |
 
 ## 1. Qué se construye
 
@@ -354,7 +362,8 @@ Infraestructura y configuración de la subfase:
 - **Roles del Storage de Azure ML, fuera de Terraform** (`llmops.tf`): Azure ML crea los dos roles
   de datos al crear el workspace y el `apply` dio `409 RoleAssignmentExists`.
 - **`AzureWebJobsStorage` con `ignore_changes`** (`case_review.tf`): la API descarta los ajustes
-  vacíos y cada `plan` lo proponía otra vez.
+  vacíos y cada `plan` lo proponía otra vez. **Revertido en la 14 A.9:** ese cambio permanente
+  era la cura (ver la 14 A.9).
 - **Collector de Azure** (`infra/otel/collector-azure.yaml`): `cumulativetodelta` en las métricas
   (ver resultados) y los nombres nuevos de los componentes (`azure_monitor`, `azure_auth`,
   `resource_detection`; los antiguos daban avisos de alias obsoletos).
@@ -378,6 +387,62 @@ LLMOPS__AZUREML_MLFLOW_URI=$(terraform output -raw azureml_mlflow_tracking_uri) 
   uv run --no-sync python -m rag_evals.llmops.experiment run evals/experiments/harness-on-vs-off.yaml --tracker azureml
 uv run python scripts/provision_foundry_online_eval.py --apply         # 12.P5 (Azure)
 # edge con modelo real y juez online: EDGE__ANSWER_MODE=generative EDGE__ONLINE_EVAL_RATE=1.0 TELEMETRY__EXPORTER=otlp
+```
+
+### 14 A.9 · Red de seguridad de costes, limpieza y tabla de costes
+
+La política de limpieza del plan (capa base y capa efímera, etiqueta de caducidad, barrido
+programado y acción del presupuesto) diseñada y probada en Azure. El barrido es Python con
+puertos (decisión de Sergio del 11-12-2026): la regla es la misma para las tres nubes y en las
+fases 13 y 15 solo cambia el adaptador (Lambda y Cloud Run functions).
+
+```mermaid
+flowchart LR
+    TF["Terraform<br/>layer = base | ephemeral<br/>expires_on"] --> R["Recursos del grupo"]
+    T["Temporizador<br/>cada hora"] --> F["Function App<br/>cloud_sweeper"]
+    B["Presupuesto del grupo<br/>currentSpend"] --> F
+    F -->|"listar (ARM)"| R
+    F -->|"borrar lo efímero caducado<br/>o todo lo efímero si gasto ≥ 90 %"| R
+    F --> L["App Insights<br/>una línea JSON por barrido"]
+```
+
+- **Etiquetas** (`main.tf`): `local.tags` lleva `layer = "base"` (coste 0 en reposo, nunca se
+  borra) y `local.ephemeral_tags`, `layer = "ephemeral"` y `expires_on`
+  (`ephemeral_expires_on`). Efímeros: AI Search, PostgreSQL, Event Hubs, APIM y Container Apps,
+  los que cobran solo por existir según la tabla de costes. Lo demás (Foundry y sus despliegues,
+  F0, Service Bus Basic, Cosmos serverless, Function Apps, observabilidad con tope, Azure ML) es
+  base: en la 14 A se queda (decisión de Sergio); en 13, 14 B y 15 se apaga igual al cerrar la
+  sesión, pero el barrido no lo toca.
+- **Regla** (`services/cloud_sweeper`, dominio puro): base → se queda; sin `layer` → se queda y
+  se informa (lo crea el servicio solo, como las alertas de *Smart Detection*); efímero caducado
+  o sin caducidad legible → se borra; con el gasto por encima de `sweeper_budget_kill_ratio`
+  (90 %), toda la capa efímera. Los borrados rechazados (dependencias) se reintentan en 3 pasadas.
+- **Adaptador ARM** (`cloud_sweeper/azure.py`): REST con `httpx` y cualquier `TokenCredential`,
+  sin `azure-mgmt-*`; la `api-version` de cada tipo se pide a su proveedor (la última estable).
+- **Acción del presupuesto como sondeo:** la acción de Functions de un action group guarda la URL
+  **con la clave de la función** (en su definición y en el estado de Terraform). El barrido lee
+  `currentSpend` del presupuesto cada hora: mismo retraso (los costes tardan 8–24 h), sin
+  endpoint de entrada ni secretos.
+- **Function App del barrido** (`sweeper.tf`, `sweeper_enabled`): Flex Consumption, identidad
+  asignada por el usuario y un **rol propio** (`*/read` y `*/delete` en el grupo, sin
+  `Microsoft.Authorization/*` ni borrar el grupo): Contributor podría además escribir y quitar
+  roles o bloqueos. Nace en simulacro (`sweeper_apply = false`).
+- **CLI** (`python -m cloud_sweeper`): el inventario al cerrar una sesión, con la misma regla;
+  `--apply` pide escribir «borrar».
+- **`AzureWebJobsStorage` sin `ignore_changes`** (`case_review.tf`, `sweeper.tf`): ver resultados.
+
+```bash
+export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs-14a"
+uv run python -m cloud_sweeper                    # inventario y simulacro: qué borraría y por qué
+# creditos.tfvars: sweeper_enabled = true, sweeper_apply = false, ephemeral_expires_on = "2026-12-31"
+terraform plan -var-file=creditos.tfvars -out=plan.tfplan   # leer el plan; después, aparte (regla 7):
+terraform apply plan.tfplan
+# paquete con dependencias para Linux, sin compilación remota (como el de la revisión)
+uv pip install --target pkg/.python_packages/lib/site-packages --python-platform x86_64-manylinux_2_28 \
+  --python-version 3.12 --only-binary :all: "azure-functions>=1.25,<2" "azure-identity>=1.19" "httpx>=0.27"
+az functionapp deployment source config-zip -g rg-genaipocs-dev -n func-swp-genaipocs-dev-swc-001 \
+  --src sweeper.zip --build-remote false
+# lanzarlo a mano: POST https://<host>/admin/functions/sweep con la clave maestra (x-functions-key)
 ```
 
 ## 2. Resultados
@@ -1057,6 +1122,67 @@ embeddings (no existe en el repo). Y Foundry Tracing con claves (decisión de Se
 agente de Foundry y sus 4 evaluaciones, la prueba de `429`). Azure ML Basic, Key Vault y su
 Storage: ~0 € en reposo (confirmar en Cost Management en la 14 A.9).
 
+### 14 A.9 (medido el 11-12-2026)
+
+**Red de seguridad en la nube** (suscripción con créditos, grupo `rg-genaipocs-dev`):
+
+| Prueba | Resultado | Qué pasó |
+|---|---|---|
+| `apply` del barrido y las etiquetas | ✅ 11 altas, 28 en sitio, 0 bajas | Los 27 cambios en sitio solo añaden `layer` y `expires_on` (y el conocido de Cosmos) |
+| Despliegue del paquete (7 MB) | ✅ 1 min 25 s, función `sweep` indexada | Paquete Linux construido en local, sin compilación remota |
+| Simulacro con la identidad gestionada | ✅ 27 base, 3 vigentes, 3 sin etiqueta, 0 a borrar | Gasto/presupuesto leído de ARM: 10,4 % |
+| Caducidad: identidad de prueba con `expires_on` vencido | ❌ `403` del Storage del host → ✅ borrada en 7,8 s | Ver abajo; tras el arreglo borró solo ese recurso |
+| Modo presupuesto (umbral bajado a 0,05) | ⏸️ no ejecutado | Decisión de Sergio: lo de pago se queda de momento |
+
+Qué pasó con el `403`: el `ignore_changes` de `AzureWebJobsStorage` de la 14 A.8 era un error.
+En cada actualización en sitio de la Function App, `azurerm` 4.81 escribe la cadena con
+`AccountKey` si Terraform no envía el valor vacío; con `ignore_changes` no lo enviaba. El `apply`
+de las etiquetas lo hizo en **las dos** apps (también la de la revisión), y el host dejó de leer
+su Storage (sin claves). El cambio que el `plan` propone siempre es la cura: sin
+`ignore_changes` y con un test que lo vigila (`test_sweeper_infra_contract.py`).
+
+| App | Antes del arreglo | Después |
+|---|---|---|
+| `func-swp-...` (barrido) | ❌ `AzureWebJobsStorage` con `AccountKey` | ✅ vacío |
+| `func-rev-...` (revisión) | ❌ `AzureWebJobsStorage` con `AccountKey` | ✅ vacío |
+
+**Estado al cerrar la sesión:** barrido en modo borrado (`sweeper_apply = true`), umbral del
+presupuesto al 90 % y capa efímera con `expires_on = 2026-12-31`. Si no se cambia, **el
+31-12-2026 a las 00:00 UTC** el barrido borra AI Search, PostgreSQL y Event Hubs.
+
+**Coste real** (Cost Management por REST, moneda de facturación en euros; datos hasta el
+10-12, el 10-12 incompleto; los tokens del 09-12 al 11-12 todavía no habían llegado):
+
+| Recurso | Real | Pasivo medido (día completo, 09-12) | Estimado antes |
+|---|---:|---:|---:|
+| AI Search Basic | 4,46 € | 2,10 €/día | 2,21 €/día |
+| Event Hubs Standard (1 TU) | 1,20 € | 0,62 €/día | 0,66 €/día |
+| PostgreSQL B1ms + 32 GiB | 0,98 € | 0,54 €/día (cómputo + disco) | 0,56 €/día |
+| Cosmos DB serverless | 0,01 € | 0 (solo el día de la carga) | 0 |
+| Storage, Service Bus, Event Grid, F0 | < 0,01 € | ~0 | ~0 |
+| Tokens de Foundry (solo el 08-12) | 8,03 € | — | ~6,8 € (14 A.2 + 14 A.3 + 14 A.6) |
+
+- Los **pasivos** cuadran con el precio público (±5 %): la tabla de costes vale para decidir.
+- Los **tokens** salen un 17 % por encima de lo estimado. Por medidor, el juez `gpt-5.6-sol`
+  suma 6,64 € y su **escritura en caché** (2,43 €) cuesta más que su entrada (2,06 €). Es el
+  caso de los RAGAS de la 14 A.3: prompts largos que cambian en cada llamada pagan la escritura
+  sin reaprovecharla.
+- El tipo implícito de Cost Management (columnas `Cost` y `CostUSD`) es 0,9115 €/$, frente al
+  0,91 fijo del repo (`COSTS__EUR_PER_USD`).
+- La API de consultas de Cost Management limita mucho (`429` tras 2–3 consultas seguidas): el
+  script reintenta con la cabecera de espera.
+
+**Pendiente de la subfase:** repetir la consulta el 13-12 (tokens del 09-12 al 11-12, Function
+Apps, Log Analytics y Azure ML, creados el 10 y 11-12) y cerrar la tabla de costes; la prueba del
+modo presupuesto y la limpieza de lo de pago, cuando Sergio decida; la 14 A.10.
+
+**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
+13-12-2026**.
+
+**Gasto de la subfase:** ~0 € (24 ejecuciones del barrido al día dentro de la cuota gratuita de
+Flex Consumption; una identidad gestionada de prueba, gratuita). El pasivo de la capa efímera
+sigue: ~3,3 €/día.
+
 ## 3. Tabla de costes de Azure
 
 Se rellena en cada subfase con Cost Management (los datos tardan 8–24 h). **Pasivo** = por día,
@@ -1068,13 +1194,13 @@ solo por existir; **activo** = por operación.
 | Service Bus Basic | 0 | Por millón de operaciones | Precio público (pendiente de medir) | Capa base |
 | Storage LRS (vacío) | ~0 | Por GB y por operación | Precio público (pendiente de medir) | Capa base |
 | Foundry (cuenta y proyecto) | 0 | — | Precio público (pendiente de medir) | Se puede dejar entre sesiones |
-| Despliegues Data Zone Standard (`luna`, `terra`, `sol`, embeddings) | 0 | Por token (tabla de precios de la 14 A.2) | Medido: ~0,49 € en la 14 A.2 | Se pueden dejar: sin uso no cobran |
-| AI Search Basic (`francecentral`) | **2,21** (0,092 €/h) | Incluye indexer, skillset y Semantic Ranker gratuito (1.000 consultas/mes) | Precio público; Cost Management en la 14 A.9 | Efímero en 13, 14 B y 15: es el recurso pasivo más caro hasta ahora |
+| Despliegues Data Zone Standard (`luna`, `terra`, `sol`, embeddings) | 0 | Por token (tabla de precios de la 14 A.2); la escritura en caché del juez cuesta más que su entrada | Medido: 8,03 € reales el 08-12 frente a ~6,8 € estimados (+17 %) | Se pueden dejar: sin uso no cobran |
+| AI Search Basic (`francecentral`) | **2,10** (medido; 2,21 de precio público) | Incluye indexer, skillset y Semantic Ranker gratuito (1.000 consultas/mes) | Medido en Cost Management (14 A.9) | Efímero en 13, 14 B y 15: es el recurso pasivo más caro hasta ahora |
 | Document Intelligence F0 | 0 | 500 páginas/mes gratis (2 primeras de cada documento) | Precio público | Se puede dejar |
 | Event Grid (system topic) | 0 | 100.000 operaciones/mes gratis | Precio público | Se puede dejar |
-| Event Hubs Standard (1 TU) | **0,66** (0,027 €/h) | Ingesta por millón de eventos | Precio público; Cost Management en la 14 A.9 | Efímero: solo durante la prueba |
-| PostgreSQL Flexible Server B1ms (`spaincentral`) + 32 GiB | **0,43** de cómputo (0,0181 €/h) + ~0,13 de disco | — | Precio público; Cost Management en la 14 A.9 | Efímero en 13, 14 B y 15; parado (`stop`) sigue cobrando el disco |
-| Cosmos DB for NoSQL serverless | 0 | Por RU: 3–17 RU por consulta | Medido (RU); Cost Management en la 14 A.9 | Se puede dejar: sin uso solo cobra almacenamiento |
+| Event Hubs Standard (1 TU) | **0,62** (medido; 0,66 de precio público) | Ingesta por millón de eventos | Medido en Cost Management (14 A.9) | Efímero: solo durante la prueba |
+| PostgreSQL Flexible Server B1ms (`spaincentral`) + 32 GiB | **0,54** con disco (medido; 0,56 de precio público) | — | Medido en Cost Management (14 A.9) | Efímero en 13, 14 B y 15; parado (`stop`) sigue cobrando el disco |
+| Cosmos DB for NoSQL serverless | 0 | Por RU: 3–17 RU por consulta; 0,01 € el día de la carga | Medido (RU y Cost Management, 14 A.9) | Se puede dejar: sin uso solo cobra almacenamiento |
 | Content Safety F0 | 0 | Cuota gratuita mensual; Prompt Shields ~1,4 s por llamada | Precio público | Se puede dejar; uno F0 por suscripción |
 | Azure Language F0 | 0 | 5.000 registros de texto/mes gratis (corta con `429`) | Precio público | Se puede dejar; uno F0 por suscripción |
 | Almacén de memoria de Foundry (preview) | 0 | Tokens de `luna` y embeddings solo con `update_memories` (aquí no se usa) | Medido: escritura directa sin coste visible | Se puede dejar |
@@ -1088,6 +1214,7 @@ solo por existir; **activo** = por operación.
 | Azure ML Basic (workspace, Key Vault, Storage y su Application Insights) | ~0 | Operaciones de Key Vault y Storage al registrar runs | Precio público; Cost Management en la 14 A.9 | Se puede dejar; MLflow sin plugin |
 | Evaluación continua de Foundry (10 %, 60 por hora) | 0 | Tokens del juez por evaluación | Medido: 4 evaluaciones con 32 respuestas | Con tope de muestreo siempre |
 | Juez online del edge (`gpt-5.6-sol`) | 0 | 1,5–3,0 € por 1.000 evaluaciones | Medido en la 14 A.8 | 5 % de muestreo: +8–10 % sobre el coste de responder |
+| Barrido de la red de seguridad (Flex Consumption + Storage sin claves) | ~0 | 24 ejecuciones al día, dentro de la cuota gratuita | Precio público; Cost Management el 13-12 | Capa base en las tres nubes: se deja siempre |
 
 ## 4. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
@@ -1175,6 +1302,18 @@ solo por existir; **activo** = por operación.
   en `127.0.0.1` que firma tokens con la sesión de `az` y solo para `https://monitor.azure.com`.
   Sin secretos nuevos en disco ni en Entra ID; en la nube, la identidad gestionada de verdad con
   el mismo collector.
+- **Barrido en Python con puertos, no un runbook (14 A.9, decisión de Sergio):** la regla se
+  prueba con `pytest` y sirve igual en Lambda (13) y Cloud Run functions (15). Límite: un paquete
+  que desplegar y una Function App más en la base.
+- **Acción del presupuesto como sondeo, no como acción del action group (14 A.9):** la acción de
+  Functions guarda la clave en la URL; el sondeo no tiene endpoint ni secreto. Límite: actúa con
+  el retraso de los datos de coste (8–24 h) más una hora como máximo.
+- **Rol propio del barrido, no Contributor (14 A.9):** solo leer y borrar en el grupo, sin tocar
+  roles, bloqueos ni el propio grupo. Límite: un rol personalizado más que mantener por nube.
+- **Lo efímero sin caducidad se borra (14 A.9):** si una sesión olvida `ephemeral_expires_on`, el
+  siguiente barrido lo trata como caducado. Lo que no lleva `layer` nunca se toca, solo se avisa.
+- **Lo de pago se queda de momento (14 A.9, decisión de Sergio):** el modo presupuesto y la
+  limpieza se aplazan; caducan solos el 31-12-2026 si no se cambia `ephemeral_expires_on`.
 - **Foundry Tracing sin claves, por ahora (14 A.8):** Application Insights solo admite Entra ID y
   las trazas del servicio no llegan. Permitir claves un rato para comprobarlo es decisión de
   Sergio; mientras, las trazas propias del repo (OpenTelemetry) cubren el agente.

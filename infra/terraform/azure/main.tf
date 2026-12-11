@@ -10,7 +10,17 @@ locals {
     environment = var.environment
     managed_by  = "terraform"
     workspace   = terraform.workspace # fase 14 A: de qué estado sale cada recurso
+    # Fase 14 A.9: capa de la política de limpieza (sweeper.tf). Base = coste 0 en reposo: el
+    # barrido nunca la borra.
+    layer = "base"
   }
+  # Lo que cobra solo por existir (AI Search, PostgreSQL, Event Hubs, APIM, Container Apps): el
+  # barrido lo borra al caducar o si el gasto pasa del umbral del presupuesto.
+  ephemeral_tags = merge(
+    local.tags,
+    { layer = "ephemeral" },
+    var.ephemeral_expires_on == "" ? {} : { expires_on = var.ephemeral_expires_on },
+  )
   search_managed_identity = var.search_sku != "free"
   search                  = var.search_enabled ? 1 : 0
 
@@ -82,7 +92,7 @@ resource "azurerm_search_service" "main" {
   semantic_search_sku = var.search_sku == "free" ? null : "free"
   # Solo RBAC: sin claves de administración ni de consulta.
   local_authentication_enabled = false
-  tags                         = local.tags
+  tags                         = local.ephemeral_tags
 
   # Identidad gestionada para que el indexer (carril A) lea Blob y llame a Azure OpenAI.
   # El tier Free no la admite: ahí el carril A tiene que usar claves.

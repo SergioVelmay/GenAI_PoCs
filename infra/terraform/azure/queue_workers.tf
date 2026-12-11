@@ -26,7 +26,7 @@ resource "azurerm_container_app_environment" "workers" {
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
   # Sin Log Analytics (se cobra por GB ingerido): los logs, en la fase 11 con OpenTelemetry.
-  tags = local.tags
+  tags = local.ephemeral_tags
 
   lifecycle {
     precondition {
@@ -42,7 +42,7 @@ resource "azurerm_container_app" "triage_worker" {
   container_app_environment_id = azurerm_container_app_environment.workers[0].id
   resource_group_name          = azurerm_resource_group.main.name
   revision_mode                = "Single"
-  tags                         = local.tags
+  tags                         = local.ephemeral_tags
 
   # Identidad gestionada: la usan el worker (recibir y publicar) y la regla de escalado.
   identity {
