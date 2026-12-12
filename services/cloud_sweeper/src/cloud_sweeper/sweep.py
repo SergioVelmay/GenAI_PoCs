@@ -24,6 +24,8 @@ class SweepReport:
     decisions: list[Decision] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
     refused: dict[str, str] = field(default_factory=dict)
+    # 14 A.11: de dónde salió `apply`: `env` (ajuste de la app) o `flag` (App Configuration).
+    apply_source: str = "env"
 
     @property
     def to_delete(self) -> list[Decision]:
@@ -33,6 +35,7 @@ class SweepReport:
         """Resumen para el log: recuentos por motivo y nombres, nunca IDs completos."""
         return {
             "apply": self.apply,
+            "apply_source": self.apply_source,
             "budget_exceeded": self.budget_exceeded,
             "spend_ratio": None if self.spend_ratio is None else round(self.spend_ratio, 4),
             "reasons": dict(Counter(str(d.reason) for d in self.decisions)),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,7 +10,15 @@ import httpx
 import pytest
 from azure.core.credentials import AccessToken
 
-from cloud_sweeper.azure import ARM, ArmBudget, ArmInventory, latest_stable, mask
+from cloud_sweeper.azure import (
+    APP_CONFIG_SCOPE,
+    ARM,
+    AppConfigFlags,
+    ArmBudget,
+    ArmInventory,
+    latest_stable,
+    mask,
+)
 from cloud_sweeper.config import SweeperConfig
 from cloud_sweeper.policy import CloudResource
 from cloud_sweeper.ports import DeleteRefusedError
@@ -22,7 +31,7 @@ SEARCH_ID = f"{GROUP}/providers/Microsoft.Search/searchServices/srch-x"
 
 class FakeCredential:
     def get_token(self, *scopes: str, **kwargs: Any) -> AccessToken:
-        assert scopes == (f"{ARM}/.default",)
+        assert scopes in ((f"{ARM}/.default",), (APP_CONFIG_SCOPE,))
         return AccessToken("token", 0)
 
 
@@ -184,3 +193,72 @@ def test_run_from_env(apply: str, deletes: int) -> None:
     )
     assert report.summary()["to_delete"] == ["srch-x"]
     assert sum(r.method == "DELETE" for r in arm.requests) == deletes
+
+
+# ---------- 14 A.11: configuración desde App Configuration ----------
+
+APP_CONFIG = "https://appcs-genaipocs-dev-swc-001.azconfig.io"
+
+
+def flags_client(status: int = 200, enabled: bool = False) -> tuple[httpx.Client, list[str]]:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        assert request.headers["Authorization"] == "Bearer token"
+        if status != 200:
+            return httpx.Response(status)
+        value = json.dumps({"id": "sweeper-apply", "enabled": enabled})
+        return httpx.Response(
+            200, json={"key": ".appconfig.featureflag/sweeper-apply", "value": value}
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(handler)), seen
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_app_config_flag_reads_the_feature_flag_key(enabled: bool) -> None:
+    http, seen = flags_client(enabled=enabled)
+    flags = AppConfigFlags(endpoint=APP_CONFIG + "/", credential=FakeCredential(), client=http)
+    assert flags.is_enabled("sweeper-apply") is enabled
+    assert seen == [
+        f"{APP_CONFIG}/kv/.appconfig.featureflag%2Fsweeper-apply?api-version=2023-11-01"
+    ]
+
+
+def test_missing_flag_is_none() -> None:
+    http, _ = flags_client(status=404)
+    flags = AppConfigFlags(endpoint=APP_CONFIG, credential=FakeCredential(), client=http)
+    assert flags.is_enabled("sweeper-apply") is None
+
+
+@pytest.mark.parametrize(
+    ("status", "enabled", "env_apply", "deletes", "source"),
+    [
+        (200, False, "true", 0, "flag"),  # el interruptor apaga el borrado sin redesplegar
+        (200, True, "false", 1, "flag"),
+        (404, False, "true", 1, "env"),  # sin flag, lo que dijo Terraform
+        (403, False, "true", 1, "env"),  # sin permiso: la red de seguridad sigue
+    ],
+)
+def test_the_flag_rules_over_the_app_setting(
+    status: int, enabled: bool, env_apply: str, deletes: int, source: str
+) -> None:
+    arm = FakeArm(budget={"amount": 10, "currentSpend": {"amount": 1}})
+    http, _ = flags_client(status=status, enabled=enabled)
+    report = run_from_env(
+        {**ENV, "SWEEPER__APPLY": env_apply, "SWEEPER__APP_CONFIG_ENDPOINT": APP_CONFIG},
+        credential_factory=lambda config: FakeCredential(),
+        client=client(arm),
+        flags_client=http,
+        now=datetime(2026, 12, 11, tzinfo=UTC),
+    )
+    assert report.summary()["apply_source"] == source
+    assert sum(r.method == "DELETE" for r in arm.requests) == deletes
+
+
+def test_unresolved_reference_keeps_the_default_threshold(caplog: pytest.LogCaptureFixture) -> None:
+    reference = f"@Microsoft.AppConfiguration(Endpoint={APP_CONFIG}; Key=SWEEPER:KILL_RATIO)"
+    config = SweeperConfig.from_env({**ENV, "SWEEPER__KILL_RATIO": reference})
+    assert config.kill_ratio == 0.9
+    assert "sin resolver" in caplog.text

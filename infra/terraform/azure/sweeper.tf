@@ -16,6 +16,8 @@ locals {
   sweeper              = var.sweeper_enabled ? 1 : 0
   sweeper_name         = "func-swp-${local.caf_suffix}"
   sweeper_storage_name = replace("stswp${local.caf_suffix}", "-", "")
+  sweeper_apply_flag   = "sweeper-apply"
+  sweeper_app_config   = var.sweeper_enabled && var.app_config_enabled ? 1 : 0
 }
 
 # ---------- Rol propio: leer y borrar en el grupo, nada de permisos ni del grupo ----------
@@ -147,10 +149,17 @@ resource "azurerm_function_app_flex_consumption" "sweeper" {
       SWEEPER__SUBSCRIPTION_ID         = data.azurerm_client_config.current.subscription_id
       SWEEPER__RESOURCE_GROUP          = azurerm_resource_group.main.name
       SWEEPER__BUDGET_NAME             = azurerm_consumption_budget_resource_group.monthly.name
-      SWEEPER__KILL_RATIO              = tostring(var.sweeper_budget_kill_ratio)
-      SWEEPER__APPLY                   = tostring(var.sweeper_apply)
-      SWEEPER__CLIENT_ID               = azurerm_user_assigned_identity.sweeper[0].client_id
+      # 14 A.11: con App Configuration, referencia de plataforma (la resuelve el host al arrancar,
+      # sin código; sin refresco hasta el siguiente reinicio).
+      SWEEPER__KILL_RATIO = var.app_config_enabled ? "@Microsoft.AppConfiguration(Endpoint=${azurerm_app_configuration.main[0].endpoint}; Key=SWEEPER:KILL_RATIO)" : tostring(var.sweeper_budget_kill_ratio)
+      SWEEPER__APPLY      = tostring(var.sweeper_apply)
+      SWEEPER__CLIENT_ID  = azurerm_user_assigned_identity.sweeper[0].client_id
     },
+    # 14 A.11: interruptor del modo borrado (feature flag), leído en cada ejecución.
+    var.app_config_enabled ? {
+      SWEEPER__APP_CONFIG_ENDPOINT = azurerm_app_configuration.main[0].endpoint
+      SWEEPER__APPLY_FLAG          = local.sweeper_apply_flag
+    } : {},
     var.observability_enabled ? {
       APPLICATIONINSIGHTS_AUTHENTICATION_STRING = "ClientId=${azurerm_user_assigned_identity.sweeper[0].client_id};Authorization=AAD"
     } : {},
@@ -170,4 +179,50 @@ resource "azurerm_function_app_flex_consumption" "sweeper" {
       error_message = "El nombre de la Function App del barrido pasa de 32 caracteres."
     }
   }
+}
+
+# ---------- 14 A.11: configuración desde App Configuration ----------
+# Dos formas de leerla, una de cada en el barrido:
+#   - referencia de plataforma (SWEEPER__KILL_RATIO): el host la resuelve al arrancar, sin código;
+#     política que cambia por PR (Terraform es el dueño del valor).
+#   - feature flag leído por el código en cada ejecución (sweeper-apply): interruptor de
+#     operación que se cambia en el portal o con `az appconfig feature enable|disable`, sin
+#     redesplegar; Terraform solo lo crea (ignore_changes del estado).
+
+resource "azurerm_role_assignment" "sweeper_app_config" {
+  count                = local.sweeper_app_config
+  scope                = azurerm_app_configuration.main[0].id
+  role_definition_name = "App Configuration Data Reader"
+  principal_id         = azurerm_user_assigned_identity.sweeper[0].principal_id
+}
+
+# Las referencias usan la identidad del sistema salvo que `keyVaultReferenceIdentity` diga otra
+# (vale también para App Configuration). azurerm 4.81 no la expone en Flex Consumption.
+resource "azapi_update_resource" "sweeper_reference_identity" {
+  count       = local.sweeper_app_config
+  type        = "Microsoft.Web/sites@2025-03-01"
+  resource_id = azurerm_function_app_flex_consumption.sweeper[0].id
+
+  body = {
+    properties = {
+      keyVaultReferenceIdentity = azurerm_user_assigned_identity.sweeper[0].id
+    }
+  }
+
+  depends_on = [azurerm_role_assignment.sweeper_app_config]
+}
+
+resource "azurerm_app_configuration_feature" "sweeper_apply" {
+  count                  = local.sweeper_app_config
+  configuration_store_id = azurerm_app_configuration.main[0].id
+  name                   = local.sweeper_apply_flag
+  description            = "Modo borrado del barrido de costes (14 A.9). Apagado = simulacro: solo deja en el log lo que borraría."
+  enabled                = var.sweeper_apply
+
+  lifecycle {
+    # Terraform lo crea con sweeper_apply; después manda quien opera.
+    ignore_changes = [enabled]
+  }
+
+  depends_on = [azurerm_role_assignment.me_app_config]
 }

@@ -84,6 +84,9 @@ locals {
       "COSMOS:DATABASE"  = azurerm_cosmosdb_sql_database.genaipocs[0].name
       "COSMOS:CONTAINER" = azapi_resource.cosmos_container[0].name
     } : {},
+    var.sweeper_enabled ? {
+      "SWEEPER:KILL_RATIO" = tostring(var.sweeper_budget_kill_ratio)
+    } : {},
     var.llmops_enabled ? {
       "LLMOPS:AZUREML_MLFLOW_URI" = format(
         "azureml://%s.api.azureml.ms/mlflow/v1.0%s",

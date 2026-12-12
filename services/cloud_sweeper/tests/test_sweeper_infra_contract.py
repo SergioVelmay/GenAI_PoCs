@@ -28,7 +28,16 @@ def _app_settings() -> set[str]:
 
 def test_every_setting_the_app_reads_is_provisioned() -> None:
     read = {PREFIX + name for name in re.findall(r'get\("([A-Z_]+)"', CONFIG)}
-    names = ("SUBSCRIPTION_ID", "RESOURCE_GROUP", "BUDGET_NAME", "KILL_RATIO", "APPLY", "CLIENT_ID")
+    names = (
+        "SUBSCRIPTION_ID",
+        "RESOURCE_GROUP",
+        "BUDGET_NAME",
+        "KILL_RATIO",
+        "APPLY",
+        "CLIENT_ID",
+        "APP_CONFIG_ENDPOINT",
+        "APPLY_FLAG",
+    )
     assert read == {PREFIX + n for n in names}
     schedule = re.findall(r'schedule="%([A-Z_]+)%"', FUNCTION_APP)
     assert read | set(schedule) <= _app_settings()
@@ -47,3 +56,12 @@ def test_function_apps_always_send_the_empty_storage_setting() -> None:
         text = (TERRAFORM_DIR / name).read_text(encoding="utf-8")
         assert re.search(r'^\s+AzureWebJobsStorage\s+= ""$', text, re.MULTILINE)
         assert not re.search(r"ignore_changes\s*=\s*\[[^\]]*AzureWebJobsStorage", text)
+
+
+def test_the_flag_and_the_reference_match_app_config() -> None:
+    # 14 A.11: el nombre del flag y la clave de la referencia existen en App Configuration.
+    app_config = (TERRAFORM_DIR / "app_config.tf").read_text(encoding="utf-8")
+    assert re.search(r'^\s+sweeper_apply_flag\s+= "sweeper-apply"$', SWEEPER_TF, re.MULTILINE)
+    assert 'get("APPLY_FLAG", "sweeper-apply")' in CONFIG
+    assert "Key=SWEEPER:KILL_RATIO)" in SWEEPER_TF
+    assert '"SWEEPER:KILL_RATIO" = tostring(var.sweeper_budget_kill_ratio)' in app_config

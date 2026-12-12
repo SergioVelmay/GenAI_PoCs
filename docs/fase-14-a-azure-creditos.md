@@ -534,6 +534,28 @@ export APP_CONFIG__ENDPOINT=$(terraform -chdir=infra/terraform/azure output -raw
 uv run python scripts/rehydrate_checks.py search-count --min 131   # sin .env ni env_*.sh
 ```
 
+**Apps en la nube (11.3)**: el barrido de costes lee App Configuration de las dos formas posibles,
+una de cada:
+
+| Forma | Ajuste | Quién la resuelve | Cuándo se entera de un cambio | Dueño del valor |
+|---|---|---|---|---|
+| Referencia de plataforma | `SWEEPER__KILL_RATIO = @Microsoft.AppConfiguration(Endpoint=…; Key=SWEEPER:KILL_RATIO)` | El host de Functions, sin código | Al reiniciar la app (no refresca solo) | Terraform: es política y cambia por PR |
+| *Feature flag* leído por el código | `sweeper-apply` (`SWEEPER__APP_CONFIG_ENDPOINT`, `SWEEPER__APPLY_FLAG`) | `AppConfigFlags` (REST de datos, Entra ID) en cada ejecución | En la siguiente ejecución | Quien opera (`az appconfig feature enable/disable`); Terraform lo crea y no lo vuelve a tocar (`ignore_changes`) |
+
+- La identidad del barrido tiene **App Configuration Data Reader** sobre el almacén (sin Key
+  Vault: no lee secretos).
+- Las referencias usan la identidad del sistema salvo que `keyVaultReferenceIdentity` diga otra;
+  `azurerm` 4.81 no la expone en Flex Consumption: `azapi_update_resource` en `sweeper.tf`.
+- **Red de seguridad que no se apaga sola:** si el flag no existe o App Configuration falla, manda
+  `SWEEPER__APPLY` (lo que dijo Terraform); una referencia sin resolver deja el umbral por
+  defecto (0,9) con un error en el log. El informe dice de dónde salió el modo
+  (`apply_source`: `flag` o `env`).
+
+```bash
+az appconfig feature disable --endpoint https://appcs-genaipocs-dev-swc-001.azconfig.io \
+  --auth-mode login --feature sweeper-apply --yes      # simulacro desde la siguiente ejecución
+```
+
 ## 2. Resultados
 
 ### 14 A.1 (08-12-2026)
@@ -1321,6 +1343,20 @@ sin `.env` ni `.tmp/env_*.sh`, solo `APP_CONFIG__ENDPOINT`):
 Conclusión: una app o un script de este entorno solo necesita `APP_CONFIG__ENDPOINT` y una
 identidad con permiso de lectura; lo demás lo publica Terraform al crear cada recurso.
 
+**Apps en la nube** (11.3; `apply` con 4 altas, 3 en sitio y 0 bajas, y paquete del barrido de
+7,4 MB desplegado en 1 min 25 s):
+
+| Prueba | Resultado | Qué pasó |
+|---|---|---|
+| Referencia `SWEEPER__KILL_RATIO` en Flex Consumption | ✅ `Resolved`, identidad `UserAssigned` | «Reference has been successfully resolved.» (`config/configreferences/appsettings`) |
+| Flag apagado con `SWEEPER__APPLY=true` | ✅ simulacro | `"apply": false, "apply_source": "flag"`, 3 s después de lanzarlo |
+| Flag encendido, sin redesplegar ni reiniciar | ✅ modo borrado | `"apply": true, "apply_source": "flag"`; nada caducado, 0 borrados |
+| `keyVaultReferenceIdentity` tras otro `apply` en sitio de la app | ✅ se mantiene | Riesgo medido: `azurerm` no la devuelve a `SystemAssigned` |
+
+Conclusión: la referencia de plataforma sirve para lo que cambia por despliegue y el flag leído
+por el código para lo que se opera en caliente. El interruptor del borrado se cambia en segundos
+sin `apply` ni redespliegue.
+
 **Gasto de la subfase:** ~0 € (App Configuration Free; Key Vault, unas pocas operaciones).
 
 ## 3. Tabla de costes de Azure
@@ -1467,6 +1503,10 @@ solo por existir; **activo** = por operación.
   referencias, no valores de secretos (acabarían en el estado). `azurerm_key_vault_secret` admite
   ya `value_wo` (solo escritura, fuera del estado), pero el valor seguiría pasando por una variable
   de quien despliega: se queda `az keyvault secret set`, y rotar no exige `apply`.
+- **Dos dueños de la configuración (14 A.11):** Terraform es dueño de lo que sale de la
+  infraestructura y de la política (umbral del barrido): cambia por PR. Quien opera es dueño de los
+  interruptores (`sweeper-apply`): Terraform los crea con `ignore_changes` y no los pisa en el
+  siguiente `apply`.
 - **App Configuration Free en la 14 A (14 A.11):** 1 almacén gratuito por suscripción, 1000
   peticiones al día, sin SLA, réplicas ni soft delete. Con una lectura por proceso sobra para el
   laboratorio; con apps desplegadas que refrescan, Standard (~1,1 €/día) o Developer.

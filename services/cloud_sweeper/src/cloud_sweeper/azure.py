@@ -3,6 +3,8 @@
 - `ArmInventory`: lista los recursos del grupo con sus etiquetas y los borra por ID. ARM exige la
   `api-version` de cada tipo: se pide al proveedor (`Microsoft.Search`, ...) y se usa la última
   estable, igual que hace `az resource delete`.
+- `AppConfigFlags` (14 A.11): estado de un feature flag de App Configuration por su REST de
+  datos, con Entra ID.
 - `ArmBudget`: lee `currentSpend` del presupuesto del grupo. Es la "acción del presupuesto" sin
   endpoint de entrada: la acción de Functions de un action group guarda la URL con la clave de la
   función, y aquí el barrido pregunta cada hora en lugar de esperar a que le llamen.
@@ -13,8 +15,10 @@ Identidad: cualquier `TokenCredential` (identidad gestionada en la Function App;
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from azure.core.credentials import TokenCredential
@@ -26,6 +30,9 @@ ARM = "https://management.azure.com"
 SCOPE = f"{ARM}/.default"
 RESOURCES_API = "2021-04-01"
 BUDGETS_API = "2023-05-01"
+APP_CONFIG_SCOPE = "https://azconfig.io/.default"
+APP_CONFIG_API = "2023-11-01"
+FEATURE_FLAG_PREFIX = ".appconfig.featureflag/"
 _GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
@@ -141,3 +148,31 @@ def _error(response: httpx.Response) -> str:
     except ValueError:
         text = response.text
     return mask(text)[:300]
+
+
+class AppConfigFlags:
+    """Feature flags de App Configuration: la clave `.appconfig.featureflag/<nombre>` sin
+    etiqueta, cuyo valor es un JSON con `enabled`. Rol: App Configuration Data Reader."""
+
+    def __init__(
+        self,
+        *,
+        endpoint: str,
+        credential: TokenCredential,
+        client: httpx.Client | None = None,
+    ) -> None:
+        self._endpoint = endpoint.rstrip("/")
+        self._credential = credential
+        self._client = client or httpx.Client(timeout=30)
+
+    def is_enabled(self, name: str) -> bool | None:
+        key = quote(FEATURE_FLAG_PREFIX + name, safe="")
+        token = self._credential.get_token(APP_CONFIG_SCOPE).token
+        response = self._client.get(
+            f"{self._endpoint}/kv/{key}?api-version={APP_CONFIG_API}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return bool(json.loads(response.json()["value"]).get("enabled", False))

@@ -4,7 +4,8 @@ Solo conecta el disparador: la lógica está en `cloud_sweeper` y se prueba sin 
 
 - `sweep` (temporizador, `SWEEPER_SCHEDULE`; cada hora por defecto): borra lo efímero caducado
   y, si el gasto del presupuesto pasa de `SWEEPER__KILL_RATIO`, toda la capa efímera. Con
-  `SWEEPER__APPLY=false` solo deja en el log lo que borraría.
+  `SWEEPER__APPLY=false` solo deja en el log lo que borraría. Con App Configuration (14 A.11), el
+  feature flag `sweeper-apply` manda sobre `SWEEPER__APPLY` y se cambia sin redesplegar.
 
 Para lanzarlo a mano (prueba): `POST /admin/functions/sweep` con la clave maestra.
 """

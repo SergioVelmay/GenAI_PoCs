@@ -50,6 +50,29 @@ mock_provider "azurerm" {
     }
   }
 
+  mock_resource "azurerm_user_assigned_identity" {
+    override_during = plan
+    defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-genaipocs-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-swp"
+      principal_id = "00000000-0000-0000-0000-0000000000bb"
+      client_id    = "00000000-0000-0000-0000-0000000000cc"
+    }
+  }
+
+  mock_resource "azurerm_role_definition" {
+    override_during = plan
+    defaults = {
+      role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000003/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000dd"
+    }
+  }
+
+  mock_resource "azurerm_function_app_flex_consumption" {
+    override_during = plan
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-genaipocs-dev/providers/Microsoft.Web/sites/func-swp-genaipocs-dev-swc-001"
+    }
+  }
+
   mock_resource "azurerm_cognitive_account_project" {
     override_during = plan
     defaults = {
@@ -152,4 +175,59 @@ run "keys_follow_env_var_names" {
   }
 
   expect_failures = [var.app_config_values]
+}
+
+run "sweeper_reads_app_config" {
+  command = plan
+
+  variables {
+    app_config_enabled        = true
+    sweeper_enabled           = true
+    sweeper_apply             = true
+    sweeper_budget_kill_ratio = 0.8
+  }
+
+  assert {
+    condition     = azurerm_function_app_flex_consumption.sweeper[0].app_settings["SWEEPER__KILL_RATIO"] == "@Microsoft.AppConfiguration(Endpoint=https://appcs-genaipocs-dev-swc-001.azconfig.io; Key=SWEEPER:KILL_RATIO)"
+    error_message = "Con App Configuration, el umbral es una referencia de plataforma."
+  }
+
+  assert {
+    condition     = azurerm_app_configuration_key.values["SWEEPER:KILL_RATIO"].value == "0.8"
+    error_message = "Terraform publica el valor al que apunta la referencia."
+  }
+
+  assert {
+    condition     = azurerm_app_configuration_feature.sweeper_apply[0].name == "sweeper-apply" && azurerm_app_configuration_feature.sweeper_apply[0].enabled == true
+    error_message = "El flag nace con sweeper_apply."
+  }
+
+  assert {
+    condition     = azurerm_function_app_flex_consumption.sweeper[0].app_settings["SWEEPER__APPLY_FLAG"] == "sweeper-apply"
+    error_message = "La app lee el mismo flag que crea Terraform."
+  }
+
+  assert {
+    condition     = azapi_update_resource.sweeper_reference_identity[0].body.properties.keyVaultReferenceIdentity == azurerm_user_assigned_identity.sweeper[0].id
+    error_message = "Las referencias se resuelven con la identidad asignada por el usuario, no la del sistema (que no tiene)."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.sweeper_app_config[0].role_definition_name == "App Configuration Data Reader"
+    error_message = "La identidad del barrido solo lee."
+  }
+}
+
+run "sweeper_without_app_config_keeps_plain_settings" {
+  command = plan
+
+  variables {
+    sweeper_enabled           = true
+    sweeper_budget_kill_ratio = 0.8
+  }
+
+  assert {
+    condition     = azurerm_function_app_flex_consumption.sweeper[0].app_settings["SWEEPER__KILL_RATIO"] == "0.8" && !contains(keys(azurerm_function_app_flex_consumption.sweeper[0].app_settings), "SWEEPER__APP_CONFIG_ENDPOINT")
+    error_message = "Sin App Configuration, el barrido sigue con sus ajustes de siempre."
+  }
 }

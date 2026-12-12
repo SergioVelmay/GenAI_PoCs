@@ -23,3 +23,9 @@ class BudgetReader(Protocol):
     def spend_ratio(self) -> float | None:
         """Gasto actual / importe del presupuesto (0,5 = mitad); `None` si no hay presupuesto."""
         ...
+
+
+class FeatureFlags(Protocol):
+    def is_enabled(self, name: str) -> bool | None:
+        """Estado del flag; `None` si no existe. Un error de red o de permisos se propaga."""
+        ...
