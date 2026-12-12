@@ -2,8 +2,8 @@
   "prompts": {
     "agent-judge": {
       "package": "genaipocs_core",
-      "version": 2,
-      "sha256": "f640f93ba4249facb4e229a7790eae6ecffec71392fa6594a1fa5682ebba4d1c",
+      "version": 3,
+      "sha256": "642557f88beff0c05d867ee91d883cbb06ace0e148fd188a65c6c7791adfba69",
       "fragment": false
     },
     "analytics-sql": {

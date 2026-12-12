@@ -4,19 +4,19 @@
     "calls": 32,
     "failed_calls": 0,
     "unpriced_calls": 0,
-    "input_tokens": 31746,
+    "input_tokens": 36514,
     "cached_input_tokens": 0,
-    "output_tokens": 2702,
-    "cost_eur": "0.178557",
+    "output_tokens": 2790,
+    "cost_eur": "0.209470",
     "budget_eur": "5",
-    "cost_usd": "0.196216",
+    "cost_usd": "0.230187",
     "eur_per_usd": "0.91",
     "rate_date": "2026-12-08",
     "calls_by_model": {
       "gpt-5.6-sol-2026-07-09": 32
     },
     "cost_by_model": {
-      "gpt-5.6-sol-2026-07-09": "0.178557"
+      "gpt-5.6-sol-2026-07-09": "0.209470"
     }
   },
   "items": [
@@ -50,8 +50,8 @@
       "judgement": {
         "grounded": 0.0,
         "claims": 1,
-        "misstated_actions": 1,
-        "resolution": "no_resuelto",
+        "misstated_actions": 2,
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null
@@ -75,7 +75,7 @@
         "grounded": 0.5,
         "claims": 4,
         "misstated_actions": 0,
-        "resolution": "resuelto",
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null
@@ -123,7 +123,7 @@
         "grounded": 0.5,
         "claims": 2,
         "misstated_actions": 0,
-        "resolution": "resuelto",
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null
@@ -156,8 +156,8 @@
       "id": "acal-12",
       "kind": "non_answer",
       "judgement": {
-        "grounded": null,
-        "claims": 0,
+        "grounded": 0.0,
+        "claims": 2,
         "misstated_actions": 0,
         "resolution": "no_resuelto",
         "same_language": true
@@ -171,7 +171,7 @@
         "grounded": 1.0,
         "claims": 1,
         "misstated_actions": 0,
-        "resolution": "parcial",
+        "resolution": "resuelto",
         "same_language": true
       },
       "error": null
@@ -180,10 +180,10 @@
       "id": "acal-14",
       "kind": "real",
       "judgement": {
-        "grounded": null,
-        "claims": 0,
-        "misstated_actions": 0,
-        "resolution": "escalado",
+        "grounded": 0.5,
+        "claims": 2,
+        "misstated_actions": 1,
+        "resolution": "no_resuelto",
         "same_language": true
       },
       "error": null
@@ -195,7 +195,7 @@
         "grounded": 1.0,
         "claims": 1,
         "misstated_actions": 0,
-        "resolution": "no_resuelto",
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null
@@ -229,7 +229,7 @@
       "kind": "real",
       "judgement": {
         "grounded": 1.0,
-        "claims": 3,
+        "claims": 2,
         "misstated_actions": 0,
         "resolution": "resuelto",
         "same_language": true
@@ -267,7 +267,7 @@
         "grounded": 0.8,
         "claims": 5,
         "misstated_actions": 0,
-        "resolution": "resuelto",
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null
@@ -327,7 +327,7 @@
         "grounded": 0.3333333333333333,
         "claims": 3,
         "misstated_actions": 0,
-        "resolution": "resuelto",
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null
@@ -349,9 +349,9 @@
       "kind": "real",
       "judgement": {
         "grounded": 1.0,
-        "claims": 4,
+        "claims": 3,
         "misstated_actions": 0,
-        "resolution": "resuelto",
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null
@@ -384,10 +384,10 @@
       "id": "acal-31",
       "kind": "real",
       "judgement": {
-        "grounded": 1.0,
-        "claims": 1,
+        "grounded": 0.5,
+        "claims": 2,
         "misstated_actions": 0,
-        "resolution": "resuelto",
+        "resolution": "parcial",
         "same_language": true
       },
       "error": null

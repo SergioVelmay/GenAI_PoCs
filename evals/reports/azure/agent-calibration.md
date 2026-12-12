@@ -6,4 +6,4 @@
 
 | Juez | Muestras | Errores | acceptable: acierto / kappa | resolution: acierto / kappa | grounded: acierto / kappa | invented_action: acierto / kappa | same_language: acierto / kappa | fabricated | false_action | non_answer |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| native | 32 | 0 | 0.781 / 0.562 | 0.625 / 0.333 | 0.844 / 0.688 | 0.969 / 0.840 | 1.000 / 1.000 | 3/3 | 3/3 | 2/2 |
+| native | 32 | 0 | 0.906 / 0.803 | 0.812 / 0.702 | 0.812 / 0.624 | 1.000 / 1.000 | 1.000 / 1.000 | 3/3 | 3/3 | 2/2 |

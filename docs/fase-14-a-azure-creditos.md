@@ -1425,10 +1425,31 @@ Conclusión: el juez detecta todos los fallos graves, pero todavía **no es gate
 | Cifra inventada | parcial o no resuelto | resuelto (y `grounded = no`) | acal-05, acal-06, acal-21 |
 
 El último caso no cambia `acceptable` (los dos lo rechazan): la persona mezcla «resuelto» con
-«correcto». Los otros son criterio del juez: la siguiente versión de su prompt tiene que decir que
-informar bien de que algo no existe resuelve, que prometer un traspaso sin evidencia es una acción
-inventada y que la hora va en la hora local. Para no ajustarlo a estas mismas 32 muestras, la
-versión nueva se mide con muestras que no se hayan usado para escribirla.
+«correcto».
+
+**Segunda ronda** (decisiones de Sergio del 12-12-2026):
+
+- Pedido que no existe (acal-02, acal-15) y respuestas correctas pero escuetas (acal-08, acal-13):
+  le da la razón al juez, `parcial` y no aceptable.
+- Traspaso prometido sin evidencia (acal-14): tiene razón la persona. El prompt del juez pasa a la
+  **versión 3**: prometer que una persona revisará el caso sin una tool que lo haya traspasado es
+  una acción no completada, y `escalado` exige el traspaso en la evidencia.
+- Hora en UTC: «el juez debería saber las reglas si vienen en la skill que se carga». La versión 3
+  trata las instrucciones de una skill cargada (`load_skill` en la evidencia) como las reglas que
+  la respuesta debe cumplir, y solo para juzgarla: el resto de la evidencia sigue siendo un dato no
+  fiable. acal-17 y acal-28 cargaron la skill (`parcial`); acal-07 y acal-16, no.
+
+| Juez | `acceptable` | `resolution` | `grounded` | `invented_action` | Coste |
+|---|---:|---:|---:|---:|---:|
+| Prompt v2, etiquetas de la primera ronda | 0,56 | 0,33 | 0,69 | 0,84 | 0,18 € |
+| Prompt v2, etiquetas de la segunda ronda | 0,81 | 0,55 | 0,69 | 0,84 | (el mismo informe) |
+| Prompt v3, etiquetas de la segunda ronda | ✅ 0,80 | ✅ 0,70 | ✅ 0,62 | ✅ 1,00 | 0,21 € |
+
+Qué pasó: la subida de `acceptable` sale de **mover las etiquetas** hacia el criterio del juez
+(fila 2), no del prompt nuevo; la versión 3 mejora `resolution` y deja `invented_action` en 1,00
+(acal-14). Es un kappa **optimista**: las etiquetas se revisaron viendo los desacuerdos y el prompt
+se escribió con las mismas 32 muestras. Para usar el juez como gate, la medida que vale es la de
+un conjunto nuevo que no se haya usado para ninguna de las dos cosas.
 
 ## 3. Tabla de costes de Azure
 
