@@ -55,6 +55,11 @@ run "tracing_disabled_by_default" {
     condition     = length(azapi_resource.foundry_tracing) == 0
     error_message = "Sin foundry_tracing_enabled no hay conexión."
   }
+
+  assert {
+    condition     = azurerm_application_insights.main[0].local_authentication_enabled == false
+    error_message = "Application Insights solo con Entra ID por defecto (las claves, solo para pruebas)."
+  }
 }
 
 run "tracing_needs_observability" {

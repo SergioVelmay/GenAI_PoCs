@@ -328,14 +328,25 @@ despliegues.
   9. **14 A.9** Tabla de costes y política de limpieza probada. Todo lo destructivo de la 14 A
      (apagar, borrar, `destroy`) se deja para aquí (decisión de Sergio del 08-12-2026). Hecha:
      barrido `services/cloud_sweeper` (Python con puertos, decisión de Sergio del 11-12-2026) con
-     etiquetas `layer`/`expires_on` y el gasto del presupuesto; el borrado de lo de pago, aplazado
-     por Sergio.
+     etiquetas `layer`/`expires_on` y el gasto del presupuesto. El borrado de lo de pago, cuando
+     Sergio lo diga con la PR de la 14 A fusionada (respaldo: el barrido del 31-12-2026).
   10. **14 A.10** (**cambio del plan**, decisión de Sergio del 11-12-2026): **levantar de nuevo**
      lo borrado y medirlo. Un script por nube que recrea la capa efímera y recarga sus datos
      (índice de AI Search, migraciones y chunks de PostgreSQL, colas), con el tiempo de cada paso
      (RTO), sus riesgos (nombres globales, borrado suave, roles que tardan en propagarse) y su
      coste. Base para saltar de nube: el diseño de la **conmutación entre nubes** (caída,
      saturación, coste) se hace aquí y la prueba real, con las tres desplegadas (fase 16+).
+  11. **14 A.11** (**cambio del plan**, decisión de Sergio del 12-12-2026): **configuración y
+     secretos** en la nube, planificados, probados e implementados en la 14 A y no en la 14 B. App
+     Configuration (un almacén por entorno; Terraform publica los valores de la infraestructura y
+     las apps leen con su identidad) y Key Vault solo para lo que no puede ser Entra ID, como
+     referencias desde App Configuration. Equivalentes: AppConfig + Parameter Store + Secrets
+     Manager (AWS) y Parameter Manager + Secret Manager (GCP). De paso, una sola observabilidad por
+     entorno (Azure ML sobre el App Insights principal).
+
+  **La 14 A es el laboratorio** (decisión de Sergio del 12-12-2026): todo es DEV (13, 14 A, 14 B y
+  15), pero se diseña como si pudiera haber más entornos (DEV, QAS, PRE, PRO). En la 14 A se puede
+  ir y volver, gastar de más o repetir, para que 13, 14 B y 15 salgan a la primera.
 
   Se quedan en la 14 B (necesitan servidores en HTTPS o imágenes publicadas): APIM y sus
   políticas y OAuth (6.P2, 6.P3), App Registrations con OBO, A2A con Entra ID, KEDA en Container

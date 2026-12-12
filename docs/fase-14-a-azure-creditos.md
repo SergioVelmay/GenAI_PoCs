@@ -16,7 +16,9 @@ créditos, fuera de las cuentas personales. Rama `fase/14-a`.
 | 14 A.6 | `0174975` | Agentes y guardrails (7.P, 8.P): Content Safety, Azure Language, memoria y agente de Foundry |
 | 14 A.7 | `aa3877a` | Multi-agente y escala (9, 9.P, 10): Service Bus, Durable Functions, caché semántica, streaming |
 | 14 A.8 | `8acd3ba` | Observabilidad y LLMOps (11, 12, 12.P): App Insights, Foundry, Azure ML, `429` reales |
-| 14 A.9 | (este) | Red de seguridad de costes (barrido con etiquetas y presupuesto) y tabla de costes de Cost Management |
+| 14 A.9 | `f0724dc` | Red de seguridad de costes (barrido con etiquetas y presupuesto), tabla de costes de Cost Management y Foundry Tracing con claves |
+| 14 A.10 | | Levantar de nuevo lo borrado, con el tiempo de cada paso (cambio del plan) |
+| 14 A.11 | | Configuración y secretos: App Configuration + Key Vault, pensado para varios entornos (cambio del plan) |
 
 ## Arquitectura
 
@@ -1057,8 +1059,8 @@ esto no hace falta muestrear en Genaipocs a escala de PoC; con tráfico real se 
 (`telemetry.get_application_insights_connection_string()` la devuelve), pero tras 32 respuestas del
 agente publicado y dos comprobaciones (a los ~10 min y más tarde) **no llegó ninguna traza** a Application Insights. Hipótesis: el
 servicio escribe con la clave de instrumentación y nuestro Application Insights solo admite
-Entra ID (`local_authentication_enabled = false`). Comprobarlo exige permitir claves un rato: se
-decide con Sergio.
+Entra ID (`local_authentication_enabled = false`). **Confirmada en la 14 A.9** (12-12-2026): con
+claves permitidas un rato, las trazas llegan en 1–2 s ([resultados](#14-a9-medido-el-11-12-2026)).
 
 **Juez online del edge** (`gpt-5.6-sol`, 100 % de muestreo, preguntas de `golden-v2`; respuestas
 con `gpt-5.6-terra`):
@@ -1147,8 +1149,26 @@ su Storage (sin claves). El cambio que el `plan` propone siempre es la cura: sin
 | `func-rev-...` (revisión) | ❌ `AzureWebJobsStorage` con `AccountKey` | ✅ vacío |
 
 **Estado al cerrar la sesión:** barrido en modo borrado (`sweeper_apply = true`), umbral del
-presupuesto al 90 % y capa efímera con `expires_on = 2026-12-31`. Si no se cambia, **el
-31-12-2026 a las 00:00 UTC** el barrido borra AI Search, PostgreSQL y Event Hubs.
+presupuesto al 90 % y capa efímera con `expires_on = 2026-12-31`. Decisión de Sergio
+(12-12-2026): lo de pago se borra **cuando él lo diga, con la PR de la 14 A fusionada** (quiere
+gastar algo más de crédito para tener una referencia fiable); si el **31-12-2026 a las 00:00
+UTC** no se ha hecho, el barrido borra AI Search, PostgreSQL y Event Hubs como respaldo.
+
+**Foundry Tracing con claves** (12-12-2026, `appinsights_local_auth_enabled = true` un rato y
+vuelta atrás; los dos `apply` en sitio, 0 bajas):
+
+| Medida | Solo Entra ID (14 A.8) | Con claves (14 A.9) |
+|---|---|---|
+| Trazas del agente publicado | ❌ 0 tras 32 respuestas | ✅ 6 `invoke_agent genaipocs-booking-agent:1` de 6 respuestas |
+| Spans del modelo | — | ⚠️ 3 `chat gpt-5.6-terra` de 6 respuestas |
+| Spans de tools | — | ❌ 0 `execute_tool` (4 respuestas usaron una tool) |
+| Retraso de ingesta | — | 1–2 s |
+| Rol en App Insights | — | `responsesapi`, con `gen_ai.agent.id`, `gen_ai.conversation.id` y `gen_ai.response.id` |
+
+Conclusión: el servicio escribe con la clave de instrumentación. Con Entra ID obligatorio no hay
+Foundry Tracing; y aun con claves, la traza del servicio no trae las tools, que las propias del
+repo (`TracedAgent`, OpenTelemetry) sí. Al terminar, `DisableLocalAuth = true` comprobado en el
+recurso.
 
 **Coste real** (Cost Management por REST, moneda de facturación en euros; datos hasta el
 10-12, el 10-12 incompleto; los tokens del 09-12 al 11-12 todavía no habían llegado):
@@ -1173,8 +1193,9 @@ presupuesto al 90 % y capa efímera con `expires_on = 2026-12-31`. Si no se camb
   script reintenta con la cabecera de espera.
 
 **Pendiente de la subfase:** repetir la consulta el 13-12 (tokens del 09-12 al 11-12, Function
-Apps, Log Analytics y Azure ML, creados el 10 y 11-12) y cerrar la tabla de costes; la prueba del
-modo presupuesto y la limpieza de lo de pago, cuando Sergio decida; la 14 A.10.
+Apps, Log Analytics y Azure ML, creados el 10 y 11-12; el 12-12 los tokens de esos días aún no
+habían llegado) y cerrar la tabla de costes; la prueba del modo presupuesto y la limpieza de lo
+de pago, cuando Sergio decida; la 14 A.10 y la 14 A.11.
 
 **Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
 13-12-2026**.
@@ -1312,11 +1333,18 @@ solo por existir; **activo** = por operación.
   roles, bloqueos ni el propio grupo. Límite: un rol personalizado más que mantener por nube.
 - **Lo efímero sin caducidad se borra (14 A.9):** si una sesión olvida `ephemeral_expires_on`, el
   siguiente barrido lo trata como caducado. Lo que no lleva `layer` nunca se toca, solo se avisa.
-- **Lo de pago se queda de momento (14 A.9, decisión de Sergio):** el modo presupuesto y la
-  limpieza se aplazan; caducan solos el 31-12-2026 si no se cambia `ephemeral_expires_on`.
-- **Foundry Tracing sin claves, por ahora (14 A.8):** Application Insights solo admite Entra ID y
-  las trazas del servicio no llegan. Permitir claves un rato para comprobarlo es decisión de
-  Sergio; mientras, las trazas propias del repo (OpenTelemetry) cubren el agente.
+- **Lo de pago se borra al cerrar la 14 A (decisión de Sergio del 12-12-2026):** cuando él lo
+  diga, con la PR fusionada, para gastar algo más de crédito y tener una referencia fiable; el
+  barrido del 31-12-2026 a las 00:00 UTC es el respaldo.
+- **La 14 A es el laboratorio (decisión de Sergio del 12-12-2026):** todo es DEV (13, 14 A, 14 B y
+  15), pero se diseña como si pudiera haber más entornos. En la 14 A se puede ir y volver, gastar
+  de más o repetir, para que 13, 14 B y 15 salgan a la primera. Por eso la configuración y los
+  secretos (App Configuration + Key Vault) se planifican, prueban e implementan aquí (14 A.11),
+  no en la 14 B.
+- **Foundry Tracing sin claves (14 A.8, confirmado en la 14 A.9):** el servicio solo escribe con
+  la clave de instrumentación y, aun así, sin spans de tools. Se queda Application Insights solo
+  con Entra ID: las trazas propias del repo cubren el agente con tools incluidas. Si hiciera
+  falta, un Application Insights aparte solo para Foundry, con claves, sin abrir el principal.
 
 ## 6. Pendiente con coste
 

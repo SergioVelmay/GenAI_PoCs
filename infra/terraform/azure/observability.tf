@@ -39,8 +39,9 @@ resource "azurerm_application_insights" "main" {
   # otra vez, porque partiría trazas ya muestreadas de forma coherente.
   sampling_percentage = 100
   # Ingesta solo con Entra ID: el collector usa la identidad gestionada (rol Monitoring Metrics
-  # Publisher); la connection string sola no basta para escribir.
-  local_authentication_enabled = false
+  # Publisher); la connection string sola no basta para escribir. appinsights_local_auth_enabled
+  # solo para pruebas (14 A.9: ¿escribe Foundry Tracing con la clave de instrumentación?).
+  local_authentication_enabled = var.appinsights_local_auth_enabled
   tags                         = local.tags
 }
 

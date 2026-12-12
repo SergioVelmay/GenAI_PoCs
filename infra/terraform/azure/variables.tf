@@ -419,6 +419,12 @@ variable "foundry_tracing_enabled" {
   default     = false
 }
 
+variable "appinsights_local_auth_enabled" {
+  description = "Permite escribir en Application Insights con la clave de instrumentación además de Entra ID. Solo para pruebas (14 A.9, Foundry Tracing): por defecto, solo Entra ID."
+  type        = bool
+  default     = false
+}
+
 variable "observability_daily_cap_gb" {
   description = "Tope diario de ingesta (GB) en Log Analytics y Application Insights: freno ante un bucle."
   type        = number
