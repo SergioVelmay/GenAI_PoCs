@@ -447,6 +447,37 @@ az functionapp deployment source config-zip -g rg-genaipocs-dev -n func-swp-gena
 # lanzarlo a mano: POST https://<host>/admin/functions/sweep con la clave maestra (x-functions-key)
 ```
 
+### 14 A.10 · Levantar de nuevo lo borrado (cambio del plan)
+
+Decisión de Sergio (11-12-2026): poder volver a levantar ágilmente lo que se borra, en una nube o
+en varias, y **medir cuánto se tarda** (RTO), con sus riesgos: recargar datos, migraciones,
+nombres globales, borrado suave, roles que tardan en propagarse. Es la base para pensar en saltar
+de nube ante una caída, saturación o coste (fase 16+).
+
+- **Runner** (`scripts/rehydrate.py`): ejecuta un runbook YAML paso a paso y mide cada uno. Tipos:
+  `manual` (el `terraform apply`, que lo hace una persona: regla 7), `run`, `background` (un
+  worker) y `wait` (repite una comprobación hasta que se cumple; al cumplirse, para los workers).
+  Con `--apply-log`, el tiempo de cada recurso sale del log del `apply` («Creation complete
+  after …»). Sin `--apply`, solo enseña los pasos.
+- **Runbook de Azure** (`infra/runbooks/azure-rehydrate.yaml`): infraestructura → índice de AI
+  Search → carril B (worker + carga + espera de 131 documentos) → carril A y Foundry IQ →
+  migraciones de PostgreSQL → carga en pgvector → índice DiskANN → prueba de humo de retrieval.
+  Los dos workers comparten la cola `knowledge.documents`: van uno detrás de otro.
+- **Comprobaciones** (`scripts/rehydrate_checks.py`): documentos del índice de AI Search con
+  Entra ID y mensajes activos de una cola de Service Bus. Probadas el 12-12-2026: 131 documentos
+  y 0 mensajes.
+- **Entorno** (`--env-file`): hoy sale de `terraform output` con scripts sueltos de `.tmp/`. La
+  14 A.11 lo sustituye por App Configuration.
+
+La medición real va con el borrado de lo de pago, cuando Sergio lo decida: borrar con el barrido,
+levantar con el runbook y anotar el RTO.
+
+```bash
+uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml            # plan (coste 0)
+uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml --apply \
+  --env-file .tmp/env.sh --apply-log .tmp/apply-rehydrate.log --report .tmp/rehydrate.md
+```
+
 ## 2. Resultados
 
 ### 14 A.1 (08-12-2026)
