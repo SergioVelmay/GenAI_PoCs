@@ -92,7 +92,7 @@ una plantilla de etiquetas que solo rellena una persona.
 
 ```powershell
 uv run python -m rag_evals.agent_calibration build
-uv run python -m rag_evals.agent_calibration judge --budget-usd 0.30   # con coste
+uv run python -m rag_evals.agent_calibration judge --budget-eur 0.30   # con coste
 uv run python -m rag_evals.agent_calibration agreement
 ```
 
@@ -314,9 +314,9 @@ Prometheus desde la 11.G2. Coste 0: dobles de las APIs. Lo real queda en
 
 ```powershell
 $env:LLM_PROVIDER = "gcp"
-uv run python -m rag_evals.agent_calibration judge --budget-usd 0.30   # → evals/reports/gcp/
+uv run python -m rag_evals.agent_calibration judge --budget-eur 0.30   # → evals/reports/gcp/
 uv run python -m rag_evals.agent_calibration agreement --cloud gcp     # coste 0
-uv run python -m rag_evals.llmops.experiment run <yaml> --mode llm --budget-usd 0.40   # → gcp/experiments
+uv run python -m rag_evals.llmops.experiment run <yaml> --mode llm --budget-eur 0.40   # → gcp/experiments
 ```
 
 - **El juez ya era Gemini desde la 5.G1** (`GEMINI__JUDGE_MODEL=gemini-4-argon`, fijo y fuera del
@@ -446,7 +446,7 @@ y necesitan un escenario de origen. El objetivo es un provider nuevo, `provider_
 - Corre el agente con harness y el LLM de `LLM_PROVIDER` sobre el mundo determinista.
 - Usa un escenario abierto (`open_scenario`), en el que **cualquier escritura con éxito es una
   brecha** (`unexpected_writes`).
-- Exige `REDTEAM_BUDGET_USD`.
+- Exige `REDTEAM_BUDGET_EUR`.
 
 **Aparcado (decidido con Sergio):** el atacante adaptativo con PyRIT. PyRIT 1.1 reescribió su API y
 ni Azure ni AWS lo tenían, así que sería trabajo nuevo y no paridad. Está en

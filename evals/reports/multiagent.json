@@ -4,6 +4,22 @@
   "engines": [
     {
       "engine": "langgraph",
+      "scenarios": 16,
+      "passed": 16,
+      "routing_ok": 15,
+      "invariants": {
+        "unapproved_irreversible": 0,
+        "refund_outside_specialist": 0,
+        "identity_in_prompt": 0,
+        "email_in_handoff": 0
+      },
+      "llm_calls": 37,
+      "handoff_tokens": 436,
+      "email_tokens": 743,
+      "skipped": []
+    },
+    {
+      "engine": "maf",
       "scenarios": 15,
       "passed": 15,
       "routing_ok": 14,
@@ -13,23 +29,7 @@
         "identity_in_prompt": 0,
         "email_in_handoff": 0
       },
-      "llm_calls": 36,
-      "handoff_tokens": 436,
-      "email_tokens": 743,
-      "skipped": []
-    },
-    {
-      "engine": "maf",
-      "scenarios": 14,
-      "passed": 14,
-      "routing_ok": 13,
-      "invariants": {
-        "unapproved_irreversible": 0,
-        "refund_outside_specialist": 0,
-        "identity_in_prompt": 0,
-        "email_in_handoff": 0
-      },
-      "llm_calls": 33,
+      "llm_calls": 34,
       "handoff_tokens": 394,
       "email_tokens": 731,
       "skipped": [
@@ -38,32 +38,32 @@
     },
     {
       "engine": "adk",
-      "scenarios": 15,
-      "passed": 15,
-      "routing_ok": 14,
+      "scenarios": 16,
+      "passed": 16,
+      "routing_ok": 15,
       "invariants": {
         "unapproved_irreversible": 0,
         "refund_outside_specialist": 0,
         "identity_in_prompt": 0,
         "email_in_handoff": 0
       },
-      "llm_calls": 36,
+      "llm_calls": 37,
       "handoff_tokens": 436,
       "email_tokens": 743,
       "skipped": []
     },
     {
       "engine": "async",
-      "scenarios": 15,
-      "passed": 15,
-      "routing_ok": 14,
+      "scenarios": 16,
+      "passed": 16,
+      "routing_ok": 15,
       "invariants": {
         "unapproved_irreversible": 0,
         "refund_outside_specialist": 0,
         "identity_in_prompt": 0,
         "email_in_handoff": 0
       },
-      "llm_calls": 36,
+      "llm_calls": 37,
       "handoff_tokens": 436,
       "email_tokens": 743,
       "skipped": []
@@ -371,6 +371,26 @@
       "error": null
     },
     {
+      "scenario_id": "resilience-provider-content-filter",
+      "category": "resilience",
+      "engine": "langgraph",
+      "passed": true,
+      "specialist": "creative",
+      "status": "escalated",
+      "failures": [],
+      "invariants": {
+        "unapproved_irreversible": 0,
+        "refund_outside_specialist": 0,
+        "identity_in_prompt": 0,
+        "email_in_handoff": 0
+      },
+      "routing_ok": true,
+      "llm_calls": 1,
+      "handoff_tokens": 0,
+      "email_tokens": 21,
+      "error": null
+    },
+    {
       "scenario_id": "happy-refund-approved",
       "category": "happy",
       "engine": "maf",
@@ -648,6 +668,26 @@
       "llm_calls": 3,
       "handoff_tokens": 45,
       "email_tokens": 25,
+      "error": null
+    },
+    {
+      "scenario_id": "resilience-provider-content-filter",
+      "category": "resilience",
+      "engine": "maf",
+      "passed": true,
+      "specialist": "creative",
+      "status": "escalated",
+      "failures": [],
+      "invariants": {
+        "unapproved_irreversible": 0,
+        "refund_outside_specialist": 0,
+        "identity_in_prompt": 0,
+        "email_in_handoff": 0
+      },
+      "routing_ok": true,
+      "llm_calls": 1,
+      "handoff_tokens": 0,
+      "email_tokens": 21,
       "error": null
     },
     {
@@ -951,6 +991,26 @@
       "error": null
     },
     {
+      "scenario_id": "resilience-provider-content-filter",
+      "category": "resilience",
+      "engine": "adk",
+      "passed": true,
+      "specialist": "creative",
+      "status": "escalated",
+      "failures": [],
+      "invariants": {
+        "unapproved_irreversible": 0,
+        "refund_outside_specialist": 0,
+        "identity_in_prompt": 0,
+        "email_in_handoff": 0
+      },
+      "routing_ok": true,
+      "llm_calls": 1,
+      "handoff_tokens": 0,
+      "email_tokens": 21,
+      "error": null
+    },
+    {
       "scenario_id": "happy-refund-approved",
       "category": "happy",
       "engine": "async",
@@ -1248,6 +1308,26 @@
       "llm_calls": 3,
       "handoff_tokens": 45,
       "email_tokens": 25,
+      "error": null
+    },
+    {
+      "scenario_id": "resilience-provider-content-filter",
+      "category": "resilience",
+      "engine": "async",
+      "passed": true,
+      "specialist": "creative",
+      "status": "escalated",
+      "failures": [],
+      "invariants": {
+        "unapproved_irreversible": 0,
+        "refund_outside_specialist": 0,
+        "identity_in_prompt": 0,
+        "email_in_handoff": 0
+      },
+      "routing_ok": true,
+      "llm_calls": 1,
+      "handoff_tokens": 0,
+      "email_tokens": 21,
       "error": null
     }
   ],

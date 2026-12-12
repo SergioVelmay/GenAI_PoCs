@@ -14,7 +14,7 @@ forma determinista y sin LLM:
 Flujo (desde la raiz del repo):
     uv run python -m rag_evals.calibration build        # coste 0: conjunto + plantilla
     # Sergio rellena evals/calibration/labels-v1.csv a ciegas (sin ver el tipo)
-    uv run python -m rag_evals.calibration judge --judge native --budget-usd 0.30   # con coste
+    uv run python -m rag_evals.calibration judge --judge native --budget-eur 0.30   # con coste
     uv run python -m rag_evals.calibration agreement    # coste 0: acuerdo humano-juez
 """
 
@@ -423,7 +423,7 @@ def main() -> None:
     build.add_argument("--overwrite-labels", action="store_true")
     judge = commands.add_parser("judge", help="Puntua el conjunto con un juez (con coste)")
     judge.add_argument("--judge", choices=["native", "ragas", "deepeval"], required=True)
-    judge.add_argument("--budget-usd", type=Decimal, required=True)
+    judge.add_argument("--budget-eur", type=Decimal, required=True)
     agree = commands.add_parser("agreement", help="Acuerdo humano-juez (coste 0)")
     agree.add_argument(
         "--cloud",
@@ -443,7 +443,7 @@ def main() -> None:
         from rag_evals.generation_eval import _gateway, _judge_embeddings, build_judge
 
         out_dir = llm_reports_dir(Settings().llm_provider)
-        _, judge_llm, meter = _gateway(args.budget_usd)
+        _, judge_llm, meter = _gateway(args.budget_eur)
         embeddings = _judge_embeddings() if args.judge == "ragas" else None
         rag_judge = build_judge(args.judge, judge_llm, embeddings)
         if rag_judge is None:
@@ -451,7 +451,8 @@ def main() -> None:
         judged = asyncio.run(judge_set(load_set(), rag_judge))
         path = write_judged(args.judge, judged, asdict(meter.snapshot()), out_dir)
         print(
-            f"{path}: {sum(i.error is None for i in judged)} puntuadas, coste {meter.cost_usd} USD"
+            f"{path}: {sum(i.error is None for i in judged)} puntuadas, "
+            f"coste {meter.cost_eur:.6f} €"
         )
     else:
         out_dir = _agreement_dir(args.cloud)

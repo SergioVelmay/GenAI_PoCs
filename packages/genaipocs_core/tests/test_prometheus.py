@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[3]
     ("name", "suffix", "expected"),
     [
         # Nombres observados en el Prometheus local (collector 0.163, misma traducción).
-        (metrics.LLM_COST, "", "genaipocs_llm_cost_USD_total"),
+        (metrics.LLM_COST, "", "genaipocs_llm_cost_EUR_total"),
         (metrics.LLM_INPUT_TOKENS, "", "gen_ai_client_inference_usage_input_tokens_total"),
         (metrics.LLM_DURATION, "bucket", "gen_ai_client_operation_duration_seconds_bucket"),
         (metrics.ANSWERS, "", "genaipocs_answers_total"),

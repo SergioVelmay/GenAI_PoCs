@@ -176,7 +176,7 @@ def main() -> None:
     judged = judged_from_outcomes(items, outcomes_by_case(result, len(items)), grounding)
     # El servicio no devuelve tokens: se factura con el SKU del modelo juez (ver la consola).
     cost = {
-        "cost_usd": None,
+        "cost_eur": None,
         "metric_calls": len(items) * len(metrics),
         "metrics": [metric.name for metric in metrics],
         "relevance_judge": metrics[1].judge_model,

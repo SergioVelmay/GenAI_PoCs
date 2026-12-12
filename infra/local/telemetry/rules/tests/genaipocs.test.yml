@@ -120,11 +120,11 @@ tests:
         exp_samples:
           - value: 2
 
-  # 0,1 $/min = 144 $/día: supera el aviso (16 $/día) y el triple del presupuesto (60 $/día).
+  # 0,1 €/min = 144 €/día: supera el aviso (16 €/día) y el triple del presupuesto (60 €/día).
   - name: cost-runaway
     interval: 1m
     input_series:
-      - series: 'genaipocs_llm_cost_USD_total{gen_ai_agent_name="refunds"}'
+      - series: 'genaipocs_llm_cost_EUR_total{gen_ai_agent_name="refunds"}'
         values: '0+0.1x40'
     promql_expr_test:
       - expr: count(ALERTS{alertname=~"LlmCostRunaway|LlmCostBudget",alertstate="firing"})
@@ -132,11 +132,11 @@ tests:
         exp_samples:
           - value: 2
 
-  # 0,005 $/min = 7,2 $/día: dentro del presupuesto.
+  # 0,005 €/min = 7,2 €/día: dentro del presupuesto.
   - name: cost-normal
     interval: 1m
     input_series:
-      - series: 'genaipocs_llm_cost_USD_total{gen_ai_agent_name="refunds"}'
+      - series: 'genaipocs_llm_cost_EUR_total{gen_ai_agent_name="refunds"}'
         values: '0+0.005x40'
     promql_expr_test:
       - expr: count(ALERTS{alertname=~"LlmCost.*",alertstate="firing"}) or vector(0)

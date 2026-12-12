@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+from genaipocs_core.ports.configuration import KEY_SEPARATOR, ConfigurationSource
+
+if TYPE_CHECKING:
+    from genaipocs_core.application.llm.pricing import ExchangeRate
 
 
 class LLMProvider(StrEnum):
@@ -37,17 +50,35 @@ class SimulatedLLMSettings(BaseModel):
     error_rate: float = 0.0
 
 
+# Razonamiento de los modelos GPT-5 de Azure (14 A.2). Vacío = modelo sin razonamiento: se envía
+# `temperature`. Con valor, se envía `reasoning_effort` y no `temperature` (los de razonamiento
+# solo admiten la de por defecto). `none` desactiva el razonamiento: los `gpt-5.6` solo admiten
+# tools en Chat Completions con `none`. Cada modelo admite un subconjunto (`gpt-5-mini`: desde
+# `minimal`).
+type ReasoningEffort = Literal["", "none", "minimal", "low", "medium", "high"]
+
+
 class AzureOpenAISettings(BaseModel):
     endpoint: str = ""
     # None => autenticación sin secretos con Entra ID (az login / Managed Identity).
     api_key: SecretStr | None = None
-    api_version: str = "2024-10-21"
+    # `v1` (14 A.2): API v1 GA de Azure OpenAI (`/openai/v1/`, sin versión fechada), la que admite
+    # `reasoning_effort`. Una versión fechada (`2024-10-21`) usa el cliente `AzureOpenAI` antiguo.
+    api_version: str = "v1"
+    # Versión fechada para los SDK que no aceptan `v1` (azure-ai-evaluation).
+    legacy_api_version: str = "2025-04-01-preview"
+    reasoning_effort: ReasoningEffort = "none"
+    cheap_reasoning_effort: ReasoningEffort = "none"
+    judge_reasoning_effort: ReasoningEffort = "none"
     # Modelo potente (por defecto) y modelo barato para el model routing.
-    chat_deployment: str = "gpt-4.1-mini"
-    cheap_chat_deployment: str = "gpt-4.1-nano"
+    # 14 A.2: los `gpt-4.1` son Deprecated (sin cuota en suscripciones nuevas; se retiran el
+    # 14-04-2027). Elegidos por calidad y ciclo de vida (docs/fase-14-a-azure-creditos.md).
+    chat_deployment: str = "gpt-5.6-terra"
+    cheap_chat_deployment: str = "gpt-5.6-luna"
     embedding_deployment: str = "text-embedding-3-small"
     # Juez de evals: modelo distinto y más capaz que el generador (sesgo de autopreferencia).
-    judge_deployment: str = "gpt-4.1"
+    # Fuera del subconjunto del router (luna y terra): si no, se juzgaría a sí mismo.
+    judge_deployment: str = "gpt-5.6-sol"
     # Router gestionado (2.P, `LLM_GATEWAY__ROUTER=managed`): despliegue de `model-router`, con el
     # modo (Balanced/Quality/Cost) y el subconjunto de modelos fijados en el despliegue.
     router_deployment: str = "model-router"
@@ -288,6 +319,22 @@ class SemanticCacheSettings(BaseModel):
     index_version: str = "v1"
     # Sin *hash tag* (a diferencia del rate limiter): Valkey no lo admite en el prefijo del índice.
     key_prefix: str = "genaipocs-sc"
+
+
+class CostsSettings(BaseModel):
+    """Moneda de los costes (14 A.4): todo lo que se muestra o se usa como tope, en euros.
+
+    Los precios de los modelos siguen en dólares (así los publican los proveedores); este tipo los
+    convierte en informes, presupuestos (`--budget-eur`), métricas y alertas.
+    """
+
+    eur_per_usd: Decimal = Decimal("0.91")
+    rate_date: str = "2026-12-08"  # fecha del tipo: aparece en cada informe
+
+    def exchange_rate(self) -> ExchangeRate:
+        from genaipocs_core.application.llm.pricing import ExchangeRate
+
+        return ExchangeRate(self.eur_per_usd, self.rate_date)
 
 
 class LangfuseSettings(BaseModel):
@@ -559,7 +606,7 @@ class FoundryMemorySettings(BaseModel):
     store: str = "genaipocs-preferences"
     # El almacén exige un modelo de chat y uno de embeddings (despliegues de `foundry.tf`). El de
     # chat solo trabajaría con la extracción automática (`update_memories`), que no se usa.
-    chat_model: str = "gpt-4.1-nano"
+    chat_model: str = "gpt-5.6-luna"
     embedding_model: str = "text-embedding-3-small"
     # Retención de cada memoria: se renueva al cambiar la preferencia. Solo se fija al crear el
     # almacén (cambiarla exige recrearlo). 0 = sin caducidad.
@@ -636,7 +683,7 @@ class FoundryIQSettings(BaseModel):
     knowledge_source: str = "knowledge-public-ks"
     connection: str = "knowledge-public-mcp"
     agent_name: str = "genaipocs-public-agent"
-    agent_model: str = "gpt-4.1-mini"
+    agent_model: str = "gpt-5.6-terra"
     # Audiencia fija de la knowledge source (baseFilter) y del agente vinculado a ella.
     audience: tuple[str, ...] = ("public",)
 
@@ -857,6 +904,149 @@ class GcpSensitiveDataSettings(BaseModel):
     timeout_seconds: float = Field(default=5.0, gt=0)
 
 
+# ---------- Configuración remota del entorno (fase 14 A.11) ----------
+
+
+class AppConfigBootstrap(BaseSettings):
+    """Dónde está el almacén de configuración del entorno: `APP_CONFIG__ENDPOINT` (y, para una
+    variante, `APP_CONFIG__LABEL`). Solo de variables de entorno, nunca del `.env`: apuntar a la
+    nube es una decisión explícita de cada ejecución (o un ajuste de la app desplegada)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="APP_CONFIG__", env_ignore_empty=True, extra="ignore"
+    )
+
+    endpoint: str = ""
+    label: str = ""
+
+
+_configuration_override: ConfigurationSource | None = None
+_configuration_cache: dict[tuple[str, str], Mapping[str, object]] = {}
+
+
+def set_configuration_source(source: ConfigurationSource | None) -> None:
+    """Fija el almacén de configuración (tests, scripts) en lugar del de `APP_CONFIG__ENDPOINT`.
+    `None` vuelve al comportamiento normal. Vacía la caché en los dos casos."""
+    global _configuration_override
+    _configuration_override = source
+    _configuration_cache.clear()
+
+
+def remote_configuration() -> Mapping[str, object]:
+    """Claves del almacén del entorno, leídas una sola vez por proceso (App Configuration Free
+    admite 1000 peticiones al día). Vacío si no hay almacén."""
+    if _configuration_override is not None:
+        cache_key = ("override", str(id(_configuration_override)))
+        source: ConfigurationSource = _configuration_override
+    else:
+        bootstrap = AppConfigBootstrap()
+        if not bootstrap.endpoint:
+            return {}
+        cache_key = (bootstrap.endpoint, bootstrap.label)
+        if cache_key in _configuration_cache:
+            return _configuration_cache[cache_key]
+        from genaipocs_core.adapters.azure_app_configuration import (
+            AzureAppConfigurationSource,
+        )
+
+        source = AzureAppConfigurationSource(bootstrap.endpoint, label=bootstrap.label)
+    if cache_key not in _configuration_cache:
+        _configuration_cache[cache_key] = source.load()
+    return _configuration_cache[cache_key]
+
+
+def nest_configuration(values: Mapping[str, object], env_prefix: str = "") -> dict[str, Any]:
+    """`{"AZURE_SEARCH:ENDPOINT": v}` -> `{"azure_search": {"endpoint": v}}`, la misma forma que
+    `AZURE_SEARCH__ENDPOINT`. Con prefijo (`INDEXER__`), solo sus claves (`INDEXER:BROKER`) y sin
+    él. Como `env_ignore_empty`, un valor vacío equivale a no tener la clave."""
+    prefix = env_prefix.upper().replace("__", KEY_SEPARATOR)
+    nested: dict[str, Any] = {}
+    for raw_key, value in values.items():
+        key = raw_key.upper()
+        if prefix:
+            if not key.startswith(prefix):
+                continue
+            key = key[len(prefix) :]
+        if value == "" or not key:
+            continue
+        parts = [part.lower() for part in key.split(KEY_SEPARATOR)]
+        node = nested
+        for part in parts[:-1]:
+            child = node.setdefault(part, {})
+            if not isinstance(child, dict):
+                raise ValueError(f"La clave {raw_key!r} choca con el valor plano de {part!r}")
+            node = child
+        if isinstance(node.get(parts[-1]), dict):
+            raise ValueError(f"La clave {raw_key!r} choca con un grupo de claves")
+        node[parts[-1]] = value
+    return nested
+
+
+class RemoteConfigurationSource(PydanticBaseSettingsSource):
+    """Fuente de Pydantic Settings con las claves del almacén del entorno (14 A.11).
+
+    Orden (de más a menos prioridad): argumentos, variables de entorno, almacén remoto, `.env`,
+    valores por defecto. Una variable del shell sigue pudiendo cambiar un valor en una ejecución,
+    pero el `.env` local no tapa al entorno de la nube al que se apunta, ni se mezcla en los grupos
+    que el almacén define (`_DotEnvOutsideRemoteGroups`).
+    """
+
+    def __init__(self, settings_cls: type[BaseSettings], values: Mapping[str, object]) -> None:
+        super().__init__(settings_cls)
+        nested = nest_configuration(values, str(settings_cls.model_config.get("env_prefix", "")))
+        self._values = {k: v for k, v in nested.items() if k in settings_cls.model_fields}
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return self._values.get(field_name), field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        return dict(self._values)
+
+
+class _DotEnvOutsideRemoteGroups(PydanticBaseSettingsSource):
+    """El `.env` sin los grupos que define el almacén (14 A.11). Un grupo es del entorno o del
+    `.env`, nunca mezclado: con `POSTGRES:AUTH=azure` del almacén, el `POSTGRES__PASSWORD` local
+    del `.env` daría una configuración imposible. Las variables del shell sí se mezclan: son una
+    decisión explícita de la ejecución."""
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        dotenv: PydanticBaseSettingsSource,
+        remote_groups: set[str],
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv = dotenv
+        self._remote_groups = remote_groups
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        return {k: v for k, v in self._dotenv().items() if k not in self._remote_groups}
+
+
+def with_remote_configuration(
+    settings_cls: type[BaseSettings],
+    init_settings: PydanticBaseSettingsSource,
+    env_settings: PydanticBaseSettingsSource,
+    dotenv_settings: PydanticBaseSettingsSource,
+    file_secret_settings: PydanticBaseSettingsSource,
+) -> tuple[PydanticBaseSettingsSource, ...]:
+    """Cuerpo de `settings_customise_sources` para cualquier `BaseSettings` del repo."""
+    remote = RemoteConfigurationSource(settings_cls, remote_configuration())
+    remote_groups = set(remote())
+    return (
+        init_settings,
+        env_settings,
+        remote,
+        _DotEnvOutsideRemoteGroups(settings_cls, dotenv_settings, remote_groups)
+        if remote_groups
+        else dotenv_settings,
+        file_secret_settings,
+    )
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -907,6 +1097,7 @@ class Settings(BaseSettings):
     bedrock_guardrail: BedrockGuardrailSettings = BedrockGuardrailSettings()
     gcp_model_armor: GcpModelArmorSettings = GcpModelArmorSettings()
     gcp_sensitive_data: GcpSensitiveDataSettings = GcpSensitiveDataSettings()
+    costs: CostsSettings = CostsSettings()
     langfuse: LangfuseSettings = LangfuseSettings()
     llmops: LlmopsSettings = LlmopsSettings()
     telemetry: TelemetrySettings = TelemetrySettings()
@@ -914,6 +1105,20 @@ class Settings(BaseSettings):
     rate_limit: RateLimitSettings = RateLimitSettings()
     semantic_cache: SemanticCacheSettings = SemanticCacheSettings()
     simulated_llm: SimulatedLLMSettings = SimulatedLLMSettings()
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # 14 A.11: con APP_CONFIG__ENDPOINT, las claves del entorno salen de App Configuration.
+        return with_remote_configuration(
+            settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+        )
 
     def pubsub_project(self) -> str:
         """Proyecto de Pub/Sub: el suyo si se fija, si no el del proyecto de GCP."""

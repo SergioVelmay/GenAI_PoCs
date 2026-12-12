@@ -57,7 +57,7 @@ resource "azurerm_api_management" "mcp" {
   publisher_name      = "Genaipocs"
   publisher_email     = var.budget_email
   sku_name            = var.apim_sku
-  tags                = local.tags
+  tags                = local.ephemeral_tags
 
   identity {
     type = "SystemAssigned"

@@ -264,10 +264,21 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
     (la convención que ya sigue el repo) y se aplica y se destruye en cada sesión.
   - **Red de seguridad** por si una sesión se queda a medias: etiqueta de caducidad en cada recurso
     con coste, un barrido programado que borra lo caducado y una acción del presupuesto al
-    acercarse al tope. El mecanismo de cada nube se decide en la 14 A.
+    acercarse al tope. **Decidido en la 14 A.9:** `services/cloud_sweeper` (misma regla en las
+    tres nubes; en Azure, Function App cada hora que además lee el gasto del presupuesto y por
+    encima del 90 % borra toda la capa efímera). En la 13 y la 15, su adaptador (Lambda y Cloud
+    Run functions) en la primera subfase.
   - **Comprobación al cerrar la sesión:** inventario desde la CLI
     ([preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#5-inventario-desde-la-cli)) que confirme
     que solo queda lo de coste 0.
+- **Observabilidad desde la primera subfase** (**cambio del plan**, decisión de Sergio del
+  11-12-2026, tras la 14 A.7): en las fases 13, 14 B y 15, `observability_enabled = true` va con la
+  primera subfase que despliega cómputo, no al final, con su tope de ingesta (Azure:
+  `observability_daily_cap_gb`; AWS: retención corta de los grupos de logs; GCP: retención y
+  exclusiones de logs). Motivo: en la 14 A.7 la Function App de Durable Functions no indexaba
+  ninguna función y, sin Application Insights, Flex Consumption no guarda el error del worker de
+  Python; con los logs activados, la causa salió en una consulta. Coste: ~0 € con el tope (Log
+  Analytics y App Insights cobran por GB ingerido; lo medido, en la tabla de costes de la 14 A.9).
 
 ## Fase 14 A · Azure con créditos: recorrido de los pendientes
 
@@ -293,9 +304,59 @@ despliegues.
   probada en Azure; y las lecciones en [lecciones-aprendidas.md](lecciones-aprendidas.md).
 - **Riesgo que hay que resolver al iniciar:** el estado de Terraform de Azure es local y único. Con
   dos suscripciones (14 A y 14 B) hay que separarlo (un `terraform workspace` o un estado por
-  suscripción), para que el `plan` de una no proponga borrar lo de la otra.
+  suscripción), para que el `plan` de una no proponga borrar lo de la otra. **Resuelto en la
+  14 A.1:** workspace `creditos` con su `creditos.tfvars` y una precondición que para el `plan` si
+  el fichero de variables no es del workspace seleccionado.
 - **Cubre:** FinOps con números reales (coste pasivo frente a activo), validación en la nube y
   equivalencias con lo medido.
+- **Subfases** (al iniciar, 08-12-2026; detalle y resultados en
+  [fase-14-a-azure-creditos.md](fase-14-a-azure-creditos.md)):
+  1. **14 A.1** Suscripción y capa base de coste 0 (perfil de `az`, estado separado, presupuesto).
+  2. **14 A.2** **Migración de modelos** (cambio del plan, decisión de Sergio): los `gpt-4.1` son
+     Deprecated y una suscripción nueva no puede desplegarlos (se retiran el 14-04-2027). Los
+     modelos de destino se eligen con la cuota de la suscripción, el precio y una eval corta.
+  3. **14 A.3** Indexación y retrieval (AI Search, carriles A y B, Foundry IQ, 3.P).
+  4. **14 A.4** **Costes en euros** (cambio del plan, decisión de Sergio del 08-12-2026): todo
+     coste calculado o mostrado (evals, topes `--budget-eur`, informes, demos, telemetría,
+     Prometheus y Grafana) en euros, con un tipo de cambio único en la configuración. Los precios por
+     millón siguen en dólares (dato de la fuente). Hecha: `COSTS__*`, `--budget-eur`,
+     `genaipocs_llm_cost_EUR_total`, `llm_daily_budget_eur`; excepciones en el doc de la fase.
+  5. **14 A.5** Bases de datos (4.P: Flexible Server con DiskANN y Cosmos DB).
+  6. **14 A.6** Agentes y guardrails (7.P, 8.P, suites con LLM y juez).
+  7. **14 A.7** Multi-agente y escala (9.P, Service Bus asíncrono, caché semántica, streaming).
+  8. **14 A.8** Observabilidad y LLMOps (App Insights, Foundry Tracing, 12.P2–12.P4).
+  9. **14 A.9** Tabla de costes y política de limpieza probada. Todo lo destructivo de la 14 A
+     (apagar, borrar, `destroy`) se deja para aquí (decisión de Sergio del 08-12-2026). Hecha:
+     barrido `services/cloud_sweeper` (Python con puertos, decisión de Sergio del 11-12-2026) con
+     etiquetas `layer`/`expires_on` y el gasto del presupuesto. El borrado de lo de pago, cuando
+     Sergio lo diga con la PR de la 14 A fusionada (respaldo: el barrido del 31-12-2026).
+  10. **14 A.10** (**cambio del plan**, decisión de Sergio del 11-12-2026): **levantar de nuevo**
+     lo borrado y medirlo. Un script por nube que recrea la capa efímera y recarga sus datos
+     (índice de AI Search, migraciones y chunks de PostgreSQL, colas), con el tiempo de cada paso
+     (RTO), sus riesgos (nombres globales, borrado suave, roles que tardan en propagarse) y su
+     coste. Base para saltar de nube: el diseño de la **conmutación entre nubes** (caída,
+     saturación, coste) se hace aquí y la prueba real, con las tres desplegadas (fase 16+).
+  11. **14 A.11** (**cambio del plan**, decisión de Sergio del 12-12-2026): **configuración y
+     secretos** en la nube, planificados, probados e implementados en la 14 A y no en la 14 B. App
+     Configuration (un almacén por entorno; Terraform publica los valores de la infraestructura y
+     las apps leen con su identidad) y Key Vault solo para lo que no puede ser Entra ID, como
+     referencias desde App Configuration. Equivalentes: AppConfig + Parameter Store + Secrets
+     Manager (AWS) y Parameter Manager + Secret Manager (GCP). De paso, una sola observabilidad por
+     entorno (Azure ML sobre el App Insights principal). Hechos 11.1 y 11.2 (12-12-2026):
+     `app_config.tf` (Free + Key Vault RBAC, 41 claves publicadas por Terraform) y una fuente de
+     Pydantic Settings con `APP_CONFIG__ENDPOINT` (puerto `ConfigurationSource`). Hecho 11.3: el
+     barrido lee una referencia de plataforma y un *feature flag* (`sweeper-apply`) que apaga el
+     borrado sin redesplegar. Hecho 11.4: `azureml_shared_observability` (por defecto, Azure ML
+     sobre el App Insights principal); la 14 A conserva el suyo, porque cambiarlo reemplaza el
+     workspace y su historial de MLflow (decisión de Sergio del 12-12-2026).
+
+  **La 14 A es el laboratorio** (decisión de Sergio del 12-12-2026): todo es DEV (13, 14 A, 14 B y
+  15), pero se diseña como si pudiera haber más entornos (DEV, QAS, PRE, PRO). En la 14 A se puede
+  ir y volver, gastar de más o repetir, para que 13, 14 B y 15 salgan a la primera.
+
+  Se quedan en la 14 B (necesitan servidores en HTTPS o imágenes publicadas): APIM y sus
+  políticas y OAuth (6.P2, 6.P3), App Registrations con OBO, A2A con Entra ID, KEDA en Container
+  Apps y Azure Load Testing.
 
 <a id="fase-13--despliegue-en-aws-producción-principal"></a>
 
@@ -346,7 +407,7 @@ máximo de 10 € ([presupuesto](#presupuesto-despliegues)). Va después de la 1
   - A2A con Cognito *client credentials* (fase 9).
   - `edge_api` detrás de un balanceador: fijar `--forwarded-allow-ips` de uvicorn (por defecto confía
     en `X-Forwarded-For` desde 127.0.0.1; ver `services/edge_api/src/edge_api/identity.py`).
-  - Workflow de CI para los jueces LLM (manual o programado, con OIDC y `--budget-usd`).
+  - Workflow de CI para los jueces LLM (manual o programado, con OIDC y `--budget-eur`).
   - Carril A de evals en AWS (**Bedrock Evaluations**): asignado a la 13 en el checkpoint G→13,
     **se adelanta a la 5.P** de la [pasada de paridad](#pasada-p) (checkpoint G→13 B; hecha el
     28-11-2026). Aquí solo se ejecuta en la nube
@@ -437,6 +498,9 @@ efímero y con un máximo de 10 € ([presupuesto](#presupuesto-despliegues)).
   Agent Platform) y medición con las evals de la fase 5.
 - **Recomendador de eventos** (ML clásico + LLM).
 - Multi-región y residencia de datos (UE / EE. UU.).
+- **Conmutación entre nubes** (decisión de Sergio del 11-12-2026, diseño en la 14 A.10): pasar
+  Genaipocs de una nube a otra ante una caída, saturación (cuotas, `429`) o coste, con el RTO
+  medido al levantar cada nube y la recarga de datos. Requiere las tres desplegadas (13, 14 B, 15).
 - **FinOps:** coste por conversación y presupuestos.
 - Modelos *self-hosted* (vLLM en EKS/AKS/GKE con GPU) frente a la API gestionada.
 - **Text-to-SQL analítico** sobre un *data warehouse* (Redshift / Athena frente a Fabric / Synapse

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
+from genaipocs_core.application.llm.pricing import DEFAULT_EXCHANGE_RATE, ExchangeRate
 from genaipocs_core.application.telemetry import genai
 from genaipocs_core.application.telemetry.runtime import get_telemetry
 from genaipocs_core.ports.llm import TokenUsage
@@ -84,7 +85,7 @@ CATALOG: dict[str, Instrument] = {
             "{token}",
             "Tokens de entrada leídos de la caché del proveedor.",
         ),
-        _counter("genaipocs.llm.cost", "USD", "Coste estimado del modelo."),
+        _counter("genaipocs.llm.cost", "EUR", "Coste estimado del modelo (en euros)."),
         _histogram(
             "genaipocs.llm.time_to_first_token",
             "Tiempo hasta el primer token de una respuesta en streaming.",
@@ -215,6 +216,16 @@ def _attributes(**values: AttributeValue | None) -> dict[str, AttributeValue]:
     return {key: value for key, value in values.items() if value is not None}
 
 
+# Tipo USD -> EUR de la métrica de coste (14 A.4): lo fija `configure_telemetry` desde
+# `COSTS__*`. El gateway calcula en dólares (los precios se publican así) y aquí se convierte.
+_exchange_rate: ExchangeRate = DEFAULT_EXCHANGE_RATE
+
+
+def set_exchange_rate(rate: ExchangeRate) -> None:
+    global _exchange_rate
+    _exchange_rate = rate
+
+
 def llm_call(
     *,
     seconds: float,
@@ -222,14 +233,14 @@ def llm_call(
     usage: TokenUsage | None = None,
     cost_usd: Decimal | None = None,
 ) -> None:
-    """Una llamada al modelo: duración (con `error.type` si falló), tokens y coste."""
+    """Una llamada al modelo: duración (con `error.type` si falló), tokens y coste (en €)."""
     histogram(LLM_DURATION).record(seconds, attributes)
     if usage is not None:
         counter(LLM_INPUT_TOKENS).add(usage.input_tokens, attributes)
         counter(LLM_OUTPUT_TOKENS).add(usage.output_tokens, attributes)
         counter(LLM_CACHE_READ_TOKENS).add(usage.cached_input_tokens, attributes)
     if cost_usd is not None:
-        counter(LLM_COST).add(float(cost_usd), attributes)
+        counter(LLM_COST).add(float(_exchange_rate.to_eur(cost_usd)), attributes)
 
 
 def llm_first_token(seconds: float, attributes: Attributes) -> None:

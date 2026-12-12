@@ -18,6 +18,46 @@ Misma estructura en todas las fases:
 7. Pendiente con coste (enlazando a `docs/pendientes-cloud.md`).
 8. **Preguntas y respuestas**: solo un enlace a la sección de la fase en `docs/preguntas-y-respuestas.md` (`preguntas-y-respuestas.md#fase-N`). Las preguntas viven **únicamente** en ese fichero.
 
+## Resultados medidos en la nube (siempre; sobre todo en las fases 13, 14 y 15)
+
+Decidido el 08-12-2026: las pruebas y comparativas se documentan con mucho detalle y en tablas que
+se puedan capturar tal cual como imagen (Sergio las usa para posts sobre el repo). Cada prueba en la
+nube deja en el doc de su fase:
+
+- **Qué se probó y cómo**: el comando exacto, la configuración (modelos, región, SKU, flags) y la
+  fecha: "medido el DD-MM-AAAA".
+- **Tablas de pocas columnas** (4–6), una idea por tabla, que se lean solas sin el texto de
+  alrededor: título corto encima y una línea de conclusión debajo.
+- **Iconos** de estado en la primera o la última columna: ✅ funciona o cumple, ❌ falla o no
+  existe, ⚠️ funciona con matices. Sin más emojis decorativos.
+- **Valores concretos y medidos**, con unidad (`€`, `$`, `ms`, `%`, tokens) y los de antes cuando
+  hay comparación (antes → ahora, o configuración A frente a B). Nada de "más barato" sin número.
+- **"Qué pasó"** con el caso literal: el error tal como lo devolvió el servicio, la respuesta del
+  modelo o el escenario que falló, en una columna o en un bloque de código corto.
+- Los datos de la cuenta o la suscripción nunca aparecen (IDs, nombres, importes del crédito).
+
+**Costes en euros** (decidido el 08-12-2026, para todas las fases y toda la documentación,
+también la ya escrita cuando se toque): los costes se dan en euros. Si la fuente da dólares
+(informes de evals, tablas de precios, Bedrock), se convierte e indica el tipo y su fecha una vez
+por doc o tabla (p. ej. "1 $ = 0,91 €, lista de precios de Azure del 08-12-2026"); el importe
+original en dólares puede ir entre paréntesis si ayuda a cruzarlo con el informe. Los topes y
+presupuestos, también en euros (`1 €`, `5 €`). Los precios por millón de tokens que el proveedor
+solo publica en dólares (números redondos) pueden quedarse así cuando son un dato informativo; todo
+cálculo de coste a partir de ellos se muestra en euros. Precios de Azure: pedirlos directamente en
+euros a su API de precios (`currencyCode=EUR`).
+
+**Cómo se escribe la moneda** (decidido el 08-12-2026; también en el código):
+
+| Dónde | Forma | Ejemplo |
+|---|---|---|
+| Junto a un importe | Símbolo detrás, con espacio | `0,91 €`, `2,21 €/día`, `0,09 €/h`, `1 $ = 0,91 €` |
+| Cabecera de tabla, título de panel o etiqueta de gráfico que da la unidad de los valores | Símbolo, como `ms` en `p50 ms` | `Coste €`, `Pasivo (€/día)`, `Coste por agente (€/h)` |
+| Identificadores, claves, unidades de métricas, valores de APIs y pares de divisas | Código ISO 4217 | `cost_eur`, `--budget-eur`, `COSTS__EUR_PER_USD`, unidad `EUR`, `limit_unit = "USD"`, `EUR/USD` |
+| Prosa (docs, comentarios, docstrings, descripciones de Terraform) | La palabra | "en euros", "los precios se publican en dólares" |
+
+Los importes que imprime el código llevan punto decimal (`0.012300 €`, se pueden procesar); en los
+docs, coma (`0,0123 €`).
+
 ## Otros docs
 
 - Checkpoints entre fases: `docs/fase-<N+1>-<N>-checkpoint.md` (p. ej. `fase-13-12-checkpoint.md`), para que en orden alfabético queden entre las dos fases.

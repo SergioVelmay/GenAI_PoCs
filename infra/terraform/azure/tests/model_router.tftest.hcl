@@ -51,7 +51,7 @@ run "router_routes_across_the_same_models_as_the_own_router" {
   }
 
   assert {
-    condition     = azapi_resource.model_router[0].body.properties.routing.mode == "balanced" && [for m in azapi_resource.model_router[0].body.properties.routing.models : m.name] == ["gpt-4.1-nano", "gpt-4.1-mini"]
+    condition     = azapi_resource.model_router[0].body.properties.routing.mode == "balanced" && [for m in azapi_resource.model_router[0].body.properties.routing.models : m.name] == ["gpt-5.6-luna", "gpt-5.6-terra"]
     error_message = "Modo balanced y el subconjunto de los modelos del routing propio."
   }
 
@@ -71,7 +71,7 @@ run "router_mode_is_validated" {
       version        = "2025-11-18"
       mode           = "cheapest"
       capacity_k_tpm = 10
-      models         = [{ name = "gpt-4.1-nano", version = "2025-04-14" }]
+      models         = [{ name = "gpt-5.6-luna", version = "2026-07-09" }]
     }
   }
 

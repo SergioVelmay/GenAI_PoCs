@@ -55,7 +55,7 @@ class Call:
     model: str
     usage: TokenUsage
     latency_ms: float
-    cost_usd: Decimal
+    cost_eur: Decimal
 
 
 def build_manual(knowledge_dir: Path) -> str:
@@ -76,6 +76,7 @@ async def run_mode(
     llm: LLMPort, manual: str, prices: PriceTable, *, cached: bool, runs: int, max_tokens: int
 ) -> list[Call]:
     mode = "con_cache" if cached else "sin_cache"
+    rate = get_settings().costs.exchange_rate()
     calls: list[Call] = []
     for i in range(runs):
         system = manual if cached else f"[petición {uuid.uuid4()}]\n{manual}"
@@ -87,12 +88,12 @@ async def run_mode(
             max_tokens=max_tokens,
         )
         usage = response.usage
-        cost = prices.cost(response.model, usage) or Decimal(0)
+        cost = rate.to_eur(prices.cost(response.model, usage) or Decimal(0))
         calls.append(Call(mode, i, response.model, usage, response.latency_ms, cost))
         print(
             f"  {mode:<9} #{i}  in={usage.input_tokens:>6}  cached={usage.cached_input_tokens:>6}"
             f"  write={usage.cache_write_tokens:>6}  out={usage.output_tokens:>4}"
-            f"  {response.latency_ms:>7.0f} ms  ${cost:.6f}"
+            f"  {response.latency_ms:>7.0f} ms  {cost:.6f} €"
         )
     return calls
 
@@ -107,7 +108,7 @@ def summarize(calls: list[Call]) -> dict[str, Any]:
         "cached_tokens": cached_tokens,
         "cache_write_tokens": sum(c.usage.cache_write_tokens for c in calls),
         "cache_hit_ratio": round(cached_tokens / input_tokens, 3) if input_tokens else 0.0,
-        "cost_usd": sum((c.cost_usd for c in calls), Decimal(0)),
+        "cost_eur": sum((c.cost_eur for c in calls), Decimal(0)),
         "latency_p50_ms": round(statistics.median(latencies), 1),
         # La 1.ª llamada con caché la escribe; se benefician las siguientes.
         "latency_p50_ms_after_first": round(statistics.median(latencies[1:]), 1)
@@ -118,7 +119,7 @@ def summarize(calls: list[Call]) -> dict[str, Any]:
 
 async def close_explicit_cache(llm: LLMPort, prices: PriceTable) -> Decimal | None:
     """Borra las cachés explícitas de Gemini y devuelve lo que costó almacenarlas (None si no
-    hubo: otros proveedores, caché implícita o un modelo que no la admite)."""
+    hubo: otros proveedores; en €, caché implícita o un modelo que no la admite)."""
     cache = getattr(llm, "explicit_cache", None)
     if not isinstance(cache, ExplicitCache):
         return None
@@ -129,8 +130,9 @@ async def close_explicit_cache(llm: LLMPort, prices: PriceTable) -> Decimal | No
     total = Decimal(0)
     for created in cache.created:
         seconds = created.stored_seconds(now)
-        cost = prices.storage_cost(created.model, created.tokens, seconds) or Decimal(0)
-        print(f"  caché {created.name}: {created.tokens} tokens, {seconds:.0f} s, ${cost:.6f}")
+        usd = prices.storage_cost(created.model, created.tokens, seconds) or Decimal(0)
+        cost = get_settings().costs.exchange_rate().to_eur(usd)
+        print(f"  caché {created.name}: {created.tokens} tokens, {seconds:.0f} s, {cost:.6f} €")
         total += cost
     return total
 
@@ -182,8 +184,8 @@ async def main() -> None:
     storage = await close_explicit_cache(provider_llm, prices)
     if storage is not None:
         # El almacenamiento no depende de las peticiones sino del tiempo que vive la caché.
-        summary["con_cache"]["storage_usd"] = storage
-        summary["con_cache"]["cost_usd"] += storage
+        summary["con_cache"]["storage_eur"] = storage
+        summary["con_cache"]["cost_eur"] += storage
 
     suffix = f"_{args.gemini_cache}" if args.provider is LLMProvider.GCP else ""
     name = f"llm_cache_{args.provider}_{args.tier}{suffix}.json"
@@ -195,7 +197,7 @@ async def main() -> None:
     print("\nResumen:")
     for mode, values in summary.items():
         print(f"  {mode}: {json.dumps(values, default=str)}")
-    before, after = summary["sin_cache"]["cost_usd"], summary["con_cache"]["cost_usd"]
+    before, after = summary["sin_cache"]["cost_eur"], summary["con_cache"]["cost_eur"]
     if before:
         print(f"  Ahorro en coste con caché: {1 - after / before:.1%}")
     print(f"Resultados en {out}")

@@ -6,14 +6,17 @@ from typing import Any
 
 import httpx
 import pytest
-from openai import AsyncAzureOpenAI
+from openai import AsyncAzureOpenAI, AsyncOpenAI
+from pydantic import SecretStr
 
-from genaipocs_core.adapters.azure_openai import AzureOpenAILLM
+from genaipocs_core.adapters.azure_openai import AzureOpenAILLM, create_client, v1_base_url
+from genaipocs_core.config import AzureOpenAISettings, ReasoningEffort
 from genaipocs_core.ports import (
     ChatMessage,
     LLMContentFilterError,
     LLMError,
     LLMRateLimitError,
+    LLMResponse,
     LLMTransientError,
     ResponseSchema,
     Role,
@@ -188,3 +191,145 @@ async def test_sends_tools_and_parses_tool_calls() -> None:
     assert response.tool_calls == (ToolCall("call_1", "get_order", '{"order_id": "ord_1"}'),)
     assert response.finish_reason == "tool_calls"
     assert response.content == ""
+
+
+# ---------- 14 A.2: API v1 y modelos de razonamiento (GPT-5) ----------
+
+
+def _v1_llm(
+    handler: Callable[[httpx.Request], httpx.Response], *, reasoning_effort: ReasoningEffort
+) -> AzureOpenAILLM:
+    client = AsyncOpenAI(
+        base_url=v1_base_url("https://genaipocs-test.openai.azure.com/"),
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    return AzureOpenAILLM(client, "gpt-5.6-luna", reasoning_effort=reasoning_effort)
+
+
+async def test_reasoning_model_sends_effort_and_no_temperature_over_v1() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=COMPLETION)
+
+    await _v1_llm(handler, reasoning_effort="none").complete(
+        [ChatMessage(Role.USER, "¿Puedo cambiar la fecha?")], temperature=0.0, max_tokens=300
+    )
+
+    # v1: sin `api-version` y el despliegue viaja como `model`.
+    assert seen["url"] == "https://genaipocs-test.openai.azure.com/openai/v1/chat/completions"
+    body = seen["body"]
+    assert body["model"] == "gpt-5.6-luna"
+    assert body["reasoning_effort"] == "none"
+    assert "temperature" not in body
+    assert body["max_completion_tokens"] == 300
+    assert "max_tokens" not in body
+
+
+async def test_model_without_reasoning_keeps_temperature() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=COMPLETION)
+
+    await _llm(handler).complete([ChatMessage(Role.USER, "Hola")], max_tokens=50)
+
+    assert seen["body"]["temperature"] == 0.0
+    assert seen["body"]["max_completion_tokens"] == 50
+    assert "reasoning_effort" not in seen["body"]
+
+
+async def test_stream_of_a_reasoning_model_sends_effort() -> None:
+    seen: dict[str, Any] = {}
+    chunks = [
+        {
+            "id": "c",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": "gpt-5.6-luna",
+            "choices": [{"index": 0, "delta": {"content": "Hola"}, "finish_reason": "stop"}],
+        },
+        {
+            "id": "c",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": "gpt-5.6-luna",
+            "choices": [],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6},
+        },
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    events = [
+        e
+        async for e in _v1_llm(handler, reasoning_effort="low").stream(
+            [ChatMessage(Role.USER, "Hola")]
+        )
+    ]
+
+    assert seen["body"]["reasoning_effort"] == "low"
+    assert "temperature" not in seen["body"]
+    assert seen["body"]["stream_options"] == {"include_usage": True}
+    final = events[-1]
+    assert isinstance(final, LLMResponse)
+    assert final.content == "Hola"
+    assert final.usage == TokenUsage(5, 1)
+
+
+def test_v1_client_uses_the_standard_openai_client() -> None:
+    settings = AzureOpenAISettings(
+        endpoint="https://genaipocs-test.openai.azure.com/", api_key=SecretStr("test")
+    )
+    client = create_client(settings)
+    assert not isinstance(client, AsyncAzureOpenAI)
+    assert str(client.base_url) == "https://genaipocs-test.openai.azure.com/openai/v1/"
+
+
+def test_dated_api_version_keeps_the_azure_client() -> None:
+    settings = AzureOpenAISettings(
+        endpoint="https://genaipocs-test.openai.azure.com",
+        api_key=SecretStr("test"),
+        api_version="2024-10-21",
+    )
+    assert isinstance(create_client(settings), AsyncAzureOpenAI)
+
+
+def test_v1_client_without_key_uses_entra_id() -> None:
+    # Sin clave, un proveedor de tokens asíncrono (no se pide ningún token al crearlo).
+    settings = AzureOpenAISettings(endpoint="https://genaipocs-test.openai.azure.com")
+    client = create_client(settings)
+    assert not isinstance(client, AsyncAzureOpenAI)
+    assert str(client.base_url).endswith("/openai/v1/")
+
+
+async def test_maps_cache_write_tokens_of_gpt56() -> None:
+    # Uso real capturado en la 14 A.2 (gpt-5.6-luna, primera llamada con un prefijo largo).
+    completion = {
+        **COMPLETION,
+        "model": "gpt-5.6-luna-2026-07-09",
+        "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 3703,
+            "total_tokens": 3723,
+            "completion_tokens_details": {"reasoning_tokens": 0},
+            "prompt_tokens_details": {"cache_write_tokens": 3700, "cached_tokens": 0},
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=completion)
+
+    response = await _v1_llm(handler, reasoning_effort="none").complete(
+        [ChatMessage(Role.USER, "ok")]
+    )
+
+    assert response.usage == TokenUsage(3703, 20, cached_input_tokens=0, cache_write_tokens=3700)

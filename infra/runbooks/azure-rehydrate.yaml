@@ -1,0 +1,80 @@
+# Fase 14 A.10: levantar de nuevo en Azure la capa efímera (AI Search, PostgreSQL, Event Hubs) y
+# sus datos, con el tiempo de cada paso. Lo ejecuta scripts/rehydrate.py; la base (Foundry, Service
+# Bus, Storage del carril A, Cosmos) no se borra y aquí no se toca.
+#
+# Los dos workers de indexación consumen la misma cola (knowledge.documents): van uno detrás de
+# otro, nunca a la vez (competing consumers se repartirían los mensajes).
+
+steps:
+  - name: infraestructura
+    kind: manual
+    note: >-
+      creditos.tfvars con search_enabled, vector_db_enabled y event_log_enabled = true y una
+      ephemeral_expires_on nueva. terraform plan -var-file=creditos.tfvars -out=rehydrate.tfplan,
+      leer el plan y, aparte, terraform apply rehydrate.tfplan | tee .tmp/apply-rehydrate.log.
+      El apply publica en App Configuration las claves de lo que crea (14 A.11): no hay entorno
+      que regenerar; el runner se lanza con APP_CONFIG__ENDPOINT y los comandos lo heredan.
+
+  - name: indice-ai-search
+    kind: run
+    run: uv run python scripts/provision_search_index.py --apply
+
+  - name: worker-ai-search
+    kind: background
+    run: >-
+      INDEXER__BROKER=servicebus INDEXER__EMBEDDINGS=azure INDEXER__VECTOR_STORE=azure_search
+      uv run python -m indexer.worker
+
+  - name: carga-ai-search
+    kind: run
+    run: >-
+      INDEXER__BROKER=servicebus uv run python -m indexer.producer
+      --source data/synthetic/knowledge-classified.jsonl
+
+  - name: espera-ai-search
+    kind: wait
+    until: >-
+      uv run python scripts/rehydrate_checks.py queue-empty --queue knowledge.documents &&
+      uv run python scripts/rehydrate_checks.py search-count --min 131
+    every_s: 15
+    timeout_s: 1800
+
+  - name: carril-a-y-foundry-iq
+    kind: run
+    run: >-
+      uv run python scripts/managed_ingestion.py azure
+      --source data/synthetic/knowledge-classified.jsonl --apply &&
+      uv run python scripts/provision_foundry_iq.py --apply
+
+  - name: migraciones-postgresql
+    kind: run
+    run: uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
+
+  - name: worker-pgvector
+    kind: background
+    run: >-
+      INDEXER__BROKER=servicebus INDEXER__EMBEDDINGS=azure INDEXER__VECTOR_STORE=pgvector
+      uv run python -m indexer.worker
+
+  - name: carga-pgvector
+    kind: run
+    run: >-
+      INDEXER__BROKER=servicebus uv run python -m indexer.producer
+      --source data/synthetic/knowledge-classified.jsonl
+
+  - name: espera-pgvector
+    kind: wait
+    until: >-
+      uv run python scripts/rehydrate_checks.py queue-empty --queue knowledge.documents
+    every_s: 15
+    timeout_s: 1800
+
+  - name: indice-diskann
+    kind: run
+    run: uv run python scripts/provision_vector_index.py --index diskann --apply
+
+  - name: humo-retrieval
+    kind: run
+    run: >-
+      uv run python -m rag_evals.retrieval_eval --engine azure &&
+      uv run python -m rag_evals.retrieval_eval --engine azure-pgvector

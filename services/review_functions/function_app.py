@@ -62,14 +62,17 @@ def case_review_orchestrator(context: Any) -> Generator[DurableTask, Any, str]:
 @app.service_bus_queue_output(
     arg_name="out", connection=SERVICEBUS, queue_name=CASE_REVIEW_REQUESTS
 )
-def notify_reviewers_activity(request: dict[str, Any], out: func.Out[str]) -> None:
+# `dict` y no `dict[str, Any]`: el worker de Python de Azure rechaza un genérico en un parámetro
+# de enlace ("binding request has invalid non-type annotation") y no indexa ninguna función
+# de la app (14 A.7). El import local no lo comprueba: lo cubre un test del registro.
+def notify_reviewers_activity(request: dict, out: func.Out[str]) -> None:  # type: ignore[type-arg]
     out.set(json.dumps(request, ensure_ascii=False))
 
 
 @app.function_name(PUBLISH_ACTIVITY)
 @app.activity_trigger(input_name="message")
 @app.service_bus_queue_output(arg_name="out", connection=SERVICEBUS, queue_name=CASE_REVIEWS)
-def publish_review_activity(message: dict[str, Any], out: func.Out[str]) -> None:
+def publish_review_activity(message: dict, out: func.Out[str]) -> None:  # type: ignore[type-arg]
     out.set(json.dumps(message, ensure_ascii=False))
 
 

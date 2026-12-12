@@ -8,7 +8,7 @@ contra etiquetas humanas, kappa 0,82) juzga cada respuesta frente a los textos q
 cita; una respuesta sin citas no tiene respaldo y cuenta como no fiel sin gastar juez.
 
 Uso (con coste: AI Search encendido, agente aprovisionado y perfil de `az` aislado):
-    uv run python -m rag_evals.managed_eval --budget-usd 0.30 [--answerable 10 --unanswerable 5]
+    uv run python -m rag_evals.managed_eval --budget-eur 0.30 [--answerable 10 --unanswerable 5]
 En GCP (gcloud aislado; corpus o data store de la 3.G/4.G creados y `LLM_PROVIDER=gcp` para que
 juzgue Gemini): `--engine rag_engine` (con GCP_RAG_ENGINE__GENERATION_MODEL) o
 `--engine agent_search`. El informe va a la carpeta de la nube del servicio (`MANAGED_CLOUD`).
@@ -211,14 +211,14 @@ def summarize_managed(engine: str, outcomes: Sequence[ManagedOutcome]) -> Manage
 
 
 def render_markdown(
-    summary: ManagedSummary, outcomes: Sequence[ManagedOutcome], cost_usd: str
+    summary: ManagedSummary, outcomes: Sequence[ManagedOutcome], cost_eur: str
 ) -> str:
     lines = [
         f"# Fidelidad de las respuestas gestionadas ({summary.engine})",
         "",
         "- Juez nativo calibrado (kappa 0,82 en fidelidad) sobre los textos que cita cada "
         "respuesta. Fiel = todas las afirmaciones respaldadas; sin citas = no fiel.",
-        f"- Coste del juez: {cost_usd} USD (el modelo del agente se factura aparte).",
+        f"- Coste del juez: {cost_eur} € (el modelo del agente se factura aparte).",
         f"- Rechazadas por el guardarrail de citas: {', '.join(summary.rejected) or '-'}. "
         f"Bloqueadas por el filtro de contenido: {', '.join(summary.blocked) or '-'}. "
         "En ambos casos no llega respuesta al usuario (cuentan como abstencion).",
@@ -267,7 +267,7 @@ async def _run(args: argparse.Namespace) -> Path:
         raise ValueError("Falta GCP_RAG_ENGINE__GENERATION_MODEL (p. ej. gemini-3.5-flash-lite)")
     _, items = load_golden(DATASET_PATH)
     sample = sample_items(items, args.answerable, args.unanswerable)
-    _, judge_llm, meter = _gateway(args.budget_usd)
+    _, judge_llm, meter = _gateway(args.budget_eur)
     judge = build_judge("native", judge_llm)
     if judge is None:
         raise ValueError("Juez no disponible")
@@ -287,7 +287,7 @@ async def _run(args: argparse.Namespace) -> Path:
     base.with_suffix(".json").write_text(
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
-    markdown = render_markdown(summary, outcomes, str(cost["cost_usd"]))
+    markdown = render_markdown(summary, outcomes, str(cost["cost_eur"]))
     base.with_suffix(".md").write_text(markdown, encoding="utf-8", newline="\n")
     return base.with_suffix(".md")
 
@@ -297,7 +297,7 @@ def main() -> None:
     parser.add_argument("--engine", choices=list(MANAGED_CLOUD), default="foundry_iq")
     parser.add_argument("--answerable", type=int, default=10)
     parser.add_argument("--unanswerable", type=int, default=5)
-    parser.add_argument("--budget-usd", type=Decimal, required=True)
+    parser.add_argument("--budget-eur", type=Decimal, required=True)
     args = parser.parse_args()
     path = asyncio.run(_run(args))
     print(path.read_text(encoding="utf-8"))

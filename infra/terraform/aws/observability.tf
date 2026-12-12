@@ -92,13 +92,13 @@ resource "aws_cloudwatch_metric_alarm" "llm_cost_runaway" {
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
   # 15 min de gasto proyectado a un día: x96.
-  threshold          = var.llm_daily_budget_usd * 3 / 96
+  threshold          = var.llm_daily_budget_eur * 3 / 96
   treat_missing_data = "notBreaching"
   alarm_actions      = [aws_sns_topic.alerts[0].arn]
 
   metric_query {
     id          = "cost"
-    label       = "Coste del modelo en 15 min (USD)"
+    label       = "Coste del modelo en 15 min (€)"
     expression  = "SELECT SUM(\"genaipocs.llm.cost\") FROM \"${local.metrics_ns}\""
     period      = 900
     return_data = true

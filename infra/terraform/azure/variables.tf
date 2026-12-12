@@ -3,6 +3,20 @@ variable "subscription_id" {
   type        = string
 }
 
+variable "workspace" {
+  # Fase 14 A: un estado por suscripción con `terraform workspace` (14 A con créditos en `creditos`,
+  # la personal en `default`). Cada workspace tiene su `<workspace>.tfvars` completo (copia de la
+  # plantilla) y este valor debe coincidir con el workspace seleccionado: así un `plan` con el
+  # fichero de una suscripción y el estado de la otra falla antes de proponer borrar nada.
+  description = "Workspace de Terraform al que pertenece este fichero de variables (terraform workspace show)."
+  type        = string
+  default     = "default"
+  validation {
+    condition     = can(regex("^[a-z0-9-]+$", var.workspace))
+    error_message = "workspace: minúsculas, dígitos y guiones (como el nombre del workspace)."
+  }
+}
+
 variable "location" {
   description = "Región de la UE con más modelos y cuota en Foundry."
   type        = string
@@ -108,11 +122,14 @@ variable "foundry_models" {
     judge      = object({ name = string, model = string, version = string, capacity_k_tpm = number })
   })
   default = {
-    chat       = { name = "gpt-4.1-mini", model = "gpt-4.1-mini", version = "2025-04-14", capacity_k_tpm = 200 }
-    cheap_chat = { name = "gpt-4.1-nano", model = "gpt-4.1-nano", version = "2025-04-14", capacity_k_tpm = 200 }
+    # 14 A.2: GPT-5.6 (los gpt-4.1 son Deprecated: sin cuota en suscripciones nuevas). Cuota Data
+    # Zone por defecto: 1.100 K TPM por modelo (az cognitiveservices usage list).
+    chat       = { name = "gpt-5.6-terra", model = "gpt-5.6-terra", version = "2026-07-09", capacity_k_tpm = 200 }
+    cheap_chat = { name = "gpt-5.6-luna", model = "gpt-5.6-luna", version = "2026-07-09", capacity_k_tpm = 200 }
     embedding  = { name = "text-embedding-3-small", model = "text-embedding-3-small", version = "1", capacity_k_tpm = 50 }
     # Juez de evals (fase 5): distinto y más capaz que el generador; solo se usa en evals con coste.
-    judge = { name = "gpt-4.1", model = "gpt-4.1", version = "2025-04-14", capacity_k_tpm = 100 }
+    # Fuera del subconjunto del router (luna y terra), para no juzgarse a sí mismo.
+    judge = { name = "gpt-5.6-sol", model = "gpt-5.6-sol", version = "2026-07-09", capacity_k_tpm = 100 }
   }
 }
 
@@ -151,8 +168,8 @@ variable "model_router" {
     mode           = "balanced"
     capacity_k_tpm = 50
     models = [
-      { name = "gpt-4.1-nano", version = "2025-04-14" },
-      { name = "gpt-4.1-mini", version = "2025-04-14" },
+      { name = "gpt-5.6-luna", version = "2026-07-09" },
+      { name = "gpt-5.6-terra", version = "2026-07-09" },
     ]
   }
   validation {
@@ -187,6 +204,19 @@ variable "budget_start_date" {
   description = "Primer día del mes en que empieza el presupuesto (RFC 3339)."
   type        = string
   default     = "2026-10-01T00:00:00Z"
+}
+
+variable "budget_time_grain" {
+  # Monthly reinicia el contador por mes natural. Las ofertas con créditos mensuales que no empiezan
+  # el día 1 (fase 14 A) se alinean mejor con BillingMonth (periodo de facturación), que Azure solo
+  # admite en algunas ofertas: si el apply lo rechaza, se vuelve a Monthly.
+  description = "Periodo del presupuesto: Monthly (mes natural) o BillingMonth (periodo de facturación)."
+  type        = string
+  default     = "Monthly"
+  validation {
+    condition     = contains(["Monthly", "BillingMonth"], var.budget_time_grain)
+    error_message = "budget_time_grain debe ser Monthly o BillingMonth."
+  }
 }
 
 # ---------- Fase 6.4: API Management como MCP Gateway ----------
@@ -351,6 +381,12 @@ variable "queue_workers_enabled" {
   default     = false
 }
 
+variable "orchestrator_queues_enabled" {
+  description = "14 A.7: colas del flujo asíncrono del orquestador (support.emails, case.triaged.* y case.outcomes) sin los workers de Container Apps. Coste por operación."
+  type        = bool
+  default     = false
+}
+
 variable "queue_worker_image" {
   description = "Imagen del orquestador (services/orchestrator/Dockerfile) en un registro accesible (fase 14)."
   type        = string
@@ -377,14 +413,26 @@ variable "observability_enabled" {
   default     = false
 }
 
+variable "foundry_tracing_enabled" {
+  description = "Foundry Tracing (14 A.8): conecta el proyecto de Foundry con Application Insights (requiere observability_enabled y foundry_enabled)."
+  type        = bool
+  default     = false
+}
+
+variable "appinsights_local_auth_enabled" {
+  description = "Permite escribir en Application Insights con la clave de instrumentación además de Entra ID. Solo para pruebas (14 A.9, Foundry Tracing): por defecto, solo Entra ID."
+  type        = bool
+  default     = false
+}
+
 variable "observability_daily_cap_gb" {
   description = "Tope diario de ingesta (GB) en Log Analytics y Application Insights: freno ante un bucle."
   type        = number
   default     = 0.5
 }
 
-variable "llm_daily_budget_usd" {
-  description = "Presupuesto diario de modelos (domain/slo.py COST_BUDGET): base de la alerta de coste."
+variable "llm_daily_budget_eur" {
+  description = "Presupuesto diario de modelos en euros (domain/slo.py COST_BUDGET): base de la alerta de coste."
   type        = number
   default     = 20
 }
@@ -407,6 +455,48 @@ variable "review_sla_seconds" {
     condition     = var.review_sla_seconds >= 60 && var.review_sla_seconds <= 2592000
     error_message = "Entre 1 minuto y 30 días (el mismo rango que en AWS y GCP)."
   }
+}
+
+# ---------- Fase 14 A.9: red de seguridad de costes (sweeper.tf y etiquetas de main.tf) ----------
+
+variable "ephemeral_expires_on" {
+  description = "Caducidad de la capa efímera (etiqueta expires_on): fecha AAAA-MM-DD (medianoche UTC) o instante con zona. Vacío = sin etiqueta, y el barrido trata lo efímero como caducado."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ephemeral_expires_on == "" || can(regex("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2})?(Z|[+-]\\d{2}:\\d{2}))?$", var.ephemeral_expires_on))
+    error_message = "AAAA-MM-DD o AAAA-MM-DDTHH:MM[:SS]Z (con zona: el barrido no adivina la hora local)."
+  }
+}
+
+variable "sweeper_enabled" {
+  description = "Function App del barrido (Flex Consumption, cada hora) con un rol propio de leer y borrar en el grupo (~0 € en reposo)."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_apply" {
+  description = "false = simulacro (solo deja en el log lo que borraría); true = borra."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_budget_kill_ratio" {
+  description = "Gasto / presupuesto del grupo a partir del cual el barrido borra toda la capa efímera (0,9 = 90 %)."
+  type        = number
+  default     = 0.9
+
+  validation {
+    condition     = var.sweeper_budget_kill_ratio > 0 && var.sweeper_budget_kill_ratio <= 2
+    error_message = "Entre 0 (sin incluir) y 2 (el mismo rango que valida la app)."
+  }
+}
+
+variable "sweeper_schedule" {
+  description = "Expresión NCRONTAB (con segundos) del barrido: cada hora por defecto."
+  type        = string
+  default     = "0 0 * * * *"
 }
 
 # ---------- Pasada 12.P4: MLflow gestionado en Azure ML (llmops.tf) ----------
@@ -435,6 +525,16 @@ variable "vector_db_sku" {
   description = "Pasada 4.P3: SKU del servidor. Si pg_diskann no está en Burstable, GP_Standard_D2ds_v5 (~0,17 $/h)."
   type        = string
   default     = "B_Standard_B1ms"
+}
+
+variable "vector_db_location" {
+  description = "Pasada 4.P3 (14 A.5): región del servidor; vacío = la del grupo. Swedencentral daba RegionalAllocationFailed en B1ms (08-12-2026)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.vector_db_location == "" || contains(["swedencentral", "westeurope", "northeurope", "spaincentral", "francecentral"], var.vector_db_location)
+    error_message = "Región sin abreviatura CAF: añádela a local.region_abbr en main.tf."
+  }
 }
 
 variable "vector_db_client_cidr" {
@@ -483,4 +583,57 @@ variable "cosmos_data_principal_ids" {
   description = "Pasada 4.P5: object ids de Entra ID que, además de quien despliega, leen y escriben ítems (identidades de las aplicaciones en la fase 14)."
   type        = list(string)
   default     = []
+}
+
+# ---------- Fase 14 A.11: configuración y secretos (app_config.tf) ----------
+
+variable "app_config_enabled" {
+  description = "14 A.11: App Configuration (Free) + Key Vault en modo RBAC, con las claves del entorno publicadas desde Terraform. ~0 € en reposo (capa base)."
+  type        = bool
+  default     = false
+}
+
+variable "app_config_sku" {
+  description = "14 A.11: SKU de App Configuration. free (1 por suscripción, 1000 peticiones al día, sin SLA) o standard (~1,1 €/día, réplicas y soft delete)."
+  type        = string
+  default     = "free"
+  validation {
+    condition     = contains(["free", "developer", "standard", "premium"], var.app_config_sku)
+    error_message = "app_config_sku: free, developer, standard o premium."
+  }
+}
+
+variable "app_config_label" {
+  description = "14 A.11: etiqueta de las claves que publica Terraform. Vacía = sin etiqueta (el valor del entorno); las etiquetas son para variantes."
+  type        = string
+  default     = ""
+}
+
+variable "app_config_values" {
+  description = "14 A.11: claves de la aplicación que no salen de la infraestructura (\"AZURE_SEARCH:INDEX_NAME\" = \"knowledge\"). Pisan a las de la infraestructura. Nada secreto: para eso, app_config_secret_refs."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for k in keys(var.app_config_values) : can(regex("^[A-Z][A-Z0-9_]*(:[A-Z][A-Z0-9_]*)*$", k))])
+    error_message = "Las claves van en mayúsculas con \":\" entre niveles (AZURE_SEARCH:INDEX_NAME), como la variable de entorno con \"__\"."
+  }
+}
+
+variable "app_config_secret_refs" {
+  description = "14 A.11: clave de App Configuration => nombre del secreto en Key Vault (\"LANGFUSE:SECRET_KEY\" = \"langfuse-secret-key\"). El valor se escribe con az keyvault secret set, nunca en Terraform."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.app_config_secret_refs :
+      can(regex("^[A-Z][A-Z0-9_]*(:[A-Z][A-Z0-9_]*)*$", k)) && can(regex("^[0-9A-Za-z-]{1,127}$", v))
+    ])
+    error_message = "Clave como AZURE_SEARCH:API_KEY y nombre de secreto con letras, dígitos y guiones."
+  }
+}
+
+variable "azureml_shared_observability" {
+  description = "14 A.11.4: el workspace de Azure ML usa el App Insights principal (si observability_enabled) en lugar de uno propio con su Log Analytics. Cambiarlo con el workspace creado lo reemplaza (se pierde el historial de MLflow)."
+  type        = bool
+  default     = true
 }

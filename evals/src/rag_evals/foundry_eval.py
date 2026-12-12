@@ -12,6 +12,7 @@ Uso (con coste; perfil de `az` aislado; extra `evals`):
 
 import argparse
 import json
+import os
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
@@ -19,7 +20,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from genaipocs_core.application.llm.pricing import PriceTable
+from genaipocs_core.application.llm.pricing import (
+    DEFAULT_EXCHANGE_RATE,
+    ExchangeRate,
+    PriceTable,
+)
 from genaipocs_core.ports.llm import TokenUsage
 from rag_evals.calibration import CalibrationItem, JudgedItem, load_set, write_judged
 from rag_evals.judges import JudgeScores
@@ -85,8 +90,12 @@ def judged_from_rows(
     return judged
 
 
-def token_cost(rows: Sequence[Mapping[str, Any]], model: str) -> dict[str, str]:
-    """Coste aproximado a partir de los tokens que informan los evaluadores (si los informan)."""
+def token_cost(
+    rows: Sequence[Mapping[str, Any]],
+    model: str,
+    rate: ExchangeRate = DEFAULT_EXCHANGE_RATE,
+) -> dict[str, str]:
+    """Coste aproximado (en euros) a partir de los tokens que informan los evaluadores."""
     # Según la versión del SDK, los tokens van en columnas `*_prompt_tokens` o anidados en
     # `outputs.<evaluador>.<metrica>_properties` como `prompt_tokens` / `completion_tokens`.
     prompt = completion = 0
@@ -108,7 +117,9 @@ def token_cost(rows: Sequence[Mapping[str, Any]], model: str) -> dict[str, str]:
     return {
         "input_tokens": str(prompt),
         "output_tokens": str(completion),
-        "cost_usd": str(cost.quantize(Decimal("0.000001"))),
+        "cost_eur": str(rate.to_eur(cost).quantize(Decimal("0.000001"))),
+        "eur_per_usd": str(rate.eur_per_usd),
+        "rate_date": rate.date,
     }
 
 
@@ -135,14 +146,25 @@ def main() -> None:
     settings = Settings()
     azure = settings.azure_openai
     credential = DefaultAzureCredential()
+    api_key = azure.api_key.get_secret_value() if azure.api_key else ""
+    if not api_key:
+        # Sin clave en Settings, el SDK no usa Entra ID si hay una AZURE_OPENAI_API_KEY en el
+        # entorno (la lee como respaldo): con la de otro recurso daba 401 (14 A.3).
+        os.environ.pop("AZURE_OPENAI_API_KEY", None)
     model_config = AzureOpenAIModelConfiguration(
         azure_endpoint=azure.endpoint,
         azure_deployment=azure.judge_deployment,
-        api_version=azure.api_version,
+        # El SDK de evaluación usa el cliente con versión fechada: no acepta `v1`.
+        api_version=azure.legacy_api_version if azure.api_version == "v1" else azure.api_version,
+        **({"api_key": api_key} if api_key else {}),
     )
+    # Juez de razonamiento (GPT-5): sin `max_tokens` ni `temperature` (400 si se envían, 14 A.3).
+    reasoning = bool(azure.judge_reasoning_effort)
     evaluators = {
-        "groundedness": groundedness(model_config, credential=credential),
-        "relevance": relevance(model_config, credential=credential),
+        "groundedness": groundedness(
+            model_config, credential=credential, is_reasoning_model=reasoning
+        ),
+        "relevance": relevance(model_config, credential=credential, is_reasoning_model=reasoning),
     }
     items = load_set()
     with tempfile.TemporaryDirectory() as workdir:
@@ -172,11 +194,9 @@ def main() -> None:
                 )
                 rows[index] |= {f"outputs.{name}.{key}": value for key, value in output.items()}
     judged = judged_from_rows(items, rows)
-    cost = token_cost(rows, azure.judge_deployment)
+    cost = token_cost(rows, azure.judge_deployment, settings.costs.exchange_rate())
     path = write_judged(JUDGE_NAME, judged, cost, cloud_reports_dir("azure"))
-    print(
-        f"{path}: {sum(i.error is None for i in judged)} puntuadas, coste ~{cost['cost_usd']} USD"
-    )
+    print(f"{path}: {sum(i.error is None for i in judged)} puntuadas, coste ~{cost['cost_eur']} €")
     if result.get("studio_url"):
         print(f"Foundry: {result['studio_url']}")
     print(json.dumps(asdict(judged[0]), ensure_ascii=False, default=str)[:300])

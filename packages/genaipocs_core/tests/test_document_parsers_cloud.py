@@ -22,7 +22,7 @@ from google.cloud import documentai_v1 as documentai
 
 from genaipocs_core.adapters.azure_document_intelligence import DocumentIntelligenceParser
 from genaipocs_core.adapters.bedrock_data_automation import BedrockDataAutomationParser
-from genaipocs_core.adapters.document_parsers import mime_type, normalize_markdown
+from genaipocs_core.adapters.document_parsers import PlainTextFirst, mime_type, normalize_markdown
 from genaipocs_core.adapters.documents_factory import build_document_parser
 from genaipocs_core.adapters.gcp_layout_parser import LayoutParser
 from genaipocs_core.adapters.memory import InMemoryParseCache
@@ -352,6 +352,21 @@ async def test_cache_pays_once_per_file_content_not_per_path() -> None:
     assert inner.calls == 2 and parser.hits == 2
     assert first == again == moved
     assert changed.markdown == "# s3://d/faq/a-es.pdf"
+    assert parser.name == "counting"
+
+
+async def test_plain_text_skips_the_managed_parser() -> None:
+    # 14 A.3: Document Intelligence devuelve 400 InvalidContent con Markdown.
+    inner = CountingParser()
+    parser = PlainTextFirst(inner)
+
+    markdown = await parser.parse(SourceObject("blob://d/faq/a-en.md", b"# FAQ\n\nHola"))
+    plain = await parser.parse(SourceObject("s3://d/faq/b.txt", b"texto"))
+    pdf = await parser.parse(PDF)
+
+    assert (markdown.markdown, markdown.parser) == ("# FAQ\n\nHola", "local")
+    assert plain.parser == "local"
+    assert pdf.parser == "counting" and inner.calls == 1
     assert parser.name == "counting"
 
 

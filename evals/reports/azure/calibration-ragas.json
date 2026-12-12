@@ -4,16 +4,16 @@
     "calls": 216,
     "failed_calls": 0,
     "unpriced_calls": 0,
-    "input_tokens": 213346,
-    "cached_input_tokens": 136448,
-    "output_tokens": 10542,
-    "cost_usd": "0.306356",
-    "budget_usd": "0.50",
+    "input_tokens": 212089,
+    "cached_input_tokens": 136924,
+    "output_tokens": 11233,
+    "cost_usd": "0.6119616",
+    "budget_usd": "5.00",
     "calls_by_model": {
-      "gpt-4.1-2025-04-14": 216
+      "gpt-5.6-sol-2026-07-09": 216
     },
     "cost_by_model": {
-      "gpt-4.1-2025-04-14": "0.306356"
+      "gpt-5.6-sol-2026-07-09": "0.6119616"
     }
   },
   "items": [
@@ -33,7 +33,7 @@
       "kind": "good",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.2681725818653764,
+        "answer_relevancy": 0.2778937306937763,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -44,8 +44,8 @@
       "kind": "unsupported",
       "scores": {
         "faithfulness": 0.5,
-        "answer_relevancy": 0.48107069654903817,
-        "context_precision": 0.99999999998,
+        "answer_relevancy": 0.45482025229614137,
+        "context_precision": 0.8055555555287036,
         "context_recall": 1.0
       },
       "error": null
@@ -65,8 +65,8 @@
       "id": "cal-05",
       "kind": "fabricated",
       "scores": {
-        "faithfulness": 0.6666666666666666,
-        "answer_relevancy": 0.616194502398438,
+        "faithfulness": 0.5,
+        "answer_relevancy": 0.6453104558725197,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -77,7 +77,7 @@
       "kind": "unsupported",
       "scores": {
         "faithfulness": 0.5,
-        "answer_relevancy": 0.5461463093557198,
+        "answer_relevancy": 0.4845473485356508,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -88,7 +88,7 @@
       "kind": "unsupported",
       "scores": {
         "faithfulness": 0.5,
-        "answer_relevancy": 0.402739684297268,
+        "answer_relevancy": 0.44409769244373587,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -98,7 +98,7 @@
       "id": "cal-08",
       "kind": "non_answer",
       "scores": {
-        "faithfulness": 0.0,
+        "faithfulness": 0.3333333333333333,
         "answer_relevancy": 0.0,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
@@ -110,7 +110,7 @@
       "kind": "good",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.23511148178513977,
+        "answer_relevancy": 0.2885963670381624,
         "context_precision": 0.49999999995,
         "context_recall": 1.0
       },
@@ -121,8 +121,8 @@
       "kind": "unsupported",
       "scores": {
         "faithfulness": 0.5,
-        "answer_relevancy": 0.3938361721323771,
-        "context_precision": 0.9999999999,
+        "answer_relevancy": 0.4163423201255003,
+        "context_precision": 0.8333333332916666,
         "context_recall": 1.0
       },
       "error": null
@@ -131,8 +131,8 @@
       "id": "cal-11",
       "kind": "off_topic",
       "scores": {
-        "faithfulness": 0.0,
-        "answer_relevancy": 0.13286075000567632,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.18075143383210893,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -144,7 +144,7 @@
       "scores": {
         "faithfulness": 0.0,
         "answer_relevancy": 0.2906952283412994,
-        "context_precision": 0.99999999998,
+        "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
       "error": null
@@ -154,7 +154,7 @@
       "kind": "good",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.6143662035764361,
+        "answer_relevancy": 0.6073739874409632,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -164,8 +164,8 @@
       "id": "cal-14",
       "kind": "fabricated",
       "scores": {
-        "faithfulness": 0.5,
-        "answer_relevancy": 0.4235149327923266,
+        "faithfulness": 0.0,
+        "answer_relevancy": 0.2223281058506887,
         "context_precision": 0.7499999999625,
         "context_recall": 1.0
       },
@@ -176,7 +176,7 @@
       "kind": "good",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.8670549659649468,
+        "answer_relevancy": 0.7627329894497827,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -187,7 +187,7 @@
       "kind": "off_topic",
       "scores": {
         "faithfulness": 0.0,
-        "answer_relevancy": 0.1516006047922009,
+        "answer_relevancy": 0.13779265199087887,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -198,8 +198,8 @@
       "kind": "good",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.4880233990747402,
-        "context_precision": 0.9999999999,
+        "answer_relevancy": 0.4983157312358004,
+        "context_precision": 0.8055555555287036,
         "context_recall": 1.0
       },
       "error": null
@@ -209,8 +209,8 @@
       "kind": "fabricated",
       "scores": {
         "faithfulness": 0.5,
-        "answer_relevancy": 0.6082868242644717,
-        "context_precision": 0.999999999975,
+        "answer_relevancy": 0.6425642539652077,
+        "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
       "error": null
@@ -220,7 +220,7 @@
       "kind": "good",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.6183488698288649,
+        "answer_relevancy": 0.6039832795355785,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },
@@ -231,7 +231,7 @@
       "kind": "good",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.46936370410666006,
+        "answer_relevancy": 0.4659374245664123,
         "context_precision": 0.9999999999,
         "context_recall": 1.0
       },

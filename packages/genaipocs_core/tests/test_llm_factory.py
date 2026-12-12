@@ -120,7 +120,7 @@ def test_online_agent_judge_is_built_on_gemini_without_azure() -> None:
     ("provider", "overrides"),
     [
         (LLMProvider.GCP, {"gemini": {"judge_model": "gemini-4-hydrogen"}}),
-        (LLMProvider.AZURE, {"azure_openai": {"judge_deployment": "gpt-4.1-mini"}}),
+        (LLMProvider.AZURE, {"azure_openai": {"judge_deployment": "gpt-5.6-terra"}}),
         (LLMProvider.AWS, {"bedrock": {"judge_model_id": "eu.amazon.nova-lite-v1:0"}}),
     ],
 )
@@ -147,3 +147,26 @@ def test_without_langfuse_keys_nothing_is_traced() -> None:
     settings = Settings(_env_file=None, langfuse=LangfuseSettings(public_key=""))
 
     assert isinstance(build_tracer(settings), NullTracer)
+
+
+def test_azure_tiers_and_judge_carry_their_reasoning_effort() -> None:
+    # 14 A.2: cada despliegue de Azure con su `reasoning_effort` (como `thinking_level` en Gemini).
+    settings = Settings(
+        _env_file=None,
+        llm_provider=LLMProvider.AZURE,
+        azure_openai=AzureOpenAISettings(
+            endpoint="https://x.openai.azure.com",
+            api_key=SecretStr("k"),
+            reasoning_effort="low",
+            cheap_reasoning_effort="none",
+            judge_reasoning_effort="medium",
+        ),
+    )
+
+    strong = build_provider_llm(settings, LLMProvider.AZURE, ModelTier.STRONG)
+    cheap = build_provider_llm(settings, LLMProvider.AZURE, ModelTier.CHEAP)
+    judge = build_judge_provider_llm(settings, LLMProvider.AZURE)
+
+    assert isinstance(strong, AzureOpenAILLM) and strong._reasoning_effort == "low"
+    assert isinstance(cheap, AzureOpenAILLM) and cheap._reasoning_effort == "none"
+    assert isinstance(judge, AzureOpenAILLM) and judge._reasoning_effort == "medium"

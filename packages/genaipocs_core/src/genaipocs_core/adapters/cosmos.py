@@ -12,8 +12,10 @@ diferencia de `ts_rank_cd`) e híbrida (`RRF` en el servidor), todo en una consu
   El español está en preview (hay que activarlo en la cuenta). Sin filtro de idioma, `RRF` de los
   dos.
 - **Score**: el vector devuelve la similitud coseno (1 = idéntico). Con `ORDER BY RANK` (léxico
-  con dos idiomas e híbrida) Cosmos no devuelve el valor de la fusión, solo el orden: el score es
-  `1 / (60 + posición)`, el de una sola lista en RRF.
+  e híbrida) Cosmos no devuelve el valor del BM25 ni de la fusión, solo el orden: el score es
+  `1 / (60 + posición)`, el de una sola lista en RRF. `FullTextScore` solo vale dentro de
+  `ORDER BY RANK`: proyectado (`... AS score`) la cuenta real responde `400 BadRequest` (14 A.5;
+  el emulador no tiene full-text y no lo detecta).
 - **ACL**: `ARRAY_CONTAINS(@acls, c.metadata.acl)` en el `WHERE` (sin `acl`, no se devuelve) y
   comprobada otra vez en cada resultado. Filtros solo sobre claves conocidas y valores como
   parámetros (nunca en el texto de la consulta).
@@ -188,7 +190,6 @@ def search_query(
             "(" + " OR ".join(f"FullTextContainsAny(c.{field}, @terms)" for field in fields) + ")"
         )
         if len(full_text) == 1:
-            projection += f", {full_text[0]} AS score"
             order = f"ORDER BY RANK {full_text[0]}"
         else:
             order = f"ORDER BY RANK RRF({', '.join(full_text)})"

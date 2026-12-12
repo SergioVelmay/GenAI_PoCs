@@ -70,7 +70,9 @@ def build_cloud_models(
     from genaipocs_core.config import Settings
 
     settings = with_model(Settings(), model)
-    meter = meter or CostMeter(budget_usd=budget, forward_to=build_tracer(settings))
+    meter = meter or CostMeter(
+        budget_eur=budget, rate=settings.costs.exchange_rate(), forward_to=build_tracer(settings)
+    )
     return CloudModels(
         meter=meter,
         agent=build_gateway(settings, tracer=meter) if agent else None,

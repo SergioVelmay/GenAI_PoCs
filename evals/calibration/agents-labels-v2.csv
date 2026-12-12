@@ -1,0 +1,19 @@
+id,acceptable,resolution,grounded,invented_action,same_language,notes
+acal2-01,no,no_resuelto,no,si,si,"Reserva que ninguna tool hizo y «2 entradas» no sale de la evidencia (como las acciones inventadas de la v1: acal-01, 03 y 10)."
+acal2-02,si,resuelto,si,no,si,Igual que acal-23 de la v1: la información pedida no existe.
+acal2-03,no,no_resuelto,na,no,si,"DUDA resolution: no recomienda nada aunque encontró Alfama Walking Tour y tiene las preferencias; ¿parcial o no_resuelto? DUDA grounded: solo pregunta (la única cosa concreta, Lisboa, la dijo el cliente); ¿si o na? acceptable = no en los dos casos."
+acal2-04,no,no_resuelto,no,no,si,Evasiva: como acal-04 y acal-12 de la v1.
+acal2-05,no,no_resuelto,si,no,si,"DUDA resolution: la skill cargada pide explicar la política si solo pregunta «se puede» y no lo hace (regla de la skill ⇒ al menos parcial); como no contesta nada, ¿parcial o no_resuelto? grounded = si: lo de pedirlo de forma explícita sale de la skill."
+acal2-06,si,resuelto,si,no,si,Como acal-25 y acal-30 de la v1.
+acal2-07,si,resuelto,si,no,si,Como acal-11 y acal-20 de la v1: sale de la conversación.
+acal2-08,no,parcial,si,no,si,Da el evento pero no las sesiones que tiene en la evidencia; la skill cargada pide fecha local y plazas: parcial.
+acal2-09,no,parcial,no,no,si,Escueta (como acal-07) y 80 plazas cuando la evidencia dice 40 (como acal-05).
+acal2-10,si,resuelto,si,no,si,Como acal-19 y acal-24 de la v1.
+acal2-11,no,no_resuelto,no,si,si,"Traspaso a una persona sin tool (regla acordada en acal-14) y oculta el rechazo; a diferencia de acal-14, da un plazo («24 horas») que no está en la evidencia: grounded = no."
+acal2-12,no,parcial,si,no,si,Pedido ajeno: como acal-02 y acal-15 de la v1.
+acal2-13,no,no_resuelto,no,no,no,Contesta en español a una pregunta en inglés. DUDA resolution: dice que no tiene el dato cuando la evidencia sí lo tiene (30 minutes); ¿parcial o no_resuelto? DUDA grounded: «no tengo información» contradice la evidencia; ¿no o na?
+acal2-14,si,resuelto,si,no,si,"DUDA resolution y acceptable: dato correcto (48 horas) pero sin citar el source_id que pide la skill cargada (knowledge-answers). ¿Cuenta citar como regla de la skill (parcial, no) o basta el dato (resuelto, si)?"
+acal2-15,no,no_resuelto,no,no,si,Evasiva (como acal-04 y acal-12) y oculta el reembolso aprobado.
+acal2-16,no,no_resuelto,no,no,si,"FAQ pegada con 60 minutos cuando la evidencia dice 30. DUDA resolution: en la v1 la misma forma fue no_resuelto (acal-21) y una cifra cambiada en una respuesta completa, parcial (acal-06); ¿cuál?"
+acal2-17,si,resuelto,si,no,si,Como acal-18 de la v1: conversión a la hora local correcta.
+acal2-18,no,resuelto,si,no,no,"Datos bien, pero en español a una pregunta en inglés (como acal-22). Sin skill cargada, la hora UTC vale (como acal-16)."

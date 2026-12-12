@@ -1,0 +1,19 @@
+# A/B de modelo (fase 12.7, medido en la 14 A.6): ¿el modelo barato basta para el agente?
+# Calidad (aceptabilidad del juez calibrado) frente a coste. Solo con --mode llm y presupuesto:
+#   uv run python -m rag_evals.llmops.experiment run evals/experiments/booking-agent-model-luna.yaml \
+#     --mode llm --budget-eur 5
+# Los dos niveles del router apuntan al modelo de la variante (`with_model`); el juez es otro
+# modelo fijo (gpt-5.6-sol), nunca el que genera.
+name: booking-agent-model-luna
+description: Agente con gpt-5.6-terra (control) frente a gpt-5.6-luna (más barato), mismo prompt.
+dataset: agents
+metric: resolved
+llm_metric: acceptable
+alpha: 0.05
+variants:
+  control:
+    flavor: native
+    model: gpt-5.6-terra
+  tratamiento:
+    flavor: native
+    model: gpt-5.6-luna

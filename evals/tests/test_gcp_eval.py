@@ -166,7 +166,7 @@ def test_report_feeds_calibration_agreement(tmp_path: Path) -> None:
         for item in ITEMS
     ]
     judged = judged_from_outcomes(ITEMS, outcomes, GROUNDING)
-    path = write_judged(JUDGE_NAME, judged, {"cost_usd": None}, tmp_path)
+    path = write_judged(JUDGE_NAME, judged, {"cost_eur": None}, tmp_path)
 
     name, loaded = load_judged(path)
     result = agreement(name, loaded, load_labels(ADJUDICATED_PATH))

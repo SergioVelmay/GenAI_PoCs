@@ -135,17 +135,17 @@ SLOS = (
 class CostBudget:
     """Presupuesto de gasto en modelos: no es un SLO, pero se vigila igual (11.6)."""
 
-    daily_usd: float
+    daily_eur: float
     # Alerta cuando el ritmo de la última hora, proyectado al día, supera esta fracción.
     warn_at: float = 0.8
 
     def hourly_limit(self) -> float:
-        return self.daily_usd * self.warn_at / 24
+        return self.daily_eur * self.warn_at / 24
 
-    def projected_daily(self, last_hour_usd: float) -> float:
-        return last_hour_usd * 24
+    def projected_daily(self, last_hour_eur: float) -> float:
+        return last_hour_eur * 24
 
 
-# Orden de magnitud del PoC: a precio de gpt-4.1-mini, ~0,79 $ por 1.000 respuestas sin caché
-# (fase 10.7). En producción lo fija FinOps por entorno.
-COST_BUDGET = CostBudget(daily_usd=20.0)
+# Orden de magnitud del PoC: a precio de gpt-4.1-mini, ~0,72 € por 1.000 respuestas sin caché
+# (fase 10.7). En producción lo fija FinOps por entorno. En euros desde la 14 A.4.
+COST_BUDGET = CostBudget(daily_eur=20.0)

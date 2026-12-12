@@ -14,7 +14,12 @@ from html.parser import HTMLParser
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
-from genaipocs_core.ports import DocumentRejectedError, ParsedDocument, SourceObject
+from genaipocs_core.ports import (
+    DocumentParserPort,
+    DocumentRejectedError,
+    ParsedDocument,
+    SourceObject,
+)
 
 MARKDOWN_TYPES = frozenset({".md", ".markdown", ".txt"})
 HTML_TYPES = frozenset({".html", ".htm"})
@@ -161,3 +166,24 @@ class LocalDocumentParser:
             f"El parser local no lee '{ext or source.content_type}': usa un parser gestionado "
             "(DOCUMENTS__PARSER)."
         )
+
+
+class PlainTextFirst:
+    """Decorador de un parser gestionado: el texto plano (Markdown, `.txt`) va al parser local.
+
+    Document Intelligence rechaza el Markdown con `400 InvalidContent` ("format is unsupported",
+    medido en la 14 A.3) y no aporta nada a un fichero que ya es texto: el local lo lee exacto y
+    gratis. El resto (PDF, HTML, Office) sigue en el gestionado.
+    """
+
+    def __init__(self, parser: DocumentParserPort) -> None:
+        self._parser = parser
+        self._local = LocalDocumentParser()
+
+    @property
+    def name(self) -> str:
+        return self._parser.name
+
+    async def parse(self, source: SourceObject) -> ParsedDocument:
+        is_text = extension(source) in MARKDOWN_TYPES  # el mismo criterio que el parser local
+        return await (self._local if is_text else self._parser).parse(source)

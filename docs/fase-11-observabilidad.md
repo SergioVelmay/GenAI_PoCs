@@ -310,7 +310,7 @@ error**. `scripts/check_collector_gcp.py` monta la prueba así:
    espera `prometheus.metric`.
 
 Resultado: **23 de 23** iguales, por ejemplo
-`prometheus.googleapis.com/genaipocs_llm_cost_USD_total/counter`. La comprobación corre en la CI
+`prometheus.googleapis.com/genaipocs_llm_cost_EUR_total/counter`. La comprobación corre en la CI
 (job `quality`).
 
 **Hallazgo: Cloud Monitoring descarta los puntos acumulados de duración cero** (inicio = fin).

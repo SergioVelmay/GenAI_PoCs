@@ -1,8 +1,8 @@
 {
   "dataset": {
-    "version": 1,
+    "version": 2,
     "corpus": "evals/corpus/knowledge.jsonl",
-    "corpus_sha256": "4bbd46f0ee6ab06970b55bbf39ccbbef5aaaadc63103b4bf91defa2fa5e6f4d3",
+    "corpus_sha256": "3ac13cba8716c541e1f251740c749519adb1e29022bcd36ce1be136f576d2e7a",
     "documents": 116,
     "items": 144,
     "by_type": {
@@ -24,16 +24,16 @@
       "judge": "ragas",
       "answerable": 12,
       "unanswerable": 8,
-      "answer_evidence": 0.8333,
+      "answer_evidence": 1.0,
       "false_abstention": 0.0,
       "correct_abstention": 1.0,
       "citation_validity": 1.0,
-      "citation_precision": 0.9286,
-      "citations_per_answer": 1.4,
-      "rejected": 2,
+      "citation_precision": 0.95,
+      "citations_per_answer": 1.6667,
+      "rejected": 0,
       "acl_leaks": 0,
-      "latency_p50_ms": 684.92,
-      "latency_p95_ms": 2471.66,
+      "latency_p50_ms": 1104.4,
+      "latency_p95_ms": 2571.84,
       "by_type": {
         "acl_adversarial": {
           "questions": 4,
@@ -48,7 +48,7 @@
         "factual": {
           "questions": 4,
           "abstention_rate": 0.0,
-          "evidence_rate": 0.5
+          "evidence_rate": 1.0
         },
         "filtered": {
           "questions": 4,
@@ -61,48 +61,58 @@
           "evidence_rate": 0.0
         }
       },
-      "judged": 10,
+      "judged": 12,
       "judge_scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.5756,
-        "context_precision": 0.7367,
+        "answer_relevancy": 0.515,
+        "context_precision": 0.7806,
         "context_recall": 1.0
       },
       "cost": {
-        "calls": 114,
+        "calls": 136,
         "failed_calls": 0,
         "unpriced_calls": 0,
-        "input_tokens": 104527,
-        "cached_input_tokens": 13568,
-        "output_tokens": 6351,
-        "cost_usd": "0.2135830",
-        "budget_usd": "0.50",
+        "input_tokens": 125731,
+        "cached_input_tokens": 37945,
+        "output_tokens": 7603,
+        "cost_usd": "0.5255586",
+        "budget_usd": "5.00",
         "calls_by_model": {
-          "gpt-4.1-2025-04-14": 94,
-          "gpt-4.1-mini-2025-04-14": 15,
-          "gpt-4.1-nano-2025-04-14": 5
+          "gpt-5.6-luna-2026-07-09": 5,
+          "gpt-5.6-sol-2026-07-09": 116,
+          "gpt-5.6-terra-2026-07-09": 15
         },
         "cost_by_model": {
-          "gpt-4.1-2025-04-14": "0.207936",
-          "gpt-4.1-mini-2025-04-14": "0.0054244",
-          "gpt-4.1-nano-2025-04-14": "0.0002226"
+          "gpt-5.6-luna-2026-07-09": "0.0007794",
+          "gpt-5.6-sol-2026-07-09": "0.4972244",
+          "gpt-5.6-terra-2026-07-09": "0.0275548"
         }
       },
-      "missed": [
-        "policy-window-candlelit-es",
-        "policy-payout-candlelit-es"
-      ],
+      "missed": [],
       "judge_errors": 0,
       "samples": [
         {
           "id": "venue-capacity-ven_00002-es",
           "question_type": "cross_lingual",
           "question": "¿Cuál es el aforo del recinto Bonet Hall en Madrid?",
-          "answer": "# Venue guide: Bonet Hall (Madrid)\nAddress: Plaza Ciro Gil 18 Puerta 3 , Madrid.\nCapacity: 80 people.\nAccessibility: Access via stairs only; contact support for assistance.\nCloakroom available.\nFood and drinks from outside are not allowed. [1]",
+          "answer": "Capacity: 80 people. [1]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.6563612540393138,
+            "answer_relevancy": 0.3256585057381857,
             "context_precision": 0.3333333333,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-window-candlelit-es",
+          "question_type": "factual",
+          "question": "¿Puedo pedir el reembolso de una entrada de «Conciertos a la luz de las velas»? ¿Hasta cuándo?",
+          "answer": "- Reembolsable: sí, hasta 48 horas antes del inicio. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.6996752021128055,
+            "context_precision": 0.9999999999,
             "context_recall": 1.0
           },
           "judge_error": null
@@ -111,10 +121,10 @@
           "id": "policy-filtered-candlelit-en",
           "question_type": "filtered",
           "question": "Can I cancel these tickets and get my money back?",
-          "answer": "Refundable: yes, up to 48 hours before the start. [1]",
+          "answer": "Refundable: yes, up to 48 hours before the start. [1]\n\nMoney is returned to the original payment method within 5-10 business days. [2]\n\nBooking fees are non-refundable. [3]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.4893124107666158,
+            "answer_relevancy": 0.5188510269721073,
             "context_precision": 0.9999999999,
             "context_recall": 1.0
           },
@@ -127,8 +137,21 @@
           "answer": "Accessibility: Access via stairs only; contact support for assistance. [1]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.3683461867721676,
+            "answer_relevancy": 0.30316282934719535,
             "context_precision": 0.49999999995,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-payout-candlelit-es",
+          "question_type": "factual",
+          "question": "Si me reembolsan una entrada de «Conciertos a la luz de las velas», ¿cuánto tarda en llegar el dinero?",
+          "answer": "El importe se devuelve al método de pago original en 5-10 días hábiles. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.592093590365004,
+            "context_precision": 0.9999999999,
             "context_recall": 1.0
           },
           "judge_error": null
@@ -137,10 +160,10 @@
           "id": "policy-filtered-exhibition-es",
           "question_type": "filtered",
           "question": "¿Puedo cancelar estas entradas y recuperar el dinero?",
-          "answer": "Reembolsable: sí, hasta 24 horas antes del inicio. [1]",
+          "answer": "Reembolsable: sí, hasta 24 horas antes del inicio. [1]\n\nEl importe se devuelve al método de pago original en 5-10 días hábiles. [2]\n\nLos gastos de gestión no son reembolsables. [3]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.681980722015878,
+            "answer_relevancy": 0.5616983453945682,
             "context_precision": 0.9999999999,
             "context_recall": 1.0
           },
@@ -150,10 +173,10 @@
           "id": "venue-capacity-ven_00006-es",
           "question_type": "cross_lingual",
           "question": "¿Cuál es el aforo del recinto Fisher Rooftop en London?",
-          "answer": "# Venue guide: Fisher Rooftop (London)\nAddress: Studio 31\nIrene Forks, London.\nCapacity: 350 people.\nAccessibility: Step-free access and accessible toilets.\nCloakroom available.\nFood and drinks from outside are not allowed. [1]",
+          "answer": "Capacity: 350 people. [1]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.7700628013815513,
+            "answer_relevancy": 0.4375203446435895,
             "context_precision": 0.3333333333,
             "context_recall": 1.0
           },
@@ -163,10 +186,10 @@
           "id": "policy-window-candlelit-en",
           "question_type": "factual",
           "question": "Can I get a refund for 'Candlelit concerts' tickets, and until when?",
-          "answer": "- Refundable: yes, up to 48 hours before the start. [1]\n\n- Money is returned to the original payment method within 5-10 business days. [2]\n\n- Booking fees are non-refundable. [3]\n\n- If the organiser cancels the session, a full refund is issued automatically. [4]\n\nRefunds: Refundable up to 48 hours before the start. [5]",
+          "answer": "- Refundable: yes, up to 48 hours before the start. [1]\n\nRefunds: Refundable up to 48 hours before the start. [2]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.5398939173915304,
+            "answer_relevancy": 0.6631925452046991,
             "context_precision": 0.699999999965,
             "context_recall": 1.0
           },
@@ -176,10 +199,10 @@
           "id": "policy-filtered-food_drink-en",
           "question_type": "filtered",
           "question": "Can I cancel these tickets and get my money back?",
-          "answer": "Refundable: yes, up to 72 hours before the start. [1]",
+          "answer": "Refundable: yes, up to 72 hours before the start. [1]\n\nMoney is returned to the original payment method within 5-10 business days. [2]\n\nBooking fees are non-refundable. [3]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.4893124107666158,
+            "answer_relevancy": 0.481573310718635,
             "context_precision": 0.9999999999,
             "context_recall": 1.0
           },
@@ -192,7 +215,7 @@
           "answer": "Accessibility: Access via stairs only; contact support for assistance. [1]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.3644137504981409,
+            "answer_relevancy": 0.311337842376229,
             "context_precision": 0.49999999995,
             "context_recall": 1.0
           },
@@ -205,7 +228,7 @@
           "answer": "Money is returned to the original payment method within 5-10 business days. [1]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.5603418948403781,
+            "answer_relevancy": 0.563478399402004,
             "context_precision": 0.9999999999,
             "context_recall": 1.0
           },
@@ -215,10 +238,242 @@
           "id": "policy-filtered-nightlife-es",
           "question_type": "filtered",
           "question": "¿Puedo cancelar estas entradas y recuperar el dinero?",
-          "answer": "Estas entradas no admiten reembolso. [1]",
+          "answer": "Estas entradas no admiten reembolso. [1]\n\nSi el organizador cancela la sesión, se reembolsa el 100 % automáticamente. [2]",
           "scores": {
             "faithfulness": 1.0,
-            "answer_relevancy": 0.8355986588682872,
+            "answer_relevancy": 0.7214307641567701,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        }
+      ]
+    },
+    {
+      "engine": "llamaindex",
+      "strategy": "hybrid",
+      "mode": "llm",
+      "judge": "ragas",
+      "answerable": 12,
+      "unanswerable": 8,
+      "answer_evidence": 1.0,
+      "false_abstention": 0.0,
+      "correct_abstention": 1.0,
+      "citation_validity": 1.0,
+      "citation_precision": 1.0,
+      "citations_per_answer": 1.5833,
+      "rejected": 0,
+      "acl_leaks": 0,
+      "latency_p50_ms": 986.95,
+      "latency_p95_ms": 1651.59,
+      "by_type": {
+        "acl_adversarial": {
+          "questions": 4,
+          "abstention_rate": 1.0,
+          "evidence_rate": 0.0
+        },
+        "cross_lingual": {
+          "questions": 4,
+          "abstention_rate": 0.0,
+          "evidence_rate": 1.0
+        },
+        "factual": {
+          "questions": 4,
+          "abstention_rate": 0.0,
+          "evidence_rate": 1.0
+        },
+        "filtered": {
+          "questions": 4,
+          "abstention_rate": 0.0,
+          "evidence_rate": 1.0
+        },
+        "unanswerable": {
+          "questions": 4,
+          "abstention_rate": 1.0,
+          "evidence_rate": 0.0
+        }
+      },
+      "judged": 12,
+      "judge_scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.5113,
+        "context_precision": 0.7917,
+        "context_recall": 1.0
+      },
+      "cost": {
+        "calls": 272,
+        "failed_calls": 0,
+        "unpriced_calls": 0,
+        "input_tokens": 251068,
+        "cached_input_tokens": 85149,
+        "output_tokens": 15152,
+        "cost_usd": "1.0021658",
+        "budget_usd": "5.00",
+        "calls_by_model": {
+          "gpt-5.6-luna-2026-07-09": 9,
+          "gpt-5.6-sol-2026-07-09": 232,
+          "gpt-5.6-terra-2026-07-09": 31
+        },
+        "cost_by_model": {
+          "gpt-5.6-luna-2026-07-09": "0.0014360",
+          "gpt-5.6-sol-2026-07-09": "0.9417350",
+          "gpt-5.6-terra-2026-07-09": "0.0589948"
+        }
+      },
+      "missed": [],
+      "judge_errors": 0,
+      "samples": [
+        {
+          "id": "venue-capacity-ven_00002-es",
+          "question_type": "cross_lingual",
+          "question": "¿Cuál es el aforo del recinto Bonet Hall en Madrid?",
+          "answer": "Capacity: 80 people. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.3256585057381857,
+            "context_precision": 0.249999999975,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-window-candlelit-es",
+          "question_type": "factual",
+          "question": "¿Puedo pedir el reembolso de una entrada de «Conciertos a la luz de las velas»? ¿Hasta cuándo?",
+          "answer": "- Reembolsable: sí, hasta 48 horas antes del inicio. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.6996752021128055,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-filtered-candlelit-en",
+          "question_type": "filtered",
+          "question": "Can I cancel these tickets and get my money back?",
+          "answer": "Refundable: yes, up to 48 hours before the start. [1]\n\nMoney is returned to the original payment method within 5-10 business days. [2]\n\nBooking fees are non-refundable. [3]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.5016354194630571,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "venue-access-ven_00004-es",
+          "question_type": "cross_lingual",
+          "question": "¿Se puede acceder sin escalones al recinto Lobo Palace de Barcelona?",
+          "answer": "Accessibility: Access via stairs only; contact support for assistance. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.37702766888092265,
+            "context_precision": 0.49999999995,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-payout-candlelit-es",
+          "question_type": "factual",
+          "question": "Si me reembolsan una entrada de «Conciertos a la luz de las velas», ¿cuánto tarda en llegar el dinero?",
+          "answer": "El importe se devuelve al método de pago original en 5-10 días hábiles. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.592093590365004,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-filtered-exhibition-es",
+          "question_type": "filtered",
+          "question": "¿Puedo cancelar estas entradas y recuperar el dinero?",
+          "answer": "Reembolsable: sí, hasta 24 horas antes del inicio. [1]\n\nEl importe se devuelve al método de pago original en 5-10 días hábiles. [2]\n\nLos gastos de gestión no son reembolsables. [3]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.554195477565913,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "venue-capacity-ven_00006-es",
+          "question_type": "cross_lingual",
+          "question": "¿Cuál es el aforo del recinto Fisher Rooftop en London?",
+          "answer": "Capacity: 350 people. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.3775266906569014,
+            "context_precision": 0.249999999975,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-window-candlelit-en",
+          "question_type": "factual",
+          "question": "Can I get a refund for 'Candlelit concerts' tickets, and until when?",
+          "answer": "- Refundable: yes, up to 48 hours before the start. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.6631925452046991,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-filtered-food_drink-en",
+          "question_type": "filtered",
+          "question": "Can I cancel these tickets and get my money back?",
+          "answer": "Refundable: yes, up to 72 hours before the start. [1]\n\nMoney is returned to the original payment method within 5-10 business days. [2]\n\nBooking fees are non-refundable. [3]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.4820587006359998,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "venue-access-ven_00008-es",
+          "question_type": "cross_lingual",
+          "question": "¿Se puede acceder sin escalones al recinto De Sousa Palace de Paris?",
+          "answer": "Accessibility: Access via stairs only; contact support for assistance. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.2752679094284968,
+            "context_precision": 0.49999999995,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-payout-candlelit-en",
+          "question_type": "factual",
+          "question": "If my 'Candlelit concerts' ticket is refunded, how long until I get the money back?",
+          "answer": "Money is returned to the original payment method within 5-10 business days. [1]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.56661490396363,
+            "context_precision": 0.9999999999,
+            "context_recall": 1.0
+          },
+          "judge_error": null
+        },
+        {
+          "id": "policy-filtered-nightlife-es",
+          "question_type": "filtered",
+          "question": "¿Puedo cancelar estas entradas y recuperar el dinero?",
+          "answer": "Estas entradas no admiten reembolso. [1]\n\nSi el organizador cancela la sesión, se reembolsa el 100 % automáticamente. [2]",
+          "scores": {
+            "faithfulness": 1.0,
+            "answer_relevancy": 0.7207487892555656,
             "context_precision": 0.9999999999,
             "context_recall": 1.0
           },

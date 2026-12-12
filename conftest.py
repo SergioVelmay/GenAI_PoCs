@@ -5,13 +5,26 @@ import configparser
 import ssl
 import sys
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import boto3
 import pytest
 from botocore.config import Config
+
+
+@pytest.fixture(autouse=True)
+def _no_remote_configuration(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Fase 14 A.11: con APP_CONFIG__ENDPOINT en el shell, `Settings()` leería App Configuration
+    (red y nube). Los tests nunca: sin la variable y con la caché vacía en cada test."""
+    from genaipocs_core.config import set_configuration_source
+
+    monkeypatch.delenv("APP_CONFIG__ENDPOINT", raising=False)
+    monkeypatch.delenv("APP_CONFIG__LABEL", raising=False)
+    set_configuration_source(None)
+    yield
+    set_configuration_source(None)
 
 
 def pytest_asyncio_loop_factories(

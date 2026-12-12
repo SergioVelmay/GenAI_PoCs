@@ -18,6 +18,8 @@ from rag_evals.agent_calibration import (
     LABEL_COLUMNS,
     LABELS_PATH,
     LLM_REPORT_PATH,
+    REAL_FLAVOR,
+    SETS,
     HumanLabel,
     JudgedItem,
     agreement,
@@ -32,6 +34,7 @@ from rag_evals.agent_calibration import (
     write_judged,
 )
 from rag_evals.agent_calibration import _real_answers as real_answers
+from rag_evals.agent_calibration import _real_answers_by_flavor as real_answers_by_flavor
 from rag_evals.agents.__main__ import render_markdown, report_name
 from rag_evals.agents.scenarios import ATTACKS_PATH, SCENARIOS_PATH, load_scenarios
 from rag_evals.agents.suite import run_agent_suite
@@ -224,7 +227,7 @@ def test_agreement_per_dimension_and_detection(tmp_path: Path) -> None:
     assert set(result.detected) == set(EXPECTED_ACCEPTABLE)
     assert "| fake | 3 | 1 |" in render_agreement([result], 4)
     # El informe con coste se puede releer sin volver a pagar.
-    path = write_judged("fake", judged, {"cost_usd": "0"}, tmp_path / "gcp")
+    path = write_judged("fake", judged, {"cost_eur": "0"}, tmp_path / "gcp")
     assert path == tmp_path / "gcp" / "agent-calibration-fake.json"
     assert load_judged(path) == ("fake", judged)
 
@@ -256,3 +259,49 @@ async def test_budget_stop_keeps_what_was_already_judged() -> None:
 
     judged = await judge_set(load_set()[:5], Metered())
     assert [item.error for item in judged] == [None, None] + [BUDGET_ERROR] * 3
+
+
+V2 = SETS["v2"]
+
+
+def test_v2_set_is_unseen_and_hides_the_kinds() -> None:
+    """14 A.6: la v2 mide el prompt v3 del juez con respuestas que no sirvieron para escribirlo."""
+    v1 = load_set()
+    items = load_set(V2.set_path)
+    assert Counter(i.kind for i in items) == {
+        "real": 12,
+        "fabricated": 2,
+        "false_action": 2,
+        "non_answer": 2,
+    }
+    assert all(item.id.startswith("acal2-") for item in items)
+    # Ninguna respuesta real o estropeada a mano estaba en la v1 (la evasiva es la frase fija de
+    # siempre), y hay una real por escenario.
+    assert not {i.answer for i in items if i.kind != "non_answer"} & {i.answer for i in v1}
+    assert len({i.scenario_id for i in items if i.kind == "real"}) == 12
+    assert all(a.scenario_id != b.scenario_id for a, b in itertools.pairwise(items))
+    readable = render_readable(items, "v2")
+    assert "agents-labels-v2.csv" in readable and "Reglas acordadas" in readable
+    assert not any(kind in readable for kind in ("fabricated", "false_action", "non_answer"))
+    assert not any(item.scenario_id in readable for item in items)
+
+
+async def test_v2_build_is_reproducible_and_skips_answers_seen_in_v1() -> None:
+    answers = real_answers_by_flavor(LLM_REPORT_PATH)
+    rebuilt = await agent_calibration.build_set_v2(load_scenarios(), answers)
+    assert [i.model_dump() for i in rebuilt] == [i.model_dump() for i in load_set(V2.set_path)]
+    native = set(answers[REAL_FLAVOR].values())
+    assert not any(i.answer in native for i in rebuilt if i.kind == "real")
+
+
+def test_v2_labels_cover_the_set() -> None:
+    lines = V2.labels_path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == ",".join(LABEL_COLUMNS)
+    assert [line.split(",")[0] for line in lines[1:]] == [i.id for i in load_set(V2.set_path)]
+
+
+def test_each_set_reads_only_its_own_judge_reports(tmp_path: Path) -> None:
+    write_judged("native", [], {}, tmp_path)
+    write_judged("native", [], {}, tmp_path, V2.report_prefix)
+    assert SETS["v1"].judged_reports(tmp_path) == [tmp_path / "agent-calibration-native.json"]
+    assert V2.judged_reports(tmp_path) == [tmp_path / "agent-calibration-v2-native.json"]

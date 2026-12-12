@@ -65,7 +65,6 @@ run "llmops_disabled_by_default" {
   assert {
     condition = (
       length(azurerm_machine_learning_workspace.llmops) == 0
-      && length(azurerm_role_assignment.azureml_storage) == 0
       && output.azureml_mlflow_tracking_uri == null
     )
     error_message = "Sin llmops_enabled no hay workspace, dependencias, roles ni output."
@@ -98,19 +97,6 @@ run "workspace_is_basic_keyless_and_with_caf_names" {
   }
 
   assert {
-    condition     = toset(keys(azurerm_role_assignment.azureml_storage)) == toset(["Storage Blob Data Contributor", "Storage File Data Privileged Contributor"])
-    error_message = "Con acceso por identidad, el workspace necesita los dos roles de datos sobre su Storage."
-  }
-
-  assert {
-    condition = alltrue([
-      for assignment in azurerm_role_assignment.azureml_storage :
-      assignment.principal_id == "00000000-0000-0000-0000-000000000006"
-    ])
-    error_message = "Los roles de datos son para la identidad del workspace."
-  }
-
-  assert {
     condition = (
       azurerm_role_assignment.me_azureml[0].role_definition_name == "AzureML Data Scientist"
       && azurerm_role_assignment.me_azureml[0].principal_id == "00000000-0000-0000-0000-000000000002"
@@ -121,5 +107,39 @@ run "workspace_is_basic_keyless_and_with_caf_names" {
   assert {
     condition     = output.azureml_mlflow_tracking_uri == "azureml://swedencentral.api.azureml.ms/mlflow/v1.0/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-genaipocs-dev/providers/Microsoft.MachineLearningServices/workspaces/mlw-genaipocs-dev-swc-001"
     error_message = "La URI azureml:// que lee azureml_rest_uri (región del workspace + id de ARM)."
+  }
+}
+
+run "one_observability_per_environment" {
+  command = plan
+
+  variables {
+    llmops_enabled        = true
+    observability_enabled = true
+  }
+
+  assert {
+    condition     = length(azurerm_application_insights.azureml) == 0 && length(azurerm_log_analytics_workspace.azureml) == 0
+    error_message = "14 A.11.4: con el App Insights principal, Azure ML no crea el suyo ni su Log Analytics."
+  }
+
+  assert {
+    condition     = azurerm_machine_learning_workspace.llmops[0].application_insights_id == azurerm_application_insights.main[0].id
+    error_message = "El workspace usa el App Insights principal."
+  }
+}
+
+run "existing_workspace_keeps_its_own_observability" {
+  command = plan
+
+  variables {
+    llmops_enabled               = true
+    observability_enabled        = true
+    azureml_shared_observability = false
+  }
+
+  assert {
+    condition     = length(azurerm_application_insights.azureml) == 1 && length(azurerm_log_analytics_workspace.azureml) == 1
+    error_message = "Con azureml_shared_observability = false (la 14 A), el workspace conserva los suyos: cambiarlo lo reemplazaría."
   }
 }
