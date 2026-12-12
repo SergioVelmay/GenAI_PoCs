@@ -109,3 +109,17 @@ sweeper_enabled           = false
 sweeper_apply             = false
 sweeper_budget_kill_ratio = 0.9
 sweeper_schedule          = "0 0 * * * *"
+
+# Fase 14 A.11: configuración y secretos del entorno. App Configuration Free (1 por suscripción) y
+# Key Vault (RBAC), ~0 €. Terraform publica las claves de lo activado (endpoints, despliegues...);
+# las apps solo necesitan APP_CONFIG__ENDPOINT. Aquí, las de la aplicación y las referencias a
+# secretos (el valor, con az keyvault secret set). Output app_config_endpoint.
+app_config_enabled = false
+app_config_sku     = "free"
+app_config_label   = ""
+app_config_values = {
+  # "AZURE_SEARCH:INDEX_NAME" = "knowledge"
+}
+app_config_secret_refs = {
+  # "LANGFUSE:SECRET_KEY" = "langfuse-secret-key"
+}

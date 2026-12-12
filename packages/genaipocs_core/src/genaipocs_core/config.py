@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+from genaipocs_core.ports.configuration import KEY_SEPARATOR, ConfigurationSource
 
 if TYPE_CHECKING:
     from genaipocs_core.application.llm.pricing import ExchangeRate
@@ -895,6 +904,121 @@ class GcpSensitiveDataSettings(BaseModel):
     timeout_seconds: float = Field(default=5.0, gt=0)
 
 
+# ---------- Configuración remota del entorno (fase 14 A.11) ----------
+
+
+class AppConfigBootstrap(BaseSettings):
+    """Dónde está el almacén de configuración del entorno: `APP_CONFIG__ENDPOINT` (y, para una
+    variante, `APP_CONFIG__LABEL`). Solo de variables de entorno, nunca del `.env`: apuntar a la
+    nube es una decisión explícita de cada ejecución (o un ajuste de la app desplegada)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="APP_CONFIG__", env_ignore_empty=True, extra="ignore"
+    )
+
+    endpoint: str = ""
+    label: str = ""
+
+
+_configuration_override: ConfigurationSource | None = None
+_configuration_cache: dict[tuple[str, str], Mapping[str, object]] = {}
+
+
+def set_configuration_source(source: ConfigurationSource | None) -> None:
+    """Fija el almacén de configuración (tests, scripts) en lugar del de `APP_CONFIG__ENDPOINT`.
+    `None` vuelve al comportamiento normal. Vacía la caché en los dos casos."""
+    global _configuration_override
+    _configuration_override = source
+    _configuration_cache.clear()
+
+
+def remote_configuration() -> Mapping[str, object]:
+    """Claves del almacén del entorno, leídas una sola vez por proceso (App Configuration Free
+    admite 1000 peticiones al día). Vacío si no hay almacén."""
+    if _configuration_override is not None:
+        cache_key = ("override", str(id(_configuration_override)))
+        source: ConfigurationSource = _configuration_override
+    else:
+        bootstrap = AppConfigBootstrap()
+        if not bootstrap.endpoint:
+            return {}
+        cache_key = (bootstrap.endpoint, bootstrap.label)
+        if cache_key in _configuration_cache:
+            return _configuration_cache[cache_key]
+        from genaipocs_core.adapters.azure_app_configuration import (
+            AzureAppConfigurationSource,
+        )
+
+        source = AzureAppConfigurationSource(bootstrap.endpoint, label=bootstrap.label)
+    if cache_key not in _configuration_cache:
+        _configuration_cache[cache_key] = source.load()
+    return _configuration_cache[cache_key]
+
+
+def nest_configuration(values: Mapping[str, object], env_prefix: str = "") -> dict[str, Any]:
+    """`{"AZURE_SEARCH:ENDPOINT": v}` -> `{"azure_search": {"endpoint": v}}`, la misma forma que
+    `AZURE_SEARCH__ENDPOINT`. Con prefijo (`INDEXER__`), solo sus claves (`INDEXER:BROKER`) y sin
+    él. Como `env_ignore_empty`, un valor vacío equivale a no tener la clave."""
+    prefix = env_prefix.upper().replace("__", KEY_SEPARATOR)
+    nested: dict[str, Any] = {}
+    for raw_key, value in values.items():
+        key = raw_key.upper()
+        if prefix:
+            if not key.startswith(prefix):
+                continue
+            key = key[len(prefix) :]
+        if value == "" or not key:
+            continue
+        parts = [part.lower() for part in key.split(KEY_SEPARATOR)]
+        node = nested
+        for part in parts[:-1]:
+            child = node.setdefault(part, {})
+            if not isinstance(child, dict):
+                raise ValueError(f"La clave {raw_key!r} choca con el valor plano de {part!r}")
+            node = child
+        if isinstance(node.get(parts[-1]), dict):
+            raise ValueError(f"La clave {raw_key!r} choca con un grupo de claves")
+        node[parts[-1]] = value
+    return nested
+
+
+class RemoteConfigurationSource(PydanticBaseSettingsSource):
+    """Fuente de Pydantic Settings con las claves del almacén del entorno (14 A.11).
+
+    Orden (de más a menos prioridad): argumentos, variables de entorno, almacén remoto, `.env`,
+    valores por defecto. Una variable del shell sigue pudiendo cambiar un valor en una ejecución,
+    pero el `.env` local no tapa al entorno de la nube al que se apunta.
+    """
+
+    def __init__(self, settings_cls: type[BaseSettings], values: Mapping[str, object]) -> None:
+        super().__init__(settings_cls)
+        nested = nest_configuration(values, str(settings_cls.model_config.get("env_prefix", "")))
+        self._values = {k: v for k, v in nested.items() if k in settings_cls.model_fields}
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return self._values.get(field_name), field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        return dict(self._values)
+
+
+def with_remote_configuration(
+    settings_cls: type[BaseSettings],
+    init_settings: PydanticBaseSettingsSource,
+    env_settings: PydanticBaseSettingsSource,
+    dotenv_settings: PydanticBaseSettingsSource,
+    file_secret_settings: PydanticBaseSettingsSource,
+) -> tuple[PydanticBaseSettingsSource, ...]:
+    """Cuerpo de `settings_customise_sources` para cualquier `BaseSettings` del repo."""
+    return (
+        init_settings,
+        env_settings,
+        RemoteConfigurationSource(settings_cls, remote_configuration()),
+        dotenv_settings,
+        file_secret_settings,
+    )
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -953,6 +1077,20 @@ class Settings(BaseSettings):
     rate_limit: RateLimitSettings = RateLimitSettings()
     semantic_cache: SemanticCacheSettings = SemanticCacheSettings()
     simulated_llm: SimulatedLLMSettings = SimulatedLLMSettings()
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # 14 A.11: con APP_CONFIG__ENDPOINT, las claves del entorno salen de App Configuration.
+        return with_remote_configuration(
+            settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+        )
 
     def pubsub_project(self) -> str:
         """Proyecto de Pub/Sub: el suyo si se fija, si no el del proyecto de GCP."""

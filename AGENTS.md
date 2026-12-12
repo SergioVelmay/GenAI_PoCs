@@ -82,7 +82,7 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 - **Clean Architecture / Ports & Adapters** en `packages/genaipocs_core`: `domain/` (Python puro), `application/` (casos de uso), `ports/` (`typing.Protocol`), `adapters/` (`memory` para tests; `postgres`, `azure_*`, `bedrock*`...).
 - Paquetes: `packages/genaipocs_core`, `packages/harness` (depende de core, nunca al revés), `evals/` (`rag_evals`). Servicios en `services/`: `ticketing_api`, `indexer`, `retrieval`, `mcp_servers`, `support_agent`, `booking_agent`, `orchestrator` (multi-agente, fase 9), `edge_api` (puerta pública, fase 10), `review_functions` (Durable Functions de la espera humana, 9.P2), `cloud_sweeper` (red de seguridad de costes: barrido por etiquetas y presupuesto, 14 A.9).
 - Todo prompt vive en `<paquete>/prompts/*.md` con versión y candado (`prompts.lock.json`, fase 12.6): cambiar el texto exige subir la versión. Todo LLM pasa por `LLMPort` y el gateway (`adapters/llm_factory.build_gateway`). Toda tool, por `JournaledExecutor` + `GuardedExecutor`. Todo agente cumple `AgentRuntime`. Toda traza, por `TelemetryPort` (OpenTelemetry, fase 11).
-- Configuración con Pydantic Settings, variables anidadas con `__` (`BEDROCK__REGION`), secretos `SecretStr`. Por defecto, todo local.
+- Configuración con Pydantic Settings, variables anidadas con `__` (`BEDROCK__REGION`), secretos `SecretStr`. Por defecto, todo local; con `APP_CONFIG__ENDPOINT` en el shell (nunca en el `.env`), las claves salen del almacén del entorno (App Configuration + Key Vault, 14 A.11) y pisan al `.env`.
 - IaC: **Terraform** en `infra/terraform/{aws,azure,gcp}` (recursos con coste desactivados por defecto; estado local, no borrarlo). CI/CD: **GitHub Actions**.
 
 ## Convenciones

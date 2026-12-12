@@ -17,7 +17,7 @@ créditos, fuera de las cuentas personales. Rama `fase/14-a`.
 | 14 A.7 | `aa3877a` | Multi-agente y escala (9, 9.P, 10): Service Bus, Durable Functions, caché semántica, streaming |
 | 14 A.8 | `8acd3ba` | Observabilidad y LLMOps (11, 12, 12.P): App Insights, Foundry, Azure ML, `429` reales |
 | 14 A.9 | `f0724dc` | Red de seguridad de costes (barrido con etiquetas y presupuesto), tabla de costes de Cost Management y Foundry Tracing con claves |
-| 14 A.10 | | Levantar de nuevo lo borrado, con el tiempo de cada paso (cambio del plan) |
+| 14 A.10 | `04cf3ed` | Levantar de nuevo lo borrado, con el tiempo de cada paso (cambio del plan) |
 | 14 A.11 | | Configuración y secretos: App Configuration + Key Vault, pensado para varios entornos (cambio del plan) |
 
 ## Arquitectura
@@ -466,16 +466,72 @@ de nube ante una caída, saturación o coste (fase 16+).
 - **Comprobaciones** (`scripts/rehydrate_checks.py`): documentos del índice de AI Search con
   Entra ID y mensajes activos de una cola de Service Bus. Probadas el 12-12-2026: 131 documentos
   y 0 mensajes.
-- **Entorno** (`--env-file`): hoy sale de `terraform output` con scripts sueltos de `.tmp/`. La
-  14 A.11 lo sustituye por App Configuration.
+- **Entorno**: al principio, un `--env-file` generado desde `terraform output` con scripts
+  sueltos de `.tmp/`. Desde la 14 A.11 sale de App Configuration: el runner recibe
+  `APP_CONFIG__ENDPOINT` y los comandos lo heredan; `--env-file` queda para lo que no esté en el
+  almacén.
 
 La medición real va con el borrado de lo de pago, cuando Sergio lo decida: borrar con el barrido,
 levantar con el runbook y anotar el RTO.
 
 ```bash
 uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml            # plan (coste 0)
+export APP_CONFIG__ENDPOINT=$(terraform -chdir=infra/terraform/azure output -raw app_config_endpoint)
 uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml --apply \
-  --env-file .tmp/env.sh --apply-log .tmp/apply-rehydrate.log --report .tmp/rehydrate.md
+  --apply-log .tmp/apply-rehydrate.log --report .tmp/rehydrate.md
+```
+
+### 14 A.11 · Configuración y secretos del entorno (cambio del plan)
+
+Decisión de Sergio (12-12-2026): la gestión de configuración y secretos se planifica, prueba e
+implementa en la 14 A, no en la 14 B. Hasta aquí, cada prueba en la nube necesitaba un
+`.tmp/env_*.sh` generado a mano desde `terraform output`; con varios entornos (o al levantar de
+nuevo lo borrado) eso no escala ni se puede auditar.
+
+```mermaid
+flowchart LR
+    tf["Terraform"] -->|"publica las claves de lo que crea"| appcs["App Configuration (un almacén por entorno)"]
+    appcs -->|"referencia sin versión"| kv["Key Vault (solo lo que no puede ser Entra ID)"]
+    app["App, script o Function"] -->|"APP_CONFIG__ENDPOINT + su identidad"| appcs
+    app -->|"misma identidad"| kv
+```
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Almacén y bóveda | `infra/terraform/azure/app_config.tf` | App Configuration Free solo con Entra ID y Key Vault en modo RBAC (`app_config_enabled`); los dos, capa base |
+| Claves de la infraestructura | `local.app_config_infra_keys` | Endpoints, despliegues, colas, bases de datos: solo de lo activado, al crear cada recurso |
+| Claves de la aplicación | `app_config_values` (tfvars) | Lo que no sale de un recurso: índice, `reasoning_effort`, versión de la API |
+| Secretos | `app_config_secret_refs` (tfvars) | Clave → nombre del secreto: una referencia a Key Vault; el valor, con `az keyvault secret set` |
+| Puerto | `genaipocs_core/ports/configuration.py` | `ConfigurationSource.load()`: claves con `:` y secretos ya resueltos |
+| Adaptadores | `adapters/azure_app_configuration.py`, `adapters/memory.py` | Proveedor oficial (`azure-appconfiguration-provider`) con Entra ID; diccionario para los tests |
+| Fuente de Pydantic Settings | `config.py` (`RemoteConfigurationSource`) | `AZURE_SEARCH:ENDPOINT` → `AZURE_SEARCH__ENDPOINT`; una lectura por proceso |
+
+**Nombres de clave:** los de las variables de entorno con `:` en lugar de `__`
+(`AZURE_SEARCH:ENDPOINT`), la convención jerárquica de App Configuration. Sin etiqueta, el valor
+del entorno; las etiquetas, para variantes (`APP_CONFIG__LABEL=B` pisa solo lo que cambia, como
+las configuraciones A y B de la 14 A.2). Un valor JSON (tipo `application/json`) llega ya
+deserializado: listas como `LLM_GATEWAY:FALLBACK_PROVIDERS`.
+
+**Prioridad** (de más a menos): argumentos → variables del shell → **App Configuration** → `.env`
+→ valores por defecto. Cambio respecto a la propuesta («el `.env` manda por encima»): el `.env` de
+Sergio tiene valores locales de otras fases y taparía al entorno de la nube al que se apunta. Una
+variable del shell sigue pudiendo cambiar un valor en una ejecución.
+
+**Arranque:** `APP_CONFIG__ENDPOINT` se lee **solo del shell** (o del ajuste de la app
+desplegada), nunca del `.env`: apuntar a la nube es una decisión explícita de cada ejecución. Sin
+él, todo sigue como antes (local y sin red). Si el almacén no responde, la app **no arranca**
+(`ConfigurationUnavailableError`): seguir con el `.env` podría apuntar a otro entorno sin que
+nadie lo note. Los tests quitan la variable en un fixture automático (`conftest.py`).
+
+```bash
+export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs-14a"
+cd infra/terraform/azure
+terraform plan -var-file=creditos.tfvars -out=../../../.tmp/plan-14a11-1.tfplan
+terraform apply ../../../.tmp/plan-14a11-1.tfplan     # aparte, tras leer el plan
+az keyvault secret set --vault-name kv-genaipocs-dev-swc-001 --name <secreto> --value <valor>
+cd ../../..
+export APP_CONFIG__ENDPOINT=$(terraform -chdir=infra/terraform/azure output -raw app_config_endpoint)
+uv run python scripts/rehydrate_checks.py search-count --min 131   # sin .env ni env_*.sh
 ```
 
 ## 2. Resultados
@@ -1235,6 +1291,38 @@ de pago, cuando Sergio decida; la 14 A.10 y la 14 A.11.
 Flex Consumption; una identidad gestionada de prueba, gratuita). El pasivo de la capa efímera
 sigue: ~3,3 €/día.
 
+### 14 A.11 (medido el 12-12-2026)
+
+**Almacén y bóveda** (`app_config_enabled = true`, App Configuration Free y Key Vault Standard en
+`swedencentral`; 0 bajas):
+
+| Recurso | Resultado | Tiempo de creación |
+|---|---|---:|
+| `appcs-genaipocs-dev-swc-001` (Free, `local_auth_enabled = false`) | ✅ | 52 s |
+| `kv-genaipocs-dev-swc-001` (RBAC, sin purge protection) | ✅ | 2 min 45 s |
+| Roles de quien despliega (Data Owner, Secrets Officer) | ✅ | 36–38 s cada uno |
+| 40 claves + 1 referencia a Key Vault, escritas por Terraform | ✅ sin `403` | — |
+
+El `apply` trajo además los 3 cambios en sitio de siempre (Cosmos y `AzureWebJobsStorage` de las
+dos Function Apps). El `403` por propagación del rol que se temía no apareció: las claves se
+escribieron después de crear el rol (38 s) y ninguna falló.
+
+**Lectura desde el equipo con Entra ID** (perfil de `az` de la 14 A, desde una carpeta vacía:
+sin `.env` ni `.tmp/env_*.sh`, solo `APP_CONFIG__ENDPOINT`):
+
+| Prueba | Resultado | Qué pasó |
+|---|---|---|
+| Carga del almacén | ✅ 41 claves en 3,82 s | Incluye obtener el token con la CLI; una sola lectura por proceso |
+| Referencia a Key Vault | ✅ resuelta | Secreto de prueba aleatorio; coincide la huella SHA-256 (el valor no se imprime) |
+| `Settings` del entorno | ✅ `dev`, `azure`, `gpt-5.6-terra`, `knowledge` | También `POSTGRES` (`azure`, `require`), `KAFKA` (`OAUTHBEARER`), `COSMOS` (sin emulador) |
+| `rehydrate_checks.py search-count --min 131` | ✅ 131 documentos | Endpoint e índice desde el almacén |
+| `rehydrate_checks.py queue-empty --queue knowledge.documents` | ✅ 0 mensajes | Namespace de Service Bus desde el almacén (ya sin `--namespace`) |
+
+Conclusión: una app o un script de este entorno solo necesita `APP_CONFIG__ENDPOINT` y una
+identidad con permiso de lectura; lo demás lo publica Terraform al crear cada recurso.
+
+**Gasto de la subfase:** ~0 € (App Configuration Free; Key Vault, unas pocas operaciones).
+
 ## 3. Tabla de costes de Azure
 
 Se rellena en cada subfase con Cost Management (los datos tardan 8–24 h). **Pasivo** = por día,
@@ -1277,6 +1365,9 @@ solo por existir; **activo** = por operación.
 | Periodo del presupuesto | `Monthly` o `BillingMonth` (según la oferta) | Mensual natural | Mes natural o personalizado | — |
 | Tope duro | Límite de gasto de ofertas con crédito | Límite de gasto del proyecto (nueva experiencia, plan Paid) | Ninguno nativo (Function que desvincula la facturación) | — |
 | Un estado por entorno o cuenta | Workspace + `-var-file` + precondición | Igual (o un backend por cuenta) | Igual | `terraform workspace`, backend parcial |
+| Configuración del entorno (14 A.11) | App Configuration (claves con etiqueta, *feature flags*) | Parameter Store (jerárquico con `/`) o AppConfig (perfiles y despliegue gradual) | Parameter Manager | Fuente propia de Pydantic Settings; el proveedor oficial en .NET, Java, Python |
+| Secretos que no pueden ser identidad | Key Vault (RBAC), referenciado desde App Configuration | Secrets Manager (referenciado desde Parameter Store) | Secret Manager (referenciado desde Parameter Manager) | `AzureKeyVaultSettingsSource` de pydantic-settings, solo Key Vault |
+| Leer sin claves | Entra ID: App Configuration Data Reader + Key Vault Secrets User | IAM: `ssm:GetParametersByPath` + `secretsmanager:GetSecretValue` | IAM: Parameter Manager y Secret Manager Accessor | — |
 
 ## 5. Decisiones y límites
 
@@ -1372,6 +1463,13 @@ solo por existir; **activo** = por operación.
   de más o repetir, para que 13, 14 B y 15 salgan a la primera. Por eso la configuración y los
   secretos (App Configuration + Key Vault) se planifican, prueban e implementan aquí (14 A.11),
   no en la 14 B.
+- **Configuración remota, nunca secretos en Terraform (14 A.11):** Terraform publica claves y
+  referencias, no valores de secretos (acabarían en el estado). `azurerm_key_vault_secret` admite
+  ya `value_wo` (solo escritura, fuera del estado), pero el valor seguiría pasando por una variable
+  de quien despliega: se queda `az keyvault secret set`, y rotar no exige `apply`.
+- **App Configuration Free en la 14 A (14 A.11):** 1 almacén gratuito por suscripción, 1000
+  peticiones al día, sin SLA, réplicas ni soft delete. Con una lectura por proceso sobra para el
+  laboratorio; con apps desplegadas que refrescan, Standard (~1,1 €/día) o Developer.
 - **Foundry Tracing sin claves (14 A.8, confirmado en la 14 A.9):** el servicio solo escribe con
   la clave de instrumentación y, aun así, sin spans de tools. Se queda Application Insights solo
   con Entra ID: las trazas propias del repo cubren el agente con tools incluidas. Si hiciera

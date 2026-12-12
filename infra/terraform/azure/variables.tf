@@ -584,3 +584,50 @@ variable "cosmos_data_principal_ids" {
   type        = list(string)
   default     = []
 }
+
+# ---------- Fase 14 A.11: configuración y secretos (app_config.tf) ----------
+
+variable "app_config_enabled" {
+  description = "14 A.11: App Configuration (Free) + Key Vault en modo RBAC, con las claves del entorno publicadas desde Terraform. ~0 € en reposo (capa base)."
+  type        = bool
+  default     = false
+}
+
+variable "app_config_sku" {
+  description = "14 A.11: SKU de App Configuration. free (1 por suscripción, 1000 peticiones al día, sin SLA) o standard (~1,1 €/día, réplicas y soft delete)."
+  type        = string
+  default     = "free"
+  validation {
+    condition     = contains(["free", "developer", "standard", "premium"], var.app_config_sku)
+    error_message = "app_config_sku: free, developer, standard o premium."
+  }
+}
+
+variable "app_config_label" {
+  description = "14 A.11: etiqueta de las claves que publica Terraform. Vacía = sin etiqueta (el valor del entorno); las etiquetas son para variantes."
+  type        = string
+  default     = ""
+}
+
+variable "app_config_values" {
+  description = "14 A.11: claves de la aplicación que no salen de la infraestructura (\"AZURE_SEARCH:INDEX_NAME\" = \"knowledge\"). Pisan a las de la infraestructura. Nada secreto: para eso, app_config_secret_refs."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for k in keys(var.app_config_values) : can(regex("^[A-Z][A-Z0-9_]*(:[A-Z][A-Z0-9_]*)*$", k))])
+    error_message = "Las claves van en mayúsculas con \":\" entre niveles (AZURE_SEARCH:INDEX_NAME), como la variable de entorno con \"__\"."
+  }
+}
+
+variable "app_config_secret_refs" {
+  description = "14 A.11: clave de App Configuration => nombre del secreto en Key Vault (\"LANGFUSE:SECRET_KEY\" = \"langfuse-secret-key\"). El valor se escribe con az keyvault secret set, nunca en Terraform."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.app_config_secret_refs :
+      can(regex("^[A-Z][A-Z0-9_]*(:[A-Z][A-Z0-9_]*)*$", k)) && can(regex("^[0-9A-Za-z-]{1,127}$", v))
+    ])
+    error_message = "Clave como AZURE_SEARCH:API_KEY y nombre de secreto con letras, dígitos y guiones."
+  }
+}

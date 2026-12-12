@@ -631,6 +631,35 @@ wheels = [
 ]
 
 [[package]]
+name = "azure-appconfiguration"
+version = "1.10.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "azure-core" },
+    { name = "isodate" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/33/c7/620ef0ee34c7eb688bf3c17105be9ee27134e7d3b54fa933241287ce50bb/azure_appconfiguration-1.10.1.tar.gz", hash = "sha256:59378992b67fae869d55b3853c20b7024592f00d2049fee850e695ff4764e67d", size = 142612, upload-time = "2026-11-30T21:23:22.619Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/33/dc/3f9661dd25e6e0a845e59c83c40a5b4ca11933c33fc0469012aad698ac06/azure_appconfiguration-1.10.1-py3-none-any.whl", hash = "sha256:32c9d4d397f00dc23bbabe528b7b80b8c1d7e33bac8968c27b421be918f345de", size = 118559, upload-time = "2026-11-30T21:23:24.145Z" },
+]
+
+[[package]]
+name = "azure-appconfiguration-provider"
+version = "2.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "azure-appconfiguration" },
+    { name = "azure-core" },
+    { name = "azure-keyvault-secrets" },
+    { name = "dnspython" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/59/81/398c0892ad8d6b65360275d8a70e19c211c3d109aa08c03f098e24714569/azure_appconfiguration_provider-2.5.1.tar.gz", hash = "sha256:58e9d1cc6069d1ca5331e8176211f1f4a3030980e3abaa2d76bbbb190ce4e4be", size = 117876, upload-time = "2026-10-30T23:10:41.13Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/79/eb/0e5981f553ec57e71e0b045a492d7f21e381431282304773b2dcba42eba3/azure_appconfiguration_provider-2.5.1-py3-none-any.whl", hash = "sha256:13b5b7afb2dab3dd9259233a2170bf178694f79ef7a8cdc4ea75857cd33d4ca6", size = 62251, upload-time = "2026-10-30T23:10:42.707Z" },
+]
+
+[[package]]
 name = "azure-core"
 version = "1.41.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2393,6 +2422,7 @@ aws = [
 azure = [
     { name = "azure-ai-documentintelligence" },
     { name = "azure-ai-projects" },
+    { name = "azure-appconfiguration-provider" },
     { name = "azure-cosmos" },
     { name = "azure-identity" },
     { name = "azure-search-documents" },
@@ -2462,6 +2492,7 @@ requires-dist = [
     { name = "aws-msk-iam-sasl-signer-python", marker = "extra == 'kafka'", specifier = ">=1.0" },
     { name = "azure-ai-documentintelligence", marker = "extra == 'azure'", specifier = ">=1.0.2" },
     { name = "azure-ai-projects", marker = "extra == 'azure'", specifier = ">=2.4,<2.5" },
+    { name = "azure-appconfiguration-provider", marker = "extra == 'azure'", specifier = ">=2.0" },
     { name = "azure-cosmos", marker = "extra == 'azure'", specifier = ">=4.17" },
     { name = "azure-identity", marker = "extra == 'azure'", specifier = ">=1.19" },
     { name = "azure-search-documents", marker = "extra == 'azure'", specifier = ">=11.6" },

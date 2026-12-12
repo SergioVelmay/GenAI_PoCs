@@ -13,11 +13,14 @@ Tipos de paso:
 
 Uso:
     uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml             # plan
+    export APP_CONFIG__ENDPOINT=$(terraform -chdir=infra/terraform/azure output -raw \\
+        app_config_endpoint)
     uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml --apply \\
-        --env-file .tmp/env.sh --apply-log .tmp/apply-rehydrate.log --report .tmp/rehydrate.md
+        --apply-log .tmp/apply-rehydrate.log --report .tmp/rehydrate.md
 
-Sin `--apply` solo enseña los pasos (coste 0). El entorno de los comandos sale de `--env-file`
-(líneas `export CLAVE=valor` o `CLAVE=valor`); nunca se imprime.
+Sin `--apply` solo enseña los pasos (coste 0). Desde la 14 A.11 los comandos leen el entorno de
+App Configuration (`APP_CONFIG__ENDPOINT`, que heredan del runner); `--env-file` queda para lo que
+no esté en el almacén (líneas `export CLAVE=valor` o `CLAVE=valor`) y nunca se imprime.
 """
 
 from __future__ import annotations

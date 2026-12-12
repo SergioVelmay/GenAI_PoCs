@@ -12,7 +12,8 @@ steps:
       creditos.tfvars con search_enabled, vector_db_enabled y event_log_enabled = true y una
       ephemeral_expires_on nueva. terraform plan -var-file=creditos.tfvars -out=rehydrate.tfplan,
       leer el plan y, aparte, terraform apply rehydrate.tfplan | tee .tmp/apply-rehydrate.log.
-      Después, regenerar el entorno desde terraform output (el --env-file).
+      El apply publica en App Configuration las claves de lo que crea (14 A.11): no hay entorno
+      que regenerar; el runner se lanza con APP_CONFIG__ENDPOINT y los comandos lo heredan.
 
   - name: indice-ai-search
     kind: run
@@ -33,8 +34,8 @@ steps:
   - name: espera-ai-search
     kind: wait
     until: >-
-      uv run python scripts/rehydrate_checks.py queue-empty --namespace sb-genaipocs-dev-swc-001
-      --queue knowledge.documents && uv run python scripts/rehydrate_checks.py search-count --min 131
+      uv run python scripts/rehydrate_checks.py queue-empty --queue knowledge.documents &&
+      uv run python scripts/rehydrate_checks.py search-count --min 131
     every_s: 15
     timeout_s: 1800
 
@@ -64,8 +65,7 @@ steps:
   - name: espera-pgvector
     kind: wait
     until: >-
-      uv run python scripts/rehydrate_checks.py queue-empty --namespace sb-genaipocs-dev-swc-001
-      --queue knowledge.documents
+      uv run python scripts/rehydrate_checks.py queue-empty --queue knowledge.documents
     every_s: 15
     timeout_s: 1800
 

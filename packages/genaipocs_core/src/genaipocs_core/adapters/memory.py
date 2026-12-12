@@ -722,3 +722,16 @@ class InMemoryCaseIntakeStore:
 
     async def get_submission(self, case_id: str) -> CaseSubmission | None:
         return next((s for s in self.submissions.values() if s.case_id == case_id), None)
+
+
+class InMemoryConfigurationSource:
+    """Almacén de configuración (14 A.11) en un diccionario: claves con ":" y secretos ya
+    resueltos. Cuenta las lecturas para comprobar que el proceso lee el almacén una sola vez."""
+
+    def __init__(self, values: Mapping[str, object]) -> None:
+        self._values = dict(values)
+        self.loads = 0
+
+    def load(self) -> Mapping[str, object]:
+        self.loads += 1
+        return dict(self._values)

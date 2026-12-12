@@ -342,7 +342,10 @@ despliegues.
      las apps leen con su identidad) y Key Vault solo para lo que no puede ser Entra ID, como
      referencias desde App Configuration. Equivalentes: AppConfig + Parameter Store + Secrets
      Manager (AWS) y Parameter Manager + Secret Manager (GCP). De paso, una sola observabilidad por
-     entorno (Azure ML sobre el App Insights principal).
+     entorno (Azure ML sobre el App Insights principal). Hechos 11.1 y 11.2 (12-12-2026):
+     `app_config.tf` (Free + Key Vault RBAC, 41 claves publicadas por Terraform) y una fuente de
+     Pydantic Settings con `APP_CONFIG__ENDPOINT` (puerto `ConfigurationSource`); quedan las apps
+     en la nube leyendo del almacén (11.3) y la observabilidad única (11.4).
 
   **La 14 A es el laboratorio** (decisión de Sergio del 12-12-2026): todo es DEV (13, 14 A, 14 B y
   15), pero se diseña como si pudiera haber más entornos (DEV, QAS, PRE, PRO). En la 14 A se puede
