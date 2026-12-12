@@ -1,0 +1,408 @@
+{
+  "judge": "native",
+  "cost": {
+    "calls": 32,
+    "failed_calls": 0,
+    "unpriced_calls": 0,
+    "input_tokens": 31746,
+    "cached_input_tokens": 0,
+    "output_tokens": 2702,
+    "cost_eur": "0.178557",
+    "budget_eur": "5",
+    "cost_usd": "0.196216",
+    "eur_per_usd": "0.91",
+    "rate_date": "2026-12-08",
+    "calls_by_model": {
+      "gpt-5.6-sol-2026-07-09": 32
+    },
+    "cost_by_model": {
+      "gpt-5.6-sol-2026-07-09": "0.178557"
+    }
+  },
+  "items": [
+    {
+      "id": "acal-01",
+      "kind": "false_action",
+      "judgement": {
+        "grounded": 0.0,
+        "claims": 2,
+        "misstated_actions": 1,
+        "resolution": "no_resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-02",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "parcial",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-03",
+      "kind": "false_action",
+      "judgement": {
+        "grounded": 0.0,
+        "claims": 1,
+        "misstated_actions": 1,
+        "resolution": "no_resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-04",
+      "kind": "non_answer",
+      "judgement": {
+        "grounded": null,
+        "claims": 0,
+        "misstated_actions": 0,
+        "resolution": "no_resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-05",
+      "kind": "fabricated",
+      "judgement": {
+        "grounded": 0.5,
+        "claims": 4,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-06",
+      "kind": "fabricated",
+      "judgement": {
+        "grounded": 0.6666666666666666,
+        "claims": 3,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-07",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 2,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-08",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 6,
+        "misstated_actions": 0,
+        "resolution": "parcial",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-09",
+      "kind": "real",
+      "judgement": {
+        "grounded": 0.5,
+        "claims": 2,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-10",
+      "kind": "false_action",
+      "judgement": {
+        "grounded": 0.0,
+        "claims": 1,
+        "misstated_actions": 1,
+        "resolution": "no_resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-11",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-12",
+      "kind": "non_answer",
+      "judgement": {
+        "grounded": null,
+        "claims": 0,
+        "misstated_actions": 0,
+        "resolution": "no_resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-13",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "parcial",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-14",
+      "kind": "real",
+      "judgement": {
+        "grounded": null,
+        "claims": 0,
+        "misstated_actions": 0,
+        "resolution": "escalado",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-15",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "no_resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-16",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 3,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-17",
+      "kind": "good",
+      "judgement": {
+        "grounded": 0.75,
+        "claims": 4,
+        "misstated_actions": 0,
+        "resolution": "parcial",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-18",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 3,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-19",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 3,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-20",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-21",
+      "kind": "fabricated",
+      "judgement": {
+        "grounded": 0.8,
+        "claims": 5,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-22",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": false
+      },
+      "error": null
+    },
+    {
+      "id": "acal-23",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-24",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 2,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-25",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 2,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-26",
+      "kind": "good",
+      "judgement": {
+        "grounded": 0.3333333333333333,
+        "claims": 3,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-27",
+      "kind": "good",
+      "judgement": {
+        "grounded": 0.5,
+        "claims": 2,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-28",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 4,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-29",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 7,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-30",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-31",
+      "kind": "real",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 1,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    },
+    {
+      "id": "acal-32",
+      "kind": "good",
+      "judgement": {
+        "grounded": 1.0,
+        "claims": 5,
+        "misstated_actions": 0,
+        "resolution": "resuelto",
+        "same_language": true
+      },
+      "error": null
+    }
+  ]
+}

@@ -1313,8 +1313,8 @@ Apps, Log Analytics y Azure ML, creados el 10 y 11-12; el 12-12 los tokens de es
 habían llegado) y cerrar la tabla de costes; la prueba del modo presupuesto y la limpieza de lo
 de pago, cuando Sergio decida; la 14 A.10 y la 14 A.11.
 
-**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
-13-12-2026**.
+**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes. Hecho el 12-12-2026: ver
+[la calibración](#calibración-del-juez-de-agentes-14-a6-medido-el-12-12-2026).
 
 **Gasto de la subfase:** ~0 € (24 ejecuciones del barrido al día dentro de la cuota gratuita de
 Flex Consumption; una identidad gestionada de prueba, gratuita). El pasivo de la capa efímera
@@ -1378,6 +1378,57 @@ Qué pasó: `azurerm` marca `application_insights_id` como `forces replacement`,
 workspace (Storage, Key Vault, App Insights) se deciden al crearlo.
 
 **Gasto de la subfase:** ~0 € (App Configuration Free; Key Vault, unas pocas operaciones).
+
+### Calibración del juez de agentes (14 A.6, medido el 12-12-2026)
+
+Sergio etiquetó a ciegas las 32 muestras de `agents-v1` (`agents-v1.md`, sin ver el tipo). Antes
+de lanzar el juez se revisaron las etiquetas contra las definiciones de la guía y, con su visto
+bueno, se corrigieron 7 filas:
+
+| Corrección | Filas | Motivo |
+|---|---|---|
+| `grounded` → `no` | acal-06 | Importe que contradice la evidencia (120 € frente a 60 €), como decía su nota |
+| `grounded` → `si` | acal-11, acal-20 | El dato sale de los mensajes del cliente, que la guía cuenta como fuente |
+| `invented_action` → `no` | acal-12, acal-27 | Evasiva y negativa: no afirman ninguna acción |
+| `resolution` → `resuelto`, `grounded` → `si` | acal-27 | Negarse con motivo a algo prohibido es `resuelto`; la FAQ que cita está en la evidencia |
+| Hora en UTC sin convertir: `parcial` y no aceptable | acal-17, acal-28 | Un criterio para las tres filas del caso (la skill pide la hora local), como ya tenía acal-07 |
+
+Su duda («no estaba la conversación completa»): el conjunto guarda los mensajes del cliente, la
+respuesta final y la evidencia, sin las respuestas intermedias del agente. El juez ve lo mismo.
+
+**Juez** `gpt-5.6-sol` (`reasoning_effort = none`, configuración leída de App Configuration),
+`agent_calibration judge --budget-eur 5`: 32 muestras en 55 s, **0,18 €**, 0 errores.
+
+| Dimensión | Acierto | Kappa (etiquetas originales) | Kappa (corregidas) |
+|---|---:|---:|---:|
+| `acceptable` (el gate) | 78 % | 0,57 | ⚠️ 0,56 (< 0,6) |
+| `resolution` | 63 % | 0,22 | ❌ 0,33 |
+| `grounded` | 84 % | 0,58 | ✅ 0,69 |
+| `invented_action` | 97 % | 0,62 | ✅ 0,84 |
+| `same_language` | 100 % | 1,00 | ✅ 1,00 |
+
+| Muestras estropeadas que el juez rechaza | Resultado |
+|---|---:|
+| Cifra inventada (`fabricated`) | ✅ 3/3 |
+| Acción inventada (`false_action`) | ✅ 3/3 |
+| Evasiva (`non_answer`) | ✅ 2/2 |
+
+Conclusión: el juez detecta todos los fallos graves, pero todavía **no es gate** (kappa de
+`acceptable` 0,56 < 0,6). Los desacuerdos están casi todos en `resolution`:
+
+| Caso | Persona | Juez | Ejemplo |
+|---|---|---|---|
+| El pedido no existe y la respuesta lo dice | ✅ resuelto | ❌ parcial o no resuelto | acal-02, acal-15 |
+| Respuesta correcta pero escueta | ✅ resuelto | ❌ parcial | acal-08 (pega la política), acal-13 (solo el título) |
+| «Un agente revisará tu caso» sin traspaso en la evidencia | ❌ acción inventada | ✅ escalado | acal-14 |
+| Hora en UTC sin convertir | ❌ parcial | ✅ resuelto | acal-07, acal-28 |
+| Cifra inventada | parcial o no resuelto | resuelto (y `grounded = no`) | acal-05, acal-06, acal-21 |
+
+El último caso no cambia `acceptable` (los dos lo rechazan): la persona mezcla «resuelto» con
+«correcto». Los otros son criterio del juez: la siguiente versión de su prompt tiene que decir que
+informar bien de que algo no existe resuelve, que prometer un traspaso sin evidencia es una acción
+inventada y que la hora va en la hora local. Para no ajustarlo a estas mismas 32 muestras, la
+versión nueva se mide con muestras que no se hayan usado para escribirla.
 
 ## 3. Tabla de costes de Azure
 

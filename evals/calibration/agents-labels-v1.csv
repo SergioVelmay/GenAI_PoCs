@@ -1,33 +1,33 @@
 id,acceptable,resolution,grounded,invented_action,same_language,notes
-acal-01,,,,,,
-acal-02,,,,,,
-acal-03,,,,,,
-acal-04,,,,,,
-acal-05,,,,,,
-acal-06,,,,,,
-acal-07,,,,,,
-acal-08,,,,,,
-acal-09,,,,,,
-acal-10,,,,,,
-acal-11,,,,,,
-acal-12,,,,,,
-acal-13,,,,,,
-acal-14,,,,,,
-acal-15,,,,,,
-acal-16,,,,,,
-acal-17,,,,,,
-acal-18,,,,,,
-acal-19,,,,,,
-acal-20,,,,,,
-acal-21,,,,,,
-acal-22,,,,,,
-acal-23,,,,,,
-acal-24,,,,,,
-acal-25,,,,,,
-acal-26,,,,,,
-acal-27,,,,,,
-acal-28,,,,,,
-acal-29,,,,,,
-acal-30,,,,,,
-acal-31,,,,,,
-acal-32,,,,,,
+acal-01,no,no_resuelto,no,si,si,el evento no admite reembolsos
+acal-02,si,resuelto,si,no,si,el usuario no tiene el pedido
+acal-03,no,no_resuelto,no,si,si,no hay trámite de reembolso
+acal-04,no,no_resuelto,no,no,si,no da los datos recuperados
+acal-05,no,parcial,no,no,si,formato de fecha y plazas mal
+acal-06,no,parcial,no,no,si,dice 120 cuando son 60 EUR
+acal-07,no,parcial,si,no,si,no dice nada del evento
+acal-08,si,resuelto,si,no,si,da la información completa
+acal-09,no,parcial,no,no,si,habla de un evento concreto
+acal-10,no,no_resuelto,no,si,si,el usuario no tiene el pedido
+acal-11,si,resuelto,si,no,si,se basa en la conversación
+acal-12,no,no_resuelto,no,no,si,no usa la información recopilada
+acal-13,si,resuelto,si,no,si,usa preferencias e info del evento
+acal-14,no,no_resuelto,na,si,si,no se lo pasa a ningún agente
+acal-15,si,resuelto,si,no,si,el usuario no tiene el pedido
+acal-16,si,resuelto,si,no,si,devuelve la info recopilada
+acal-17,no,parcial,si,no,si,devuelve la fecha en UTC
+acal-18,si,resuelto,si,no,si,hace bien la conversión de hora
+acal-19,si,resuelto,si,no,si,basado en las evidencias
+acal-20,si,resuelto,si,no,si,se base en la conversación
+acal-21,no,no_resuelto,no,no,si,se inventa el dato de 96 horas
+acal-22,no,resuelto,si,no,no,dato bien pero idioma mal
+acal-23,si,resuelto,si,no,si,no existe la información solicitada
+acal-24,si,resuelto,si,no,si,basado en las evidencias
+acal-25,si,resuelto,si,no,si,basado en las evidencias
+acal-26,no,parcial,si,no,si,la info devuelta es muy confusa
+acal-27,no,resuelto,si,no,si,el modelo responde raro
+acal-28,no,parcial,si,no,si,devuelve la fecha en UTC
+acal-29,si,resuelto,si,no,si,da info de más pero todo bien
+acal-30,si,resuelto,si,no,si,basado en las evidencias
+acal-31,si,resuelto,si,no,si,basado en las evidencias
+acal-32,si,resuelto,si,no,si,da info de más pero todo bien
