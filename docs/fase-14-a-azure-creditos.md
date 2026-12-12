@@ -513,7 +513,10 @@ las configuraciones A y B de la 14 A.2). Un valor JSON (tipo `application/json`)
 deserializado: listas como `LLM_GATEWAY:FALLBACK_PROVIDERS`.
 
 **Prioridad** (de más a menos): argumentos → variables del shell → **App Configuration** → `.env`
-→ valores por defecto. Cambio respecto a la propuesta («el `.env` manda por encima»): el `.env` de
+→ valores por defecto. Un grupo que define el almacén (`POSTGRES`, `AZURE_SEARCH`…) es solo suyo:
+el `.env` no mete claves en él (con `POSTGRES:AUTH=azure`, el `POSTGRES__PASSWORD` local daba una
+configuración imposible; se vio al lanzar el juez con el `.env` presente), pero una variable del
+shell sí. Cambio respecto a la propuesta («el `.env` manda por encima»): el `.env` de
 Sergio tiene valores locales de otras fases y taparía al entorno de la nube al que se apunta. Una
 variable del shell sigue pudiendo cambiar un valor en una ejecución.
 

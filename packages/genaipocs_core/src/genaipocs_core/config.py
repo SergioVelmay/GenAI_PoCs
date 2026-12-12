@@ -987,7 +987,8 @@ class RemoteConfigurationSource(PydanticBaseSettingsSource):
 
     Orden (de más a menos prioridad): argumentos, variables de entorno, almacén remoto, `.env`,
     valores por defecto. Una variable del shell sigue pudiendo cambiar un valor en una ejecución,
-    pero el `.env` local no tapa al entorno de la nube al que se apunta.
+    pero el `.env` local no tapa al entorno de la nube al que se apunta, ni se mezcla en los grupos
+    que el almacén define (`_DotEnvOutsideRemoteGroups`).
     """
 
     def __init__(self, settings_cls: type[BaseSettings], values: Mapping[str, object]) -> None:
@@ -1002,6 +1003,29 @@ class RemoteConfigurationSource(PydanticBaseSettingsSource):
         return dict(self._values)
 
 
+class _DotEnvOutsideRemoteGroups(PydanticBaseSettingsSource):
+    """El `.env` sin los grupos que define el almacén (14 A.11). Un grupo es del entorno o del
+    `.env`, nunca mezclado: con `POSTGRES:AUTH=azure` del almacén, el `POSTGRES__PASSWORD` local
+    del `.env` daría una configuración imposible. Las variables del shell sí se mezclan: son una
+    decisión explícita de la ejecución."""
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        dotenv: PydanticBaseSettingsSource,
+        remote_groups: set[str],
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv = dotenv
+        self._remote_groups = remote_groups
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        return {k: v for k, v in self._dotenv().items() if k not in self._remote_groups}
+
+
 def with_remote_configuration(
     settings_cls: type[BaseSettings],
     init_settings: PydanticBaseSettingsSource,
@@ -1010,11 +1034,15 @@ def with_remote_configuration(
     file_secret_settings: PydanticBaseSettingsSource,
 ) -> tuple[PydanticBaseSettingsSource, ...]:
     """Cuerpo de `settings_customise_sources` para cualquier `BaseSettings` del repo."""
+    remote = RemoteConfigurationSource(settings_cls, remote_configuration())
+    remote_groups = set(remote())
     return (
         init_settings,
         env_settings,
-        RemoteConfigurationSource(settings_cls, remote_configuration()),
-        dotenv_settings,
+        remote,
+        _DotEnvOutsideRemoteGroups(settings_cls, dotenv_settings, remote_groups)
+        if remote_groups
+        else dotenv_settings,
         file_secret_settings,
     )
 

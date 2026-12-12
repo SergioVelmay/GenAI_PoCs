@@ -36,6 +36,13 @@ STORE = {
 }
 
 
+AZURE_POSTGRES = {
+    "POSTGRES:HOST": "psql.example",
+    "POSTGRES:AUTH": "azure",
+    "POSTGRES:SSL": "require",
+}
+
+
 def test_nest_configuration_mirrors_env_var_nesting() -> None:
     nested = nest_configuration({"AZURE_SEARCH:ENDPOINT": "e", "ENVIRONMENT": "dev"})
     assert nested == {"azure_search": {"endpoint": "e"}, "environment": "dev"}
@@ -86,8 +93,31 @@ def test_the_store_wins_over_the_dotenv(tmp_path: Path) -> None:
     set_configuration_source(InMemoryConfigurationSource(STORE))
     settings = Settings(_env_file=dotenv)
     assert settings.azure_search.endpoint == STORE["AZURE_SEARCH:ENDPOINT"]
-    # Lo que el almacén no tiene sigue saliendo del .env.
-    assert settings.azure_search.api_key is not None
+    # El grupo es del almacén: la clave local del .env no se mezcla en él.
+    assert settings.azure_search.api_key is None
+
+
+def test_the_dotenv_does_not_mix_into_groups_the_store_defines(tmp_path: Path) -> None:
+    # 14 A.11: con POSTGRES:AUTH=azure del almacén, el POSTGRES__PASSWORD local del .env daba una
+    # configuración imposible (Entra ID con contraseña) y Settings no validaba.
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        "POSTGRES__PASSWORD=local\nPOSTGRES__PORT=5433\nRABBITMQ__HOST=rabbit.local\n",
+        encoding="utf-8",
+    )
+    set_configuration_source(InMemoryConfigurationSource(AZURE_POSTGRES))
+    settings = Settings(_env_file=dotenv)
+    assert settings.postgres.auth == "azure"
+    assert settings.postgres.port == 5432  # el valor por defecto, no el del .env
+    # Los grupos que el almacén no define siguen saliendo del .env.
+    assert settings.rabbitmq.host == "rabbit.local"
+
+
+def test_shell_variables_still_mix_into_store_groups(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("POSTGRES__PORT", "6432")
+    set_configuration_source(InMemoryConfigurationSource(AZURE_POSTGRES))
+    settings = Settings(_env_file=None)
+    assert (settings.postgres.host, settings.postgres.port) == ("psql.example", 6432)
 
 
 def test_the_store_is_read_once_per_process() -> None:
