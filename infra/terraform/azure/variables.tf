@@ -631,3 +631,9 @@ variable "app_config_secret_refs" {
     error_message = "Clave como AZURE_SEARCH:API_KEY y nombre de secreto con letras, dígitos y guiones."
   }
 }
+
+variable "azureml_shared_observability" {
+  description = "14 A.11.4: el workspace de Azure ML usa el App Insights principal (si observability_enabled) en lugar de uno propio con su Log Analytics. Cambiarlo con el workspace creado lo reemplaza (se pierde el historial de MLflow)."
+  type        = bool
+  default     = true
+}

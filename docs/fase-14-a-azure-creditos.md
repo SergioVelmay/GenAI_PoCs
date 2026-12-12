@@ -18,7 +18,7 @@ créditos, fuera de las cuentas personales. Rama `fase/14-a`.
 | 14 A.8 | `8acd3ba` | Observabilidad y LLMOps (11, 12, 12.P): App Insights, Foundry, Azure ML, `429` reales |
 | 14 A.9 | `f0724dc` | Red de seguridad de costes (barrido con etiquetas y presupuesto), tabla de costes de Cost Management y Foundry Tracing con claves |
 | 14 A.10 | `04cf3ed` | Levantar de nuevo lo borrado, con el tiempo de cada paso (cambio del plan) |
-| 14 A.11 | | Configuración y secretos: App Configuration + Key Vault, pensado para varios entornos (cambio del plan) |
+| 14 A.11 | `ae87815` | Configuración y secretos: App Configuration + Key Vault, pensado para varios entornos (cambio del plan) |
 
 ## Arquitectura
 
@@ -555,6 +555,10 @@ una de cada:
 az appconfig feature disable --endpoint https://appcs-genaipocs-dev-swc-001.azconfig.io \
   --auth-mode login --feature sweeper-apply --yes      # simulacro desde la siguiente ejecución
 ```
+
+**Una sola observabilidad por entorno (11.4)**: con `azureml_shared_observability = true` (por
+defecto) y el App Insights principal, el workspace de Azure ML lo usa y no crea `appi-mlw` ni
+`log-mlw`. En la 14 A se queda en `false` (decisión de Sergio del 12-12-2026): ver resultados.
 
 ## 2. Resultados
 
@@ -1357,6 +1361,19 @@ Conclusión: la referencia de plataforma sirve para lo que cambia por despliegue
 por el código para lo que se opera en caliente. El interruptor del borrado se cambia en segundos
 sin `apply` ni redespliegue.
 
+**Una sola observabilidad** (11.4, solo `plan`; medido el 12-12-2026):
+
+| Camino | Plan | Decisión |
+|---|---|---|
+| Cambiar `application_insights_id` del workspace ya creado | ❌ 2 altas y 4 bajas: el workspace (con los runs de MLflow de la 14 A.8) `must be replaced`, más `appi-mlw`, `log-mlw` y el rol | Descartado: perder el historial por ahorrar ~0 € |
+| Variable `azureml_shared_observability`, `false` en la 14 A | ✅ 0 altas, 0 bajas (solo los 3 cambios perpetuos) | La 14 A conserva lo suyo |
+| Entorno nuevo con el valor por defecto (`true`) | ✅ `terraform test`: ni `appi-mlw` ni `log-mlw`, workspace sobre el principal | Así nacen la 14 B y los siguientes |
+
+Qué pasó: `azurerm` marca `application_insights_id` como `forces replacement`, y Azure ML hace
+*soft delete* del workspace: recrearlo con el mismo nombre exige purgarlo
+(`purge_soft_deleted_workspace_on_destroy` en `features`). Las dependencias obligatorias de un
+workspace (Storage, Key Vault, App Insights) se deciden al crearlo.
+
 **Gasto de la subfase:** ~0 € (App Configuration Free; Key Vault, unas pocas operaciones).
 
 ## 3. Tabla de costes de Azure
@@ -1503,6 +1520,9 @@ solo por existir; **activo** = por operación.
   referencias, no valores de secretos (acabarían en el estado). `azurerm_key_vault_secret` admite
   ya `value_wo` (solo escritura, fuera del estado), pero el valor seguiría pasando por una variable
   de quien despliega: se queda `az keyvault secret set`, y rotar no exige `apply`.
+- **Observabilidad del workspace de Azure ML al crearlo (14 A.11.4):** el App Insights del
+  workspace no se puede cambiar sin reemplazarlo. Los entornos nuevos nacen sobre el principal;
+  la 14 A conserva el suyo y su historial (decisión de Sergio del 12-12-2026).
 - **Dos dueños de la configuración (14 A.11):** Terraform es dueño de lo que sale de la
   infraestructura y de la política (umbral del barrido): cambia por PR. Quien opera es dueño de los
   interruptores (`sweeper-apply`): Terraform los crea con `ignore_changes` y no los pisa en el

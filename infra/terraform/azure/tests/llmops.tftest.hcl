@@ -109,3 +109,37 @@ run "workspace_is_basic_keyless_and_with_caf_names" {
     error_message = "La URI azureml:// que lee azureml_rest_uri (región del workspace + id de ARM)."
   }
 }
+
+run "one_observability_per_environment" {
+  command = plan
+
+  variables {
+    llmops_enabled        = true
+    observability_enabled = true
+  }
+
+  assert {
+    condition     = length(azurerm_application_insights.azureml) == 0 && length(azurerm_log_analytics_workspace.azureml) == 0
+    error_message = "14 A.11.4: con el App Insights principal, Azure ML no crea el suyo ni su Log Analytics."
+  }
+
+  assert {
+    condition     = azurerm_machine_learning_workspace.llmops[0].application_insights_id == azurerm_application_insights.main[0].id
+    error_message = "El workspace usa el App Insights principal."
+  }
+}
+
+run "existing_workspace_keeps_its_own_observability" {
+  command = plan
+
+  variables {
+    llmops_enabled               = true
+    observability_enabled        = true
+    azureml_shared_observability = false
+  }
+
+  assert {
+    condition     = length(azurerm_application_insights.azureml) == 1 && length(azurerm_log_analytics_workspace.azureml) == 1
+    error_message = "Con azureml_shared_observability = false (la 14 A), el workspace conserva los suyos: cambiarlo lo reemplazaría."
+  }
+}

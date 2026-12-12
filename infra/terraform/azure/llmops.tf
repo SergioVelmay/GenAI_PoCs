@@ -15,6 +15,12 @@ locals {
   llmops                = var.llmops_enabled ? 1 : 0
   azureml_storage_name  = replace("stml${local.caf_suffix}", "-", "")
   azureml_keyvault_name = replace("kvml${local.caf_suffix}", "-", "")
+  # 14 A.11.4: una sola observabilidad por entorno. Con azureml_shared_observability (y el App
+  # Insights principal), el workspace usa el principal y no crea el suyo ni su Log Analytics.
+  # Cambiarlo en un workspace ya creado lo REEMPLAZA (se pierde el historial de MLflow): la 14 A
+  # lo deja en false; los entornos nuevos nacen unificados.
+  azureml_shared_appi = var.azureml_shared_observability && var.observability_enabled
+  azureml_own_appi    = var.llmops_enabled && !local.azureml_shared_appi ? 1 : 0
 }
 
 # ---------- Dependencias obligatorias del workspace ----------
@@ -50,7 +56,7 @@ resource "azurerm_key_vault" "azureml" {
 
 # El tracking de MLflow no escribe telemetría aquí: el tope diario es solo un freno.
 resource "azurerm_log_analytics_workspace" "azureml" {
-  count                        = local.llmops
+  count                        = local.azureml_own_appi
   name                         = "log-mlw-${local.caf_suffix}"
   location                     = azurerm_resource_group.main.location
   resource_group_name          = azurerm_resource_group.main.name
@@ -62,7 +68,7 @@ resource "azurerm_log_analytics_workspace" "azureml" {
 }
 
 resource "azurerm_application_insights" "azureml" {
-  count               = local.llmops
+  count               = local.azureml_own_appi
   name                = "appi-mlw-${local.caf_suffix}"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
@@ -82,7 +88,7 @@ resource "azurerm_machine_learning_workspace" "llmops" {
   storage_account_id            = azurerm_storage_account.azureml[0].id
   storage_account_access_type   = "Identity"
   key_vault_id                  = azurerm_key_vault.azureml[0].id
-  application_insights_id       = azurerm_application_insights.azureml[0].id
+  application_insights_id       = local.azureml_shared_appi ? azurerm_application_insights.main[0].id : azurerm_application_insights.azureml[0].id
   public_network_access_enabled = true # Se registra desde local; la red privada, en la fase 14.
   v1_legacy_mode_enabled        = false
   tags                          = local.tags
