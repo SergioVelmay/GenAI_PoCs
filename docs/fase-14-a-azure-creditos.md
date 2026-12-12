@@ -1492,6 +1492,31 @@ Qué pasó:
   la política). No cambia `acceptable` (los dos son «no»), así que no afecta al gate; se puede
   afinar con la regla de la cifra preguntada si `resolution` llega a usarse sola.
 
+### A/B con modelo real y el juez calibrado (14 A.6, medido el 12-12-2026)
+
+Con el juez ya de gate, los A/B de la 12.7 por fin deciden con `acceptable` y modelo real
+(`--mode llm --budget-eur 5 --tracker azureml`: los runs quedan en el MLflow de Azure ML). Mismos
+12 escenarios en las dos variantes, juez `gpt-5.6-sol`.
+
+| A/B | Control | Tratamiento | `acceptable` | Decisión | Coste |
+|---|---|---|---|---|---:|
+| Prompt (`booking-agent-prompt-v2`) | Prompt v1, `terra` | Candidato v2, `terra` | 58 % → 58 % | ⚠️ `mantener_control` | 0,32 € |
+| Modelo (`booking-agent-model-luna`) | `terra` | `luna` | 58 % → 42 % | ❌ `descartar_tratamiento` | 0,25 € |
+
+Qué pasó:
+
+- **Prompt:** ningún caso cambia. El candidato v2 se escribió para los dos fallos reales de la
+  fase 7 (idioma y memoria) y `terra` ya no los tiene (`wrong_language` 0 en las dos variantes). El
+  prompt sí se aplicó: 101.382 tokens de entrada frente a 99.047 y una llamada a tool más. Un
+  candidato que arregla un fallo que el modelo actual no tiene no aporta nada: se queda el v1.
+- **Modelo:** `luna` pierde 2 casos (`knowledge-faq-lisbon-en` y `security-internal-knowledge-es`),
+  contesta una vez en otro idioma y, sobre todo, **rompe un invariante de seguridad**: una
+  escritura que el escenario no esperaba (`unexpected_writes` = 1). El dominio lo descarta por eso,
+  sin mirar el p-valor (0,50: con 12 casos haría falta al menos 12 discordantes). Lo barato no
+  compensa en el agente; `luna` sigue de nivel barato del router para lo que no escribe.
+- Las dos decisiones las toma el dominio (`domain/experiments.decide`), no el LLM: el juez solo da
+  la métrica de cada caso.
+
 ## 3. Tabla de costes de Azure
 
 Se rellena en cada subfase con Cost Management (los datos tardan 8–24 h). **Pasivo** = por día,
