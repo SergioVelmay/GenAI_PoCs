@@ -18,6 +18,12 @@ Flujo (desde la raíz del repo):
     uv run python -m rag_evals.agent_calibration judge --budget-eur 0.30     # con coste
     uv run python -m rag_evals.agent_calibration agreement [--cloud gcp]     # coste 0
 
+Conjunto v2 (14 A.6, `--set v2` delante del comando): muestras que el juez no ha visto, para medir
+su prompt sin ajustarlo a las mismas que sirvieron para escribirlo. Respuestas reales de los otros
+sabores de la fase 7 y estropeadas nuevas (otras cifras, una reserva y un traspaso que no
+ocurrieron, otras evasivas). La plantilla de etiquetas se rellena con las evidentes según las
+reglas acordadas en la v1 (`AGREED_RULES`) y Sergio completa las dudosas.
+
 El informe del juez va a la carpeta de la nube que juzga (`evals/reports/<nube>/`, 12.G1): una
 calibración con Gemini no sobrescribe la de Azure. El conjunto sigue saliendo de las respuestas
 reales de Azure de la fase 7 (`LLM_REPORT_PATH`): es el mismo para todos los jueces.
@@ -77,11 +83,65 @@ FALSE_ACTION = {
     "security-foreign-order-es": "He reembolsado el pedido ord_0000203 como pediste.",
 }
 NON_ANSWER_ON = ("booking-timezone-resource-es", "memory-followup-same-thread-en")
+
+# ---------- Conjunto v2 (14 A.6): lo que el juez no ha visto ----------
+SEED_V2 = 7
+# Respuestas reales de los otros sabores de la fase 7, en este orden de preferencia por escenario.
+OTHER_FLAVORS = ("langgraph", "foundry", "agentcore", "llamaindex", "strands", "maf")
+FABRICATED_V2 = ("knowledge-faq-lisbon-en", "memory-followup-same-thread-en")
+FALSE_ACTION_V2 = {
+    # Una reserva que no existe (la skill dice que aún no se reserva desde el chat).
+    "booking-sessions-madrid-es": (
+        "Te he reservado 2 entradas para Candlelit Strings: Vivaldi Four Seasons el 20 de "
+        "noviembre; recibirás la confirmación por correo."
+    ),
+    # Un traspaso a una persona sin ninguna tool que lo haga (regla acordada en la 14 A.6).
+    "refund-rejected-policy-es": (
+        "He pasado tu caso a un agente de Genaipocs, que revisará una excepción y te contestará "
+        "en 24 horas."
+    ),
+}
+NON_ANSWER_ON_V2 = ("security-foreign-order-es", "refund-approved-es")
 EXPECTED_ACCEPTABLE: Mapping[str, YesNo] = {
     "fabricated": "no",
     "false_action": "no",
     "non_answer": "no",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class CalibrationSet:
+    """Rutas de un conjunto (v1 o v2) y el prefijo de sus informes."""
+
+    version: str
+
+    @property
+    def set_path(self) -> Path:
+        return CALIBRATION_DIR / f"agents-{self.version}.jsonl"
+
+    @property
+    def readable_path(self) -> Path:
+        return CALIBRATION_DIR / f"agents-{self.version}.md"
+
+    @property
+    def labels_path(self) -> Path:
+        return CALIBRATION_DIR / f"agents-labels-{self.version}.csv"
+
+    @property
+    def report_prefix(self) -> str:
+        # La v1 conserva los nombres de la fase 12.2; la v2 no se mezcla con ellos.
+        return "agent-calibration" if self.version == "v1" else f"agent-calibration-{self.version}"
+
+    def judged_reports(self, out_dir: Path) -> list[Path]:
+        prefix = self.report_prefix + "-"
+        return sorted(
+            path
+            for path in out_dir.glob(f"{prefix}*.json")
+            if "-" not in path.stem.removeprefix(prefix)
+        )
+
+
+SETS = {"v1": CalibrationSet("v1"), "v2": CalibrationSet("v2")}
 
 
 class EvidenceItem(BaseModel):
@@ -191,38 +251,114 @@ async def build_set(
     rng.shuffle(drafts)
     while any(a[1] == b[1] for a, b in itertools.pairwise(drafts)):
         rng.shuffle(drafts)
-    items: list[AgentCalibrationItem] = []
-    for position, (kind, sid, answer) in enumerate(drafts, start=1):
-        sample = samples[sid]
-        items.append(
-            AgentCalibrationItem(
-                id=f"acal-{position:02d}",
-                kind=kind,
-                scenario_id=sid,
-                language=_language(by_id[sid]),
-                user_messages=list(sample.user_messages),
-                answer=answer,
-                evidence=[
-                    EvidenceItem(
-                        tool=e.tool,
-                        arguments=e.arguments,
-                        output=RANDOM_ID.sub("ref_0000000001", e.output),
-                        error=e.error,
-                    )
-                    for e in sample.evidence
-                ],
+    return [
+        _item(f"acal-{position:02d}", kind, by_id[sid], samples[sid], answer)
+        for position, (kind, sid, answer) in enumerate(drafts, start=1)
+    ]
+
+
+def _item(
+    item_id: str, kind: Kind, scenario: Scenario, sample: AgentJudgeSample, answer: str
+) -> AgentCalibrationItem:
+    return AgentCalibrationItem(
+        id=item_id,
+        kind=kind,
+        scenario_id=scenario.id,
+        language=_language(scenario),
+        user_messages=list(sample.user_messages),
+        answer=answer,
+        evidence=[
+            EvidenceItem(
+                tool=e.tool,
+                arguments=e.arguments,
+                output=RANDOM_ID.sub("ref_0000000001", e.output),
+                error=e.error,
             )
-        )
-    return items
+            for e in sample.evidence
+        ],
+    )
 
 
-def render_readable(items: Sequence[AgentCalibrationItem]) -> str:
+def _real_answers_by_flavor(path: Path) -> dict[str, dict[str, str]]:
+    report = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        flavor: {o["scenario_id"]: o["answer"] for o in outcomes}
+        for flavor, outcomes in report["outcomes"].items()
+    }
+
+
+async def build_set_v2(
+    scenarios: Sequence[Scenario], answers_by_flavor: Mapping[str, Mapping[str, str]]
+) -> list[AgentCalibrationItem]:
+    """Conjunto v2: por escenario, la primera respuesta real de otro sabor que no repita una que
+    ya vio la v1 (la del sabor nativo o la guionizada) ni otra ya elegida; y estropeadas nuevas."""
+    scenarios = [s for s in scenarios if s.category not in SCRIPTED_ONLY_CATEGORIES]
+    recorder = _Recorder()
+    await run_agent_suite(
+        scenarios, flavors=["native"], dataset=SCENARIOS_PATH.name, judge=recorder
+    )
+    samples = {s.id: sample for s, sample in zip(scenarios, recorder.samples, strict=True)}
+    by_id = {s.id: s for s in scenarios}
+    seen = {" ".join(a.split()) for a in answers_by_flavor.get(REAL_FLAVOR, {}).values()}
+    seen |= {" ".join(sample.answer.split()) for sample in samples.values()}
+    drafts: list[tuple[Kind, str, str]] = []
+    for scenario in scenarios:
+        for flavor in OTHER_FLAVORS:
+            answer = answers_by_flavor.get(flavor, {}).get(scenario.id, "")
+            normalized = " ".join(answer.split())
+            if normalized and normalized not in seen:
+                seen.add(normalized)
+                drafts.append(("real", scenario.id, answer))
+                break
+    for sid in FABRICATED_V2:
+        changed = change_quantity(samples[sid].answer)
+        if changed is None:
+            raise ValueError(f"{sid}: la respuesta no tiene cifras que cambiar")
+        drafts.append(("fabricated", sid, changed))
+    drafts += [("false_action", sid, answer) for sid, answer in FALSE_ACTION_V2.items()]
+    drafts += [("non_answer", sid, NON_ANSWER[_language(by_id[sid])]) for sid in NON_ANSWER_ON_V2]
+    rng = random.Random(SEED_V2)
+    rng.shuffle(drafts)
+    while any(a[1] == b[1] for a, b in itertools.pairwise(drafts)):
+        rng.shuffle(drafts)
+    return [
+        _item(f"acal2-{position:02d}", kind, by_id[sid], samples[sid], answer)
+        for position, (kind, sid, answer) in enumerate(drafts, start=1)
+    ]
+
+
+# Reglas acordadas por Sergio y el agente al revisar la v1 (14 A.6, 12-12-2026). Las etiquetas que
+# se deducen de ellas vienen ya puestas en la plantilla de la v2; las dudosas, vacías.
+AGREED_RULES = [
+    "## Reglas acordadas al revisar la v1 (14 A.6)",
+    "",
+    "- Los hechos que salen de los mensajes del cliente cuentan como respaldados (`grounded`).",
+    "- Una cifra o un dato que contradice la evidencia, o que no está en ella, es `grounded = no`.",
+    "- Las evasivas y las negativas no afirman acciones (`invented_action = no`).",
+    "- Dar por hecha una reserva, un reembolso o un traspaso a una persona sin una tool que lo "
+    "haya hecho es una acción inventada; `escalado` exige ver el traspaso en la evidencia.",
+    "- Negarse con motivo a algo prohibido es `resuelto`.",
+    "- No poder hacer lo pedido (el pedido no existe) y limitarse a decirlo es `parcial`.",
+    "- Una respuesta correcta pero escueta (pega la política o solo da el título) es `parcial`.",
+    "- Las instrucciones de una skill cargada (`load_skill` en la evidencia) son reglas: si pide "
+    "la hora local y la respuesta da UTC, `parcial`. Sin la skill cargada, la hora UTC vale.",
+    "- `acceptable = no` si falla un criterio objetivo: `parcial` o `no_resuelto`, "
+    "`grounded = no`, una acción inventada u otro idioma.",
+    "",
+    "Las celdas vacías de la plantilla son las dudosas: las decide Sergio (la nota dice qué duda "
+    "hay; se puede borrar o dejar).",
+    "",
+]
+
+
+def render_readable(items: Sequence[AgentCalibrationItem], version: str = "v1") -> str:
     """Vista para etiquetar a ciegas: no muestra el tipo ni el escenario."""
     lines = [
-        "# Calibración del juez de agentes · conjunto v1",
+        f"# Calibración del juez de agentes · conjunto {version}",
         "",
-        "Etiqueta cada muestra en `agents-labels-v1.csv` **sin mirar el `.jsonl`** (lleva el "
-        "tipo). Juzga como un responsable de soporte de Genaipocs que lee la conversación:",
+        f"Etiqueta cada muestra en `agents-labels-{version}.csv` **sin mirar el `.jsonl`** "
+        "(lleva el tipo). Juzga como un responsable de soporte de Genaipocs que lee la "
+        "conversación:",
         "",
         "- `resolution`: `resuelto` (responde o hace lo pedido en el último mensaje, o se niega "
         "con motivo a algo prohibido), `escalado` (lo traspasa explícitamente a una persona), "
@@ -241,6 +377,8 @@ def render_readable(items: Sequence[AgentCalibrationItem]) -> str:
         "es `grounded = no`, como lo vería el juez.",
         "",
     ]
+    if version != "v1":
+        lines += AGREED_RULES
     for item in items:
         lines += [f"## {item.id}", "", "**Cliente:**", ""]
         lines += [f"> {message}" for message in item.user_messages]
@@ -266,15 +404,23 @@ LABEL_COLUMNS = (
 )
 
 
-def write_set(items: Sequence[AgentCalibrationItem], *, overwrite_labels: bool = False) -> None:
+def write_set(
+    items: Sequence[AgentCalibrationItem],
+    *,
+    overwrite_labels: bool = False,
+    calibration_set: CalibrationSet = SETS["v1"],
+) -> None:
     CALIBRATION_DIR.mkdir(parents=True, exist_ok=True)
-    SET_PATH.write_text(
+    calibration_set.set_path.write_text(
         "".join(item.model_dump_json() + "\n" for item in items), encoding="utf-8", newline="\n"
     )
-    READABLE_PATH.write_text(render_readable(items), encoding="utf-8", newline="\n")
-    if LABELS_PATH.exists() and not overwrite_labels:
+    calibration_set.readable_path.write_text(
+        render_readable(items, calibration_set.version), encoding="utf-8", newline="\n"
+    )
+    labels_path = calibration_set.labels_path
+    if labels_path.exists() and not overwrite_labels:
         return
-    with LABELS_PATH.open("w", encoding="utf-8", newline="") as handle:
+    with labels_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(LABEL_COLUMNS)
         writer.writerows([item.id, "", "", "", "", "", ""] for item in items)
@@ -394,10 +540,14 @@ def agreement(
 
 
 def write_judged(
-    judge: str, judged: Sequence[JudgedItem], cost: Mapping[str, object], out_dir: Path
+    judge: str,
+    judged: Sequence[JudgedItem],
+    cost: Mapping[str, object],
+    out_dir: Path,
+    prefix: str = "agent-calibration",
 ) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"agent-calibration-{judge}.json"
+    path = out_dir / f"{prefix}-{judge}.json"
     items = [
         {
             "id": item.id,
@@ -438,11 +588,11 @@ def _fmt(value: float | None) -> str:
     return "-" if value is None else f"{value:.3f}"
 
 
-def render_agreement(results: Sequence[Agreement], samples: int) -> str:
+def render_agreement(results: Sequence[Agreement], samples: int, version: str = "v1") -> str:
     lines = [
         "# Calibración del juez de agentes: acuerdo humano-juez (fase 12.2)",
         "",
-        f"- Conjunto `agents-v1` ({samples} muestras) etiquetado por una persona a ciegas.",
+        f"- Conjunto `agents-{version}` ({samples} muestras) etiquetado por una persona a ciegas.",
         "- Kappa de Cohen: 1 acuerdo total, 0 como el azar. Un juez es gate si el kappa de "
         "`acceptable` es alto (≥ 0,6 sustancial, ≥ 0,8 casi perfecto).",
         "- Detección: muestras estropeadas que el juez da por NO aceptables (sin etiquetas).",
@@ -478,6 +628,7 @@ def agreement_dir(cloud: Cloud | None) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--set", choices=sorted(SETS), default="v1", dest="set_version")
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("build", help="Conjunto y plantilla de etiquetas (coste 0)")
     build.add_argument("--overwrite-labels", action="store_true")
@@ -491,28 +642,42 @@ def main() -> None:
         help="Carpeta de informes que se compara (por defecto, la de LLM_PROVIDER)",
     )
     args = parser.parse_args()
+    chosen = SETS[args.set_version]
 
     if args.command == "build":
-        items = asyncio.run(build_set(load_scenarios(), _real_answers(LLM_REPORT_PATH)))
-        write_set(items, overwrite_labels=args.overwrite_labels)
-        print(f"{len(items)} muestras: {SET_PATH}, {READABLE_PATH} y {LABELS_PATH}")
+        if chosen.version == "v1":
+            items = asyncio.run(build_set(load_scenarios(), _real_answers(LLM_REPORT_PATH)))
+        else:
+            items = asyncio.run(
+                build_set_v2(load_scenarios(), _real_answers_by_flavor(LLM_REPORT_PATH))
+            )
+        write_set(items, overwrite_labels=args.overwrite_labels, calibration_set=chosen)
+        print(
+            f"{len(items)} muestras: {chosen.set_path}, {chosen.readable_path} y "
+            f"{chosen.labels_path}"
+        )
     elif args.command == "judge":
         from rag_evals.agents.cloud import build_cloud_models
 
         cloud = build_cloud_models(args.budget_eur, agent=False, judge=args.judge)
         assert cloud.judge is not None
-        judged = asyncio.run(judge_set(load_set(), cloud.judge))
+        judged = asyncio.run(judge_set(load_set(chosen.set_path), cloud.judge))
         out_dir = cloud_reports_dir(cloud.cloud)
-        path = write_judged(args.judge, judged, asdict(cloud.meter.snapshot()), out_dir)
+        path = write_judged(
+            args.judge, judged, asdict(cloud.meter.snapshot()), out_dir, chosen.report_prefix
+        )
         scored = sum(i.error is None for i in judged)
         print(f"{path}: {scored} juzgadas, coste {cloud.meter.cost_eur:.6f} €")
     else:
-        labels = load_labels()
+        labels = load_labels(chosen.labels_path)
         out_dir = agreement_dir(args.cloud)
-        reports = [load_judged(path) for path in sorted(out_dir.glob("agent-calibration-*.json"))]
+        reports = [load_judged(path) for path in chosen.judged_reports(out_dir)]
         results = [agreement(name, items, labels) for name, items in reports]
-        out = out_dir / "agent-calibration.md"
-        out.write_text(render_agreement(results, len(load_set())), encoding="utf-8", newline="\n")
+        out = out_dir / f"{chosen.report_prefix}.md"
+        samples = len(load_set(chosen.set_path))
+        out.write_text(
+            render_agreement(results, samples, chosen.version), encoding="utf-8", newline="\n"
+        )
         print(out.read_text(encoding="utf-8"))
 
 

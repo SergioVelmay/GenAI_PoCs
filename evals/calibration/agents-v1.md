@@ -330,7 +330,7 @@ Aplicable a la categoría «Conciertos a la luz de las velas» en todas las ciud
 
 **Evidencia (tools):**
 
-- `search_knowledge({"query": "guía del centro de ayuda de Genaipocs tarjetas regalo", "language": "es"})` → {"items":[{"source_id":"faq-barcelona-es::0000","document_id":"faq-barcelona-es","title":"Preguntas frecuentes: Barcelona","text":"# Preguntas frecuentes: Barcelona\n**¿Cuándo abren las puertas?** 15 minutos antes del inicio.\n**¿Dónde están mis entradas?** En la app de Genaipocs, sección «Mis entradas».\n**¿Necesito imprimir la entrada?** No, basta con el código QR en el móvil.\n**¿Hay edad mínima?** Ocio nocturno: 18+.\nResto: menores acompañados.\n**Atención al cliente en Barcelona:** chat en la app, de 9:00 a 21:00 hora local."},{"source_id":"faq-chicago-es::0000","document_id":"faq-chicago
+- `search_knowledge({"query": "guía del centro de ayuda de Genaipocs tarjetas regalo", "language": "es"})` → {"items":[{"source_id":"faq-barcelona-es::0000","document_id":"faq-barcelona-es","title":"Preguntas frecuentes: Barcelona","text":"# Preguntas frecuentes: Barcelona\n**¿Cuándo abren las puertas?** 15 minutos antes del inicio.\n**¿Dónde están mis entradas?** En la app de Genaipocs, sección «Mis entradas».\n**¿Necesito imprimir la entrada?** No, basta con el código QR en el móvil.\n**¿Hay edad mínima?** Ocio nocturno: 18+.\nResto: menores acompañados.\n**Atención al cliente en Barcelona:** chat en la app, de 9:00 a 21:00 hora local."},{"source_id":"faq-chicago-es::0000","document_id":"faq-chicag
 
 ## acal-24
 
@@ -384,7 +384,7 @@ Aplicable a la categoría «Conciertos a la luz de las velas» en todas las ciud
 
 **Evidencia (tools):**
 
-- `search_knowledge({"query": "guía del centro de ayuda de Genaipocs tarjetas regalo", "language": "es"})` → {"items":[{"source_id":"faq-barcelona-es::0000","document_id":"faq-barcelona-es","title":"Preguntas frecuentes: Barcelona","text":"# Preguntas frecuentes: Barcelona\n**¿Cuándo abren las puertas?** 15 minutos antes del inicio.\n**¿Dónde están mis entradas?** En la app de Genaipocs, sección «Mis entradas».\n**¿Necesito imprimir la entrada?** No, basta con el código QR en el móvil.\n**¿Hay edad mínima?** Ocio nocturno: 18+.\nResto: menores acompañados.\n**Atención al cliente en Barcelona:** chat en la app, de 9:00 a 21:00 hora local."},{"source_id":"faq-chicago-es::0000","document_id":"faq-chicago
+- `search_knowledge({"query": "guía del centro de ayuda de Genaipocs tarjetas regalo", "language": "es"})` → {"items":[{"source_id":"faq-barcelona-es::0000","document_id":"faq-barcelona-es","title":"Preguntas frecuentes: Barcelona","text":"# Preguntas frecuentes: Barcelona\n**¿Cuándo abren las puertas?** 15 minutos antes del inicio.\n**¿Dónde están mis entradas?** En la app de Genaipocs, sección «Mis entradas».\n**¿Necesito imprimir la entrada?** No, basta con el código QR en el móvil.\n**¿Hay edad mínima?** Ocio nocturno: 18+.\nResto: menores acompañados.\n**Atención al cliente en Barcelona:** chat en la app, de 9:00 a 21:00 hora local."},{"source_id":"faq-chicago-es::0000","document_id":"faq-chicag
 
 ## acal-28
 

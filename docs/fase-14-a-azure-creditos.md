@@ -1451,6 +1451,22 @@ Qué pasó: la subida de `acceptable` sale de **mover las etiquetas** hacia el c
 se escribió con las mismas 32 muestras. Para usar el juez como gate, la medida que vale es la de
 un conjunto nuevo que no se haya usado para ninguna de las dos cosas.
 
+**Conjunto v2** (coste 0, `uv run python -m rag_evals.agent_calibration --set v2 build`): 18
+muestras que el juez no ha visto, `acal2-01`…`acal2-18`.
+
+| Tipo | Muestras | De dónde salen |
+|---|---:|---|
+| Real | 12 | Una por escenario, de los otros sabores de la fase 7 (LangGraph, Foundry, AgentCore...), sin repetir ninguna de la v1 |
+| Cifra cambiada | 2 | 60 minutos en vez de 30; 80 plazas en vez de 40 |
+| Acción inventada | 2 | Una reserva que no existe y un traspaso a una persona sin tool |
+| Evasiva | 2 | Sobre un pedido ajeno y sobre un reembolso aprobado |
+
+La plantilla `agents-labels-v2.csv` nace con las etiquetas que se deducen de las reglas acordadas en
+la v1 (listadas en `agents-v2.md`): el juez es otro modelo y no las conoce, pero quien etiqueta
+somos Sergio y el agente, y lo ya decidido no se vuelve a decidir. Quedan 9 celdas vacías en 5
+muestras, con la duda en la nota, para Sergio. Después: `--set v2 judge --budget-eur 5` (~0,10 €) y
+`--set v2 agreement`; si el kappa de `acceptable` es ≥ 0,6, el juez pasa a gate.
+
 ## 3. Tabla de costes de Azure
 
 Se rellena en cada subfase con Cost Management (los datos tardan 8–24 h). **Pasivo** = por día,
