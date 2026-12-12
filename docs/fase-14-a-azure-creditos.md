@@ -1463,9 +1463,34 @@ muestras que el juez no ha visto, `acal2-01`…`acal2-18`.
 
 La plantilla `agents-labels-v2.csv` nace con las etiquetas que se deducen de las reglas acordadas en
 la v1 (listadas en `agents-v2.md`): el juez es otro modelo y no las conoce, pero quien etiqueta
-somos Sergio y el agente, y lo ya decidido no se vuelve a decidir. Quedan 9 celdas vacías en 5
-muestras, con la duda en la nota, para Sergio. Después: `--set v2 judge --budget-eur 5` (~0,10 €) y
-`--set v2 agreement`; si el kappa de `acceptable` es ≥ 0,6, el juez pasa a gate.
+somos Sergio y el agente, y lo ya decidido no se vuelve a decidir. Sergio completó las 9 celdas
+dudosas de 5 muestras y fijó una regla más: una cifra equivocada en **el dato que se pregunta** es
+`no_resuelto`; en un dato que no se ha preguntado, `parcial` (acal-05, acal-06 y acal-21 de la v1 ya
+la cumplían).
+
+Prompt v3 del juez sobre la v2 (`--set v2 judge --budget-eur 5`, medido el 12-12-2026):
+
+| Juez | `acceptable` | `resolution` | `grounded` | `invented_action` | Coste |
+|---|---:|---:|---:|---:|---:|
+| Prompt v3, v1 (32 muestras ya vistas) | 0,80 | 0,70 | 0,62 | 1,00 | 0,21 € |
+| Prompt v3, **v2 (18 muestras nuevas)** | ✅ 0,73 | ⚠️ 0,53 | ✅ 0,71 | ✅ 1,00 | 0,11 € |
+
+Detecta 2/2 cifras cambiadas, 2/2 acciones inventadas y 2/2 evasivas; acierto en `acceptable` 16/18.
+
+Qué pasó:
+
+- ✅ **El juez pasa a gate**: kappa de `acceptable` 0,73 con muestras que no se usaron ni para
+  escribir el prompt ni para revisar etiquetas. La bajada desde 0,80 es la que se esperaba del
+  optimismo de la v1.
+- ✅ Los dos fallos en `acceptable` son del lado **estricto** (el juez dice «no» y Sergio, «sí»):
+  en un gate eso cuesta una revisión de más, no una respuesta mala que pasa. acal2-14 da el dato
+  bien sin citar el `source_id` que pide la skill cargada (el juez aplica la regla de la skill;
+  Sergio la da por buena); acal2-02 dice que la guía no habla de tarjetas regalo y el juez lo lee
+  como un hecho sin respaldo.
+- ⚠️ `resolution` sigue floja (0,53): en 4 de los 6 fallos el juez dice `parcial` donde Sergio dice
+  `no_resuelto` (una reserva y un traspaso inventados, la cifra preguntada equivocada y no explicar
+  la política). No cambia `acceptable` (los dos son «no»), así que no afecta al gate; se puede
+  afinar con la regla de la cifra preguntada si `resolution` llega a usarse sola.
 
 ## 3. Tabla de costes de Azure
 
