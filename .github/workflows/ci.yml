@@ -53,6 +53,10 @@ jobs:
       - name: Reglas de agentes al día
         run: uv run python scripts/sync_agent_rules.py --check
 
+      # Fase S.1: cada fila del modelo de amenazas apunta a un test, fichero o informe que existe.
+      - name: Modelo de amenazas sin referencias rotas
+        run: uv run python scripts/check_threat_model.py
+
       # Diagramas Mermaid de docs/, README y AGENTS (10.G5): mermaid-cli fijado con lockfile en
       # tools/mermaid (sin npx). Un diagrama que no renderiza no llega a main.
       - name: Diagramas Mermaid

@@ -72,6 +72,7 @@ uv run python -m rag_evals.gate ; uv run python -m rag_evals.agents --check ; uv
 uv run python -m rag_evals.redteam.mutations --check ; uv run python -m rag_evals.llmops.prompts check ; uv run python -m rag_evals.llmops.drift --check   # fase 12 (coste 0)
 uv run python scripts/sync_agent_rules.py [--check]             # regenera .claude/rules desde .github/instructions
 uv run python scripts/validate_mermaid.py [doc.md]              # diagramas Mermaid (antes: npm ci --prefix tools/mermaid); nunca npx
+uv run python scripts/check_threat_model.py [doc.md]           # tablas de seguridad (fase S): ninguna fila apunta a un test o fichero que no existe
 uv run python -m cloud_sweeper [--apply]                         # inventario al cerrar la sesión (Azure, perfil aislado): qué borraría el barrido y por qué
 ```
 
@@ -134,6 +135,7 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 | P | **Pasada de paridad**: Azure, AWS y GCP iguales antes de desplegar (subfases `N.P1`...). Hechas 2.P, 3.P, 4.P, 5.P, 6.P, 7.P, 8.P, 9.P y 12.P (PR #19 a #29; en el README, `P.2`…`P.12`); resumen de cada una en `docs/plan-fases.md#pasada-p` | ✅ Hecha* | — | `docs/conectores-candidatos.md#pasada-p` |
 | P→13 | Checkpoint: índice del README por pasada (`G.N`, `P.N`; checkpoints `12→G`, `G→P A`, `G→P B`), lo que la pasada P deja a los despliegues, fase 14 partida en 14 A y 14 B (orden: 14 A → 13 → 14 B → 15), y presupuesto y limpieza de los despliegues; siguiente: **14 A** | ✅ Hecha | — | `docs/fase-13-p-checkpoint.md` |
 | 14 A | Azure en una suscripción con créditos, **antes de la 13**: pendientes de Azure, costes pasivos y activos, red de seguridad, App Configuration + Key Vault, juez de agentes como gate; queda borrar lo de pago y medir el RTO; siguiente: **13** | ✅ Hecha* | — | `docs/fase-14-a-azure-creditos.md` |
+| S | **Checkpoint de seguridad** (antes de la 13): modelo de amenazas OWASP LLM 2026 y Agentic 2026 con check en la CI, AI Act/RGPD/DORA, identidad del agente, inventario criptográfico, atacante adaptativo con PyRIT y huecos baratos (S.1–S.6) | En curso | — | `docs/fase-s-seguridad.md` |
 | 13 | Despliegue en AWS con Terraform (ECS/EKS, Lambda, Bedrock, SQS, Aurora, OIDC), efímero y con 10 € como máximo | | | `docs/plan-fases.md` |
 | 14 B | Despliegue espejo en Azure (ACA/AKS, Functions, Foundry, Service Bus, AI Search), efímero y con 10 € como máximo | | | `docs/plan-fases.md` |
 | 15 | Despliegue espejo en GCP (Cloud Run/GKE, Agent Runtime, Pub/Sub, Cloud SQL/AlloyDB, Vector Search) | | | `docs/plan-fases.md` |

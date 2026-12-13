@@ -707,3 +707,9 @@ Coste estimado: ~0 $. Bedrock Prompt Management no cobra por guardar prompts (so
 - [ ] **Coste pasivo después del borrado** (Cost Management, 8–24 h después): confirmar que queda en ~0,13 €/día (alertas, sondeo de Durable y barrido) y cerrar la cifra en la tabla de costes.
 - [ ] **Frecuencia de las alertas de log** (decisión para 13, 14 B y 15): las dos alertas cada 5 min cuestan 0,084 €/día (medido); valorar 15 min y medirlo.
 - [ ] Opcional (~0,12 €): repetir la variante `luna` del A/B `booking-agent-model-luna` guardando las respuestas, para saber qué escritura inesperada hizo (no cambia la decisión de descartarla).
+
+<a id="fase-s"></a>
+
+## Fase S · Seguridad y cumplimiento ([doc](fase-s-seguridad.md))
+
+- [ ] **OBO real con Entra** (S.3; hueco ASI03 del [modelo de amenazas](fase-s-seguridad.md#s1--modelo-de-amenazas)): App Registrations con `azuread`, OBO de extremo a extremo y mapeo de `oid` a `customer_id` (la casilla de la [fase 6](#fase-6--tools-y-mcp-docfase-6-tools-mcpmd)). Aplazado a la 14 B (decisión de Sergio del 13-12-2026), salvo que antes de cerrar la S la sesión de la 14 A haya terminado y la nube esté estable: entonces se adelanta en la S.
