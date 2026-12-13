@@ -12,7 +12,7 @@ P, y va antes de la 13 (decisión de Sergio del 13-12-2026). Rama `fase/s`.
 | S.1 | — | Modelo de amenazas (OWASP LLM 2026 y Agentic 2026) con un check en la CI que falla si una fila apunta a un test o un fichero que no existe |
 | S.2 | — | «Si Genaipocs fuera una entidad financiera»: AI Act, RGPD y DORA mapeados a lo que ya existe |
 | S.3 | — | Identidad del agente de punta a punta: quién firma qué token, verificador estricto (`exp` obligatorio) y secretos estáticos que quedan |
-| S.4 | — | Inventario criptográfico (tipo CBOM) y capacidad de cambiar de algoritmo (postcuántico) |
+| S.4 | — | Inventario criptográfico (tipo CBOM), intercambio de claves medido en cada proveedor y dónde estaría el cambio a postcuántico |
 | S.5 | — | Atacante adaptativo de varios turnos con PyRIT y AI Red Teaming Agent de Foundry |
 | S.6 | — | Cerrar los huecos baratos de S.1, S.2 y S.4 y volver a verificar OWASP y el estado de la nube (cambio del plan) |
 
@@ -368,7 +368,84 @@ humana. Se elimina en la 14 B.
 
 ### S.4 · Inventario criptográfico
 
-Pendiente.
+**Concepto:** un CBOM (*Cryptography Bill of Materials*) es el inventario de la criptografía de la que
+depende el sistema, igual que un SBOM lo es de las dependencias. Sirve para contestar una pregunta
+con fecha: cuando un ordenador cuántico rompa RSA y las curvas elípticas (algoritmo de Shor), ¿qué
+se cae y dónde habría que cambiar algo? El riesgo urgente no es la firma, sino el **«cosechar ahora,
+descifrar después»**: alguien que graba hoy el tráfico TLS cifrado con ECDH podrá leerlo cuando
+tenga ese ordenador. Por eso el intercambio de claves de TLS va primero y las firmas de tokens que
+duran minutos, después. En esta subfase no se implementa criptografía postcuántica (PQC): el
+entregable es el inventario y saber dónde estaría el cambio.
+
+```bash
+# medición del intercambio de claves (OpenSSL 3.5 ofrece X25519MLKEM768 por defecto)
+openssl s_client -connect <host>:443 -servername <host> </dev/null 2>&1 | grep -E "group|Temp Key|Server public key"
+```
+
+#### Qué ofrece cada nube en postcuántico (13-12-2026)
+
+| Nube | Claves PQC en su KMS | TLS híbrido en sus endpoints | Fuente |
+|---|---|---|---|
+| AWS | ✅ KMS: ML-DSA-44, 65 y 87 (HSM FIPS 140-3 nivel 3) y ML-KEM-512, 768 y 1024; ⚠️ la página no da la fecha de GA | ✅ `X25519MLKEM768` en todos los endpoints de KMS, también los FIPS | [KMS PQC](https://docs.aws.amazon.com/kms/latest/developerguide/pqkeys.html) · [TLS](https://docs.aws.amazon.com/kms/latest/developerguide/pqtls.html) |
+| Azure | ❌ Key Vault y Managed HSM: solo RSA, EC y AES | ⚠️ Front Door: `X25519MLKEM768` por defecto en la política Standard (GA en noviembre de 2026, solo del cliente al borde); App Service y Functions, por fases | [Managed HSM](https://learn.microsoft.com/en-us/azure/key-vault/managed-hsm/about-keys-details) · [Front Door](https://learn.microsoft.com/en-us/azure/frontdoor/tls-key-exchange-policy) (03-11-2026) |
+| GCP | ✅ Cloud KMS: ML-DSA-44, 65 y 87, SLH-DSA y KEM (X-Wing recomendado, ML-KEM-768 y 1024), solo con protección por software; GA según la hoja de ruta del 12-08-2026 | ✅ Balanceadores con `X25519MLKEM768` por defecto desde octubre de 2026; `googleapis.com` ya lo usa | [Cloud KMS](https://docs.cloud.google.com/kms/docs/algorithms) · [TLS](https://docs.cloud.google.com/load-balancing/docs/post-quantum-tls) |
+
+#### Medido: qué negocia cada proveedor hoy (13-12-2026)
+
+Con OpenSSL 3.5.7, que ofrece por defecto el intercambio híbrido `X25519MLKEM768`, el servidor
+elige. La biblioteca de Python del repo (3.12.14, OpenSSL 3.5.8) hereda los mismos grupos por
+defecto, así que el cliente ya está listo. ⚠️ Inferido: el módulo `ssl` de Python 3.12 no expone el
+grupo negociado.
+
+| | Endpoint | Intercambio de claves | Certificado |
+|---|---|---|---|
+| ❌ | Entra ID (`login.microsoftonline.com`) | ECDH P-384 (clásico) | RSA 2048 |
+| ❌ | Azure Resource Manager | ECDH P-521 (clásico) | RSA 2048 |
+| ❌ | Cognitive Services, región `swedencentral` | ECDH P-384 (clásico) | RSA 2048 |
+| ✅ | Bedrock Runtime, `eu-west-1` | `X25519MLKEM768` (híbrido) | RSA 2048 |
+| ✅ | KMS y STS, `eu-west-1` | `X25519MLKEM768` (híbrido) | RSA 2048 |
+| ✅ | Vertex AI, `europe-west4` | `X25519MLKEM768` (híbrido) | ECDSA P-256 |
+| ✅ | Cloud KMS y `oauth2.googleapis.com` | `X25519MLKEM768` (híbrido) | ECDSA P-256 |
+| ❌ | GitHub | X25519 (clásico) | ECDSA P-256 |
+| ✅ | PyPI | `X25519MLKEM768` (híbrido) | — |
+
+Qué pasó: el mismo cliente obtiene un intercambio de claves resistente al «cosechar ahora,
+descifrar después» con AWS y GCP, pero no con Azure. El tráfico con Entra ID y con los modelos de
+Azure se podría descifrar el día que exista el ordenador cuántico. No depende del repo: lo decide el
+servidor de Microsoft. Los certificados de las tres nubes siguen siendo RSA o ECDSA, pero eso solo
+importa en el momento de conectar, así que es menos urgente. ⚠️ No se midieron los endpoints de
+datos de los recursos propios (`*.openai.azure.com`, `*.vault.azure.net`), que necesitan el nombre
+del recurso: queda en [pendientes](pendientes-cloud.md#fase-s).
+
+#### Inventario (CBOM) del repo
+
+| | Activo | Dónde | Algoritmo | Quién lo controla | Dónde estaría el cambio |
+|---|---|---|---|---|---|
+| ❌ | Firma de los JWT que verifica el repo | `services/mcp_servers/src/genaipocs_mcp/auth.py`<br>`services/orchestrator/src/orchestrator/remote/auth.py`<br>`services/edge_api/src/edge_api/identity.py` | RS256 (RSA 2048 + SHA-256); claves de desarrollo RSA 2048 | El IdP firma; el repo fija el algoritmo | `algorithm="RS256"` en cada verificador, que acepta **un solo algoritmo**: la transición necesita aceptar dos a la vez. `joserfc` 1.7.5 no tiene ML-DSA, aunque `cryptography` 48.0.1 ya trae `mldsa` y `mlkem` |
+| ❌ | Token de servidor en GCP (`signJwt`) y su verificación en Apigee | `services/mcp_servers/src/genaipocs_mcp/gcp.py`<br>`services/mcp_servers/src/genaipocs_mcp/apigee.py` | RSA de la cuenta de servicio (Google); `VerifyJWT` con RS256 | Google | Firmar con una clave ML-DSA de Cloud KMS en lugar de `signJwt`, cuando Apigee lo verifique |
+| ⚠️ | TLS de los SDK hacia los proveedores | Todos los clientes (Python `ssl`, OpenSSL 3.5.8) | Ofrece `X25519MLKEM768`; híbrido con AWS y GCP y clásico con Azure (medido) | El servidor de cada nube | Nada en el repo: lo cambia Microsoft. Para el tráfico público propio, Front Door con la política PQC (14 B) |
+| ⚠️ | TLS mínimo de bases de datos, colas y almacenamiento | `infra/terraform/azure/main.tf`<br>`infra/terraform/aws/vector_db.tf`<br>`infra/terraform/gcp/vector_db.tf` | TLS 1.2 como mínimo (`TLS1_2`, `force_ssl`, `ENCRYPTED_ONLY`) | El repo pone el mínimo; el proveedor, los grupos | ML-KEM solo existe en TLS 1.3: subir el mínimo a 1.3 donde el servicio lo admita (S.6, a valorar) |
+| ✅ | Cifrado en reposo (S3, Storage, discos y bases de datos) | `infra/terraform/aws/bedrock_evals.tf` (SSE-S3) y los valores por defecto de cada nube | AES-256 con claves del proveedor | El proveedor | — (con Grover, AES-256 conserva unos 128 bits de seguridad) |
+| ✅ | Secretos de Key Vault y App Configuration | `infra/terraform/azure/app_config.tf` | AES-256 en reposo (Microsoft) | Microsoft | — (en tránsito, el TLS clásico de Azure de arriba) |
+| ✅ | Firma de las peticiones a AWS | SDK `boto3` (SigV4) | HMAC-SHA256 con credenciales temporales de STS | AWS | — (simétrico) |
+| ✅ | Hashes del dominio (argumentos aprobados, prompts, caché, experimentos, idempotencia) | `packages/genaipocs_core/src/genaipocs_core/ports/approvals.py`<br>`packages/genaipocs_core/src/genaipocs_core/application/prompts.py`<br>`packages/genaipocs_core/src/genaipocs_core/domain/experiments.py` | SHA-256 | El repo | — (con Grover, 128 bits de preimagen) |
+| ⚠️ | Checksums que exigen las APIs | `packages/genaipocs_core/src/genaipocs_core/adapters/gcp_agent_search.py`<br>`packages/genaipocs_core/src/genaipocs_core/adapters/gcp_rag_engine.py` | MD5 sin `usedforsecurity=False` (el adaptador de Azure sí lo lleva) | El repo | Marcarlos como no criptográficos (S.6): en un entorno FIPS, el MD5 sin la marca falla |
+| ✅ | PKCE del OAuth con el partner | `services/mcp_servers/src/genaipocs_mcp/third_party.py` | S256 (SHA-256) | El repo | — |
+| ✅ | Integridad de las dependencias | `uv.lock` | SHA-256 de cada paquete | El repo | — |
+| ⚠️ | Acciones de la CI fijadas | `.github/workflows/ci.yml` | SHA-1 del commit de Git (con detección de colisiones) | GitHub | — (no es un riesgo cuántico; Git aún no usa SHA-256 en GitHub) |
+| ⚠️ | Imágenes base de los contenedores | `services/mcp_servers/Dockerfile`<br>`services/orchestrator/Dockerfile` | `python:3.12-slim` por etiqueta, sin digest | El repo | Fijar por digest SHA-256 (S.6; cadena de suministro, no cuántico) |
+
+**Por dónde se empezaría** (orden por riesgo, no por facilidad):
+
+1. **El intercambio de claves de TLS con Azure**, que es el riesgo de «cosechar ahora». No está en
+   manos del repo. Lo que sí está: Front Door con la política PQC delante del tráfico público
+   propio (14 B), y preferir AWS o GCP para el tráfico más sensible mientras tanto. Esto último es
+   una decisión de negocio, no técnica.
+2. **TLS 1.3 como mínimo** en los recursos propios, porque sin TLS 1.3 no hay ML-KEM.
+3. **Las firmas de los JWT**, al final. Un token dura de 5 a 90 minutos y no se puede descifrar a
+   posteriori, porque no está cifrado. El cambio está en cuatro verificadores y en la librería JOSE,
+   y lo marcan los IdP (Entra, Cognito, Google) cuando emitan ML-DSA. Lo que se puede preparar ya es
+   que el verificador acepte una lista de algoritmos durante la transición.
 
 ### S.5 · Atacante adaptativo de varios turnos
 
@@ -408,6 +485,16 @@ la sesión paralela de la 14 A en Azure, por si el OBO real se puede adelantar.
 | Secretos estáticos en la CI o en el código | 0 |
 | Secretos estáticos en la configuración | 6 (1 sostiene un flujo de negocio: Durable Functions) |
 | Referencias comprobadas por la CI al cerrar la S.3 | 143, 0 rotas |
+
+### S.4 (medido el 13-12-2026)
+
+| Medida | Valor |
+|---|---:|
+| Activos criptográficos inventariados | 13 |
+| Vulnerables a un ordenador cuántico (RSA, ECDSA, ECDH) | 2 ❌ (firmas de JWT) y 2 ⚠️ (TLS) |
+| Endpoints de proveedores con intercambio híbrido `X25519MLKEM768` | AWS 3 de 3 · GCP 3 de 3 · Azure 0 de 3 |
+| Nubes con claves PQC en su KMS | AWS y GCP (Azure, no) |
+| Referencias comprobadas por la CI al cerrar la S.4 | 169, 0 rotas |
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
