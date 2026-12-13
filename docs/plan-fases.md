@@ -400,10 +400,12 @@ fecha y su fuente, como en la 14 A (para los posts).
      detector determinista de brechas. **Cambio del plan** (decisión de Sergio): se prueba además
      el AI Red Teaming Agent de Foundry (preview) en un entorno aparte, para documentarlo aunque no
      sea comparable uno a uno.
-  6. **S.6** (**cambio del plan**, decisión de Sergio): cerrar los huecos baratos de S.1 y S.4
-     (análisis de dependencias y escaneo de secretos en la CI, Dependabot para `uv` y Docker, md5
-     marcado como no criptográfico, test de que ninguna tool ejecuta código), volver a verificar la
-     lista de OWASP (2026 o posterior) y el estado de la sesión de la 14 A en Azure.
+  6. **S.6** (**cambio del plan**, decisión de Sergio): cerrar los huecos baratos de S.1, S.2 y
+     S.4 (análisis de dependencias y escaneo de secretos en la CI, Dependabot para `uv` y Docker, md5
+     marcado como no criptográfico, test de que ninguna tool ejecuta código; de la S.2, el aviso de
+     IA del art. 50.1 y el marcado del contenido generado del 50.2, y decidir los valores por
+     defecto con residencia en la UE: `DataZoneStandard` en Azure y `eu` en Gemini), volver a
+     verificar la lista de OWASP (2026 o posterior) y el estado de la sesión de la 14 A en Azure.
 
 <a id="fase-13--despliegue-en-aws-producción-principal"></a>
 

@@ -101,6 +101,7 @@ def test_only_table_rows_and_path_like_spans_are_checked(repo: Path) -> None:
     doc = _doc(
         repo,
         "| LLM10 | `--budget-eur`, `RS256`, `COSTS__EUR_PER_USD` y [web](https://owasp.org) |",
+        "| LLM01 | la puerta pública `/ask` y `/ask/stream` (rutas HTTP, no ficheros) |",
     )
     with doc.open("a", encoding="utf-8") as text:
         text.write("\nTexto fuera de tabla con `packages/no/existe.py`.\n")

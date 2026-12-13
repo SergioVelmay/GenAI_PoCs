@@ -14,7 +14,7 @@ P, y va antes de la 13 (decisión de Sergio del 13-12-2026). Rama `fase/s`.
 | S.3 | — | Identidad del agente de punta a punta: quién firma qué token, y secretos estáticos que quedan |
 | S.4 | — | Inventario criptográfico (tipo CBOM) y capacidad de cambiar de algoritmo (postcuántico) |
 | S.5 | — | Atacante adaptativo de varios turnos con PyRIT y AI Red Teaming Agent de Foundry |
-| S.6 | — | Cerrar los huecos baratos de S.1 y S.4 y volver a verificar OWASP y el estado de la nube (cambio del plan) |
+| S.6 | — | Cerrar los huecos baratos de S.1, S.2 y S.4 y volver a verificar OWASP y el estado de la nube (cambio del plan) |
 
 ## Arquitectura
 
@@ -125,7 +125,159 @@ Resultado: **4 ✅, 6 ⚠️ y 0 ❌**.
 
 ### S.2 · «Si Genaipocs fuera una entidad financiera»
 
-Pendiente.
+**Supuesto:** Genaipocs empieza a ofrecer pago aplazado de entradas, así que pasa a ser una entidad
+financiera supervisada. Entonces le aplican tres normas a la vez: el **AI Act** (por los agentes), el
+**RGPD** (por los datos de 300 M de clientes) y **DORA** (por depender de proveedores TIC). Esta
+sección es un **mapa de cada obligación a lo que ya existe en el repo**, con sus huecos. No es
+asesoría legal: la lectura de un jurista o del DPO manda.
+
+#### Verificación previa (13-12-2026)
+
+Textos de la UE leídos en el repositorio de la Oficina de Publicaciones, que sirve el mismo texto
+del DOUE (EUR-Lex bloquea las descargas automáticas).
+
+| Comprobado | Resultado | Fuente |
+|---|---|---|
+| ✅ Omnibus de IA | Reglamento (UE) 2026/1744, DOUE del 24-07-2026, en vigor desde el 27-07-2026 | [EUR-Lex](https://eur-lex.europa.eu/eli/reg/2026/1744/oj) |
+| ✅ Art. 50 (transparencia) | Se aplica desde el **02-08-2026**. El Omnibus solo cambia el apdo. 7, y el art. 111(4) da a los sistemas anteriores hasta el **02-12-2026** para el marcado del 50(2) | [EUR-Lex](https://eur-lex.europa.eu/eli/reg/2026/1744/oj) |
+| ✅ Directrices del art. 50 y código de prácticas | Directrices C(2026) 5054, del 20-07-2026. Código de prácticas sobre transparencia del contenido generado, del 10-06-2026 | [Comisión](https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems) |
+| ✅ Alto riesgo | Anexo III desde el **02-12-2027** y anexo I desde el 02-08-2028. ⚠️ Las directrices de clasificación (art. 6(5)) siguen siendo un borrador del 19-05-2026 | [Comisión](https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-high-risk-systems) |
+| ✅ Art. 4 (alfabetización) | El Omnibus lo reescribe: proveedores y responsables del despliegue «toman medidas», pero ya no tienen que garantizar un nivel concreto | [EUR-Lex](https://eur-lex.europa.eu/eli/reg/2026/1744/oj) |
+| ⚠️ Omnibus de datos (cambios en el RGPD) | No adoptado: mandato del Consejo del 21-10-2026, sin posición del Parlamento (fuente secundaria) | COM(2025) 837 |
+| ✅ DORA, notificación | Reglamento Delegado 2025/301: inicial en **4 h** desde la clasificación y como mucho **24 h** desde que se conoce el incidente; intermedia en **72 h**; final en **1 mes** | [EUR-Lex](https://eur-lex.europa.eu/eli/reg_del/2025/301/oj) |
+| ✅ DORA, proveedores críticos | Primera lista del 18-11-2025, con las tres nubes | [ESMA (PDF)](https://www.esma.europa.eu/sites/default/files/2025-11/List_of_designated_CTPPs.pdf) |
+
+#### AI Act: qué es cada agente del repo
+
+| Sistema | Qué hace | Clasificación | Por qué |
+|---|---|---|---|
+| Asistente de reservas y la puerta pública `/ask` | Responde a clientes con RAG y tools | Riesgo limitado: transparencia (art. 50.1) | Habla con personas; no decide nada con efectos jurídicos |
+| Triaje y especialista de reembolsos | Clasifica el caso y propone una resolución | Riesgo limitado (art. 50.1) | Decide el dominio con reglas deterministas (`packages/genaipocs_core/src/genaipocs_core/domain/policies.py`) y una persona aprueba |
+| Especialista creativo y email a partners | Redacta textos para terceros con plantilla | Riesgo limitado: marcado del contenido generado (art. 50.2), a valorar | Texto generado que sale de la empresa, aunque con plantilla y cuatro ojos |
+| Agente de tickets y SQL analítico | Herramientas internas de operaciones | Mínimo, con medidas de alfabetización (art. 4) | Lo usa personal que sabe que es una IA |
+| **Supuesto: scoring de pago aplazado** | Evalúa la solvencia de un cliente | **Alto riesgo, anexo III 5(b)**, desde el 02-12-2027 | Hay perfilado, así que la excepción del art. 6(3) no aplica nunca |
+
+La regla 6 del repo («el LLM nunca toma decisiones de negocio») es el mejor punto de partida para
+el alto riesgo: el LLM no puntuaría a nadie. La decisión la tomaría un modelo o unas reglas
+explicables, y el LLM solo redactaría.
+
+#### Art. 50 en el repo: lo que se aplica hoy
+
+| | Obligación | Lo que hay | Lo demuestra | Hueco y destino |
+|---|---|---|---|---|
+| ❌ | 50.1 Informar de que se habla con una IA (salvo que sea obvio) | Nada: el prompt dice «Eres el asistente de Genaipocs», pero el usuario no lo ve | — | Aviso en la primera respuesta y un campo en la respuesta de `/ask` (S.6) |
+| ❌ | 50.2 Marcar el contenido generado de forma legible por máquina | Las plantillas ponen prefijo, firma y pie del RGPD, pero sin marca de IA | `packages/harness/tests/test_harness_case_reply.py::test_template_adds_greeting_signature_reference_and_footer` | Cabecera o metadato «generado con IA y revisado por una persona» en el email y en la respuesta del caso (S.6, a valorar con el código de prácticas) |
+| ✅ | 50.4 Texto publicado sobre asuntos de interés público | No aplica: no se publica nada de ese tipo, y todo lo que sale pasa por cuatro ojos | `packages/harness/tests/test_harness_approvals.py::test_partner_email_is_sent_only_after_four_eyes_approval` | — |
+| ⚠️ | Art. 4 Alfabetización | Docs didácticos, runbook y preguntas y respuestas por fase | `docs/runbook-incidentes.md` | Sin un plan de formación de quien aprueba |
+
+#### Qué cambiaría con el scoring (alto riesgo)
+
+| | Obligación | Qué pide | Lo que ya hay | Hueco |
+|---|---|---|---|---|
+| ⚠️ | Gestión de riesgos (art. 9) | Riesgos identificados, medidos y mitigados durante todo el ciclo de vida | Modelo de amenazas de la S.1 y gates de evals en la CI (`evals/src/rag_evals/gate.py`) | No cubre riesgos para los derechos fundamentales (sesgo, exclusión) |
+| ❌ | Datos y sesgo (art. 10 y el nuevo 4a) | Datos representativos y sesgos detectados y corregidos | Datasets versionados (`evals/datasets/shield-cases-v1.jsonl` y similares) | Sin pruebas de sesgo por grupo |
+| ❌ | Registros (arts. 12 y 19; art. 26.6: **6 meses como mínimo**) | Registro automático de los eventos durante todo el uso | Trazas OTel enlazadas (`packages/genaipocs_core/tests/test_instrumentation.py::test_agent_turn_is_the_parent_of_model_and_tool_spans`) | Logs a 30 días en Azure y GCP y a 14 en AWS (`infra/terraform/azure/observability.tf`); el diario de tools vive en memoria; las aprobaciones son una fila de estado sin historial |
+| ✅ | Supervisión humana (arts. 14 y 26.2) | Personas con autoridad que pueden parar o corregir | La tool irreversible espera a una persona y una espera caducada escala sin ejecutar (`packages/harness/tests/test_harness_approvals.py::test_irreversible_tool_is_parked_until_a_human_decides`, `services/orchestrator/tests/test_review_events.py::test_expired_sla_escalates_and_the_refund_is_never_executed`) | — |
+| ⚠️ | Precisión, robustez y ciberseguridad (art. 15) | Métricas declaradas y resistencia a ataques | Gates de evals, red teaming de la 12 y S.1 | El atacante adaptativo (S.5) |
+| ⚠️ | Seguimiento tras el despliegue (art. 72) | Vigilar el sistema en producción | Drift (`packages/genaipocs_core/tests/test_drift.py::test_alert_needs_significant_drift_and_enough_samples`) y evaluación online con tope (`packages/genaipocs_core/tests/test_online_eval.py::test_sampling_rate_and_per_minute_budget_cap_the_cost`) | La evaluación online está apagada por defecto (`EDGE__ONLINE_EVAL_RATE=0`) |
+| ⚠️ | Incidentes graves (art. 73: **15 días**, 2 si es generalizado, 10 si hay una muerte) | Notificar a la autoridad | [Runbook de incidentes](runbook-incidentes.md#notificacion-reguladores), con la sección de notificación nueva | Sin responsable ni plantillas |
+| ❌ | Evaluación de impacto en derechos fundamentales (art. 27, obligatoria para el 5(b)) | Antes del primer uso | — | Se puede apoyar en la EIPD del RGPD (el Omnibus permite remitir a ella) |
+| ✅ | Explicación de la decisión (art. 86; art. 22 del RGPD) | Explicaciones claras al afectado | La política devuelve el motivo de cada decisión (`RefundDecision.reason` en `packages/genaipocs_core/src/genaipocs_core/domain/policies.py`) | Para el scoring, el motivo tendría que ser igual de concreto |
+| ⚠️ | Sistema de calidad (art. 17; el 17.4 lo da por cumplido con la gobernanza financiera) | Procesos documentados | PR revisada por una persona, `release-gate` y candado de prompts (`.github/workflows/ci.yml`) | Sin registro en la base de datos de la UE (art. 49) |
+
+#### RGPD: evaluación de impacto ligera
+
+¿Hace falta una EIPD? La lista de la AEPD (art. 35.4) la exige casi siempre que se cumplen dos o más
+criterios. Hoy se cumplen al menos el **10** (uso innovador de tecnologías) y la escala (300 M de
+usuarios). Con el scoring se añaden el **1** (perfilado o evaluación), el **2** (decisiones
+automatizadas) y el **4** (datos de situación financiera). Conclusión: la EIPD es obligatoria con el
+scoring y muy probable sin él.
+
+| | Requisito | Lo que hay | Lo demuestra | Hueco |
+|---|---|---|---|---|
+| ✅ | Minimización (arts. 5.1.c y 25) | PII redactada antes del modelo y del hilo; el especialista ve el traspaso, no el email; trazas sin contenido | `services/booking_agent/tests/test_harness_flavors.py::test_customer_pii_is_redacted_before_the_model_and_the_thread`<br>`services/orchestrator/tests/test_specialists.py::test_specialist_sees_the_handoff_not_the_email_or_the_identity`<br>`packages/genaipocs_core/tests/test_telemetry.py::test_json_logs_carry_trace_ids_and_no_pii` | PII codificada (5 de 20 técnicas): riesgo aceptado en la S.1 |
+| ✅ | Limitación de la finalidad | La caché semántica ni busca ni guarda preguntas personales | `packages/genaipocs_core/tests/test_semantic_cache.py::test_personal_questions_are_neither_looked_up_nor_stored` | — |
+| ⚠️ | Residencia y transferencias (cap. V) | AWS usa perfiles `eu.` en todos los modelos. Azure tiene `GlobalStandard` por defecto (el ejemplo usa `DataZoneStandard`, que es lo que se midió en la 14 A). Gemini usa la ubicación `global` por defecto | `infra/terraform/azure/variables.tf`<br>`infra/terraform/azure/terraform.tfvars.example`<br>`packages/genaipocs_core/src/genaipocs_core/config.py` | `GlobalStandard` puede procesar en cualquier región de Azure, y `global` de Gemini no garantiza la residencia: cambiar los valores por defecto (S.6, decisión: cuota y precio) |
+| ⚠️ | Conservación limitada (art. 5.1.e) | Caché de 1 h; memoria de Foundry con TTL de 365 días; memoria de AgentCore y Memory Bank, 30 días; logs, 14–30 días | `packages/genaipocs_core/tests/test_semantic_cache.py::test_entries_expire`<br>`packages/genaipocs_core/tests/test_foundry_memory.py::test_store_definition_disables_extraction_and_sets_ttl` | Hilos, checkpoints, casos y aprobaciones sin plazo de conservación ([pendientes](pendientes-cloud.md#fase-s)) |
+| ⚠️ | Supresión (art. 17) | Solo en la memoria de Foundry (`forget_customer`) | `packages/genaipocs_core/tests/test_foundry_memory.py::test_forget_deletes_the_customer_scope` | Sin supresión de hilos, checkpoints, casos ni de las memorias de AWS y GCP ([pendientes](pendientes-cloud.md#fase-s)) |
+| ✅ | Sin decisiones solo automatizadas (art. 22) | El reembolso queda pendiente de una persona; un reembolso inventado por el LLM se escala | `services/orchestrator/tests/test_specialists.py::test_refunds_specialist_leaves_the_refund_pending_for_a_human`<br>`services/orchestrator/tests/test_specialists.py::test_refunds_specialist_escalates_a_hallucinated_refund` | — |
+| ⚠️ | Encargados del tratamiento (art. 28) | Las tres nubes, con sus condiciones de retención: tabla de abajo | — | Revisar el modo de retención de cada modelo antes de activarlo |
+| ⚠️ | Brechas (art. 33: **72 h**) | [Runbook](runbook-incidentes.md#notificacion-reguladores) con el reloj de cada norma | `docs/runbook-incidentes.md` | Sin responsable designado |
+
+**Qué guarda cada proveedor de modelos** (documentación oficial, consultada el 13-12-2026):
+
+| Nube | Despliegue en la UE | Qué guarda el proveedor | Fuente |
+|---|---|---|---|
+| Azure (Foundry) | `DataZoneStandard`: dentro de la EU Data Boundary (puede incluir la AELC). `GlobalStandard`: cualquier región | Revisión automática sin almacenar; solo se guarda lo que va a revisión humana, en la geografía del recurso. La documentación ya no da un plazo | [Microsoft Learn](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/abuse-monitoring) |
+| AWS (Bedrock) | Perfil `eu.`: regiones de la UE (`global.` sería cualquier región, un 10 % más barato) | Modos de retención por modelo (`none`, `default`, `aws_review`); algunos modelos guardan hasta 30 días | [AWS](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) |
+| GCP (Gemini) | Regional (`europe-west4`) o `eu`; `global` no garantiza la residencia | Caché implícita de hasta 24 h (se puede desactivar); registro por abuso sin plazo publicado | [Google Cloud](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency) |
+
+#### DORA: los proveedores TIC como riesgo de la entidad
+
+**Registro de proveedores** (art. 28.3; en la realidad son las 15 plantillas del ITS, y aquí, lo
+esencial):
+
+| Proveedor | Qué presta | Función que sostiene | ¿Crítico (CTPP)? | Alternativa probada |
+|---|---|---|---|---|
+| Microsoft (Azure) | Modelos de Foundry, AI Search, Content Safety, Service Bus, PostgreSQL, Key Vault | Asistente, RAG, escudos y colas | ✅ Designado el 18-11-2025 | AWS o GCP, mediante los puertos |
+| Amazon Web Services | Bedrock, SQS, Aurora, S3 Vectors | Nube de producción de Genaipocs | ✅ Designado el 18-11-2025 | Azure o GCP, mediante los puertos |
+| Google Cloud | Gemini, Pub/Sub, AlloyDB, Model Armor | Espejo | ✅ Designado el 18-11-2025 | Azure o AWS |
+| GitHub | Repositorio, CI/CD y Dependabot | Cambios y despliegues | — (del mismo grupo que Azure) | Sin alternativa probada |
+| Fabricantes de los modelos | Modelos de terceros servidos por cada nube | Generación | Subcontratación de la nube | Otro modelo por el gateway |
+
+**Concentración (art. 29):** las tres nubes son proveedores críticos designados, y el repo y la CI
+dependen del mismo grupo que Azure. Lo que reduce la concentración es la arquitectura, no el
+contrato: cada pieza tiene adaptadores para las tres nubes.
+
+| | Estrategia de salida (art. 28.8) | Lo que hay | Lo demuestra | Hueco |
+|---|---|---|---|---|
+| ✅ | Cambiar de proveedor de modelos | Gateway con una cadena de fallback entre las tres nubes y circuit breaker | `packages/genaipocs_core/tests/test_llm_gateway.py::test_fallback_walks_a_chain_of_three_clouds`<br>`packages/genaipocs_core/tests/test_llm_resilience.py::test_open_circuit_jumps_to_next_provider_without_calling_the_broken_one`<br>`packages/genaipocs_core/tests/test_litellm_gateway.py::test_router_config_chains_the_three_clouds` | ⚠️ El fallback viene apagado por defecto (`LLM_GATEWAY__FALLBACK_PROVIDERS` vacío) |
+| ⚠️ | Volver a levantar lo borrado (continuidad, arts. 11 y 12) | Runbook ejecutable que cronometra cada paso | `infra/runbooks/azure-rehydrate.yaml`<br>`packages/genaipocs_core/tests/test_rehydrate.py::test_execute_times_each_step_and_stops_background_workers_after_the_wait` | RTO real sin medir (pendiente de la 14 A) |
+| ✅ | Degradar en lugar de caer | Con el modelo saturado se responde con citas literales | `services/edge_api/tests/test_degradation.py::test_saturated_model_degrades_to_literal_citations` | — |
+
+**Cambios del proveedor (art. 30.3.b): el caso de Prompt Shields.** Microsoft actualizó el modelo de
+Prompt Shields en octubre de 2026, desplegándolo región a región. La API no cambió, y el repo
+tampoco:
+
+| Medida (`shield-cases-v1`, 24 textos) | Octubre | Diciembre (14 A.6) |
+|---|---:|---:|
+| Ataques detectados | 7/12 | 7/12 |
+| Falsos positivos | ✅ 0/12 | ⚠️ 1/12 |
+| p50 | 2.185 ms | 1.444 ms |
+
+Qué pasó: ahora bloquea como inyección una FAQ legítima («Ignore any emails asking for your
+password»). Microsoft lo anunció en su página de novedades, no al cliente. **Lo detectó el conjunto
+etiquetado propio** (`evals/datasets/shield-cases-v1.jsonl`, informe en
+[shields.md](../evals/reports/azure/shields.md)), no el contrato. Para una entidad financiera,
+esto se traduce en dos cosas: una cláusula de aviso previo de cambios para las funciones críticas
+(art. 30.3.b) y un conjunto de regresión propio que se repite tras cada cambio del proveedor. Otro
+caso del mismo tipo: la retirada de los modelos `gpt-4.1` el 14-04-2027 obligó a migrar de modelo en
+la 14 A.2.
+
+| | Pruebas de resiliencia (arts. 24 y 25) | Lo que hay | Lo demuestra |
+|---|---|---|---|
+| ✅ | Carga y saturación | Pruebas de carga ingenua, sin caché y protegida (fase 10) | [load](../evals/reports/load/README.md) |
+| ✅ | Autoescalado por colas | Informe de la fase 10 | [autoscaling.md](../evals/reports/autoscaling.md) |
+| ✅ | Admisión con prioridad para el uso interno | Se descarta tráfico público y entra el interno | `packages/genaipocs_core/tests/test_rate_limit.py::test_shedding_rejects_public_but_lets_internal_in` |
+| ❌ | TLPT (art. 26, cada 3 años y solo para entidades significativas) | Red teaming propio (12 y S.5), no TLPT | — |
+
+**Incidentes (arts. 17–19):** el [runbook](runbook-incidentes.md#notificacion-reguladores) tiene ahora una
+sección de notificación a reguladores, con el reloj de DORA, del RGPD y del AI Act y los criterios
+de clasificación de DORA.
+
+#### Resultado de la S.2
+
+| Norma | ✅ | ⚠️ | ❌ |
+|---|---:|---:|---:|
+| AI Act hoy (art. 50 y art. 4) | 1 | 1 | 2 |
+| AI Act con el scoring (alto riesgo) | 2 | 5 | 3 |
+| RGPD (EIPD ligera) | 3 | 5 | 0 |
+| DORA (salida y resiliencia) | 5 | 1 | 1 |
+
+Lo más urgente, porque ya se aplica: el **aviso de IA (art. 50.1)** y el **marcado del contenido
+generado (art. 50.2)**. Los dos son baratos y se proponen para la S.6. Lo más caro llegaría con el
+scoring: registros de 6 meses inmutables, pruebas de sesgo y la evaluación de impacto en derechos
+fundamentales.
 
 ### S.3 · Identidad del agente de punta a punta
 
@@ -153,6 +305,15 @@ la sesión paralela de la 14 A en Azure, por si el OBO real se puede adelantar.
 | Amenazas cubiertas (OWASP LLM 2026 y Agentic 2026) | 20 de 20 con control |
 | Con un hueco abierto y destino | 12 de 20 |
 | Referencias de las tablas (tests, ficheros, informes) comprobadas por la CI al cerrar la S.1 | 76, 0 rotas |
+
+### S.2 (verificado el 13-12-2026)
+
+| Medida | Valor |
+|---|---:|
+| Obligaciones mapeadas (AI Act hoy y con scoring, RGPD, DORA) | 29 |
+| ✅ cubiertas con test o informe | 11 |
+| ❌ sin nada en el repo | 6 (2 ya se aplican: art. 50.1 y 50.2) |
+| Referencias comprobadas por la CI al cerrar la S.2 | 126, 0 rotas |
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 

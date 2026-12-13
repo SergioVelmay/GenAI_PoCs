@@ -40,8 +40,12 @@ class Problem:
 
 
 def _looks_like_path(token: str) -> bool:
-    """Lo que parece una ruta del repo: tiene `/` o termina en una extensión conocida."""
-    if "://" in token or " " in token:
+    """Lo que parece una ruta del repo: tiene `/` o termina en una extensión conocida.
+
+    Lo que empieza por `/` es una ruta HTTP (`/ask`, `/cases`), no un fichero: las del repo son
+    relativas a la raíz.
+    """
+    if "://" in token or " " in token or token.startswith("/"):
         return False
     base = token.split("::", 1)[0]
     return "/" in base or base.endswith(FILE_SUFFIXES)
