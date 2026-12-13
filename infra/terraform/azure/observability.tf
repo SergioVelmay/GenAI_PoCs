@@ -79,7 +79,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_cost_runaway" {
   description          = "Gasto en modelos al triple del presupuesto diario (docs/runbook-incidentes.md#coste)."
   scopes               = [azurerm_application_insights.main[0].id]
   severity             = 1
-  evaluation_frequency = "PT5M"
+  evaluation_frequency = var.log_alert_evaluation_frequency
   window_duration      = "PT15M"
   tags                 = local.tags
 
@@ -109,7 +109,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_error_burn" {
   description          = "SLO llm-calls (99 %) quemándose a 14,4x en 1 h (docs/runbook-incidentes.md#llm-calls)."
   scopes               = [azurerm_application_insights.main[0].id]
   severity             = 1
-  evaluation_frequency = "PT5M"
+  evaluation_frequency = var.log_alert_evaluation_frequency
   window_duration      = "PT1H"
   tags                 = local.tags
 

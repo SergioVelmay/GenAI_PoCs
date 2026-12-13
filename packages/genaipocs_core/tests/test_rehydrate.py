@@ -220,3 +220,17 @@ def test_the_smoke_test_does_not_overwrite_the_reference_reports() -> None:
     steps = {s.name: s for s in rehydrate.load_runbook(RUNBOOK)}
     evals = [c for c in steps["humo-retrieval"].run.split("&&") if "retrieval_eval" in c]
     assert evals and all("--out .tmp/" in c for c in evals)
+
+
+def test_the_database_is_destroyed_before_its_entra_admin() -> None:
+    # El admin de Entra ID es dueño de las tablas: borrarlo antes que la base de datos falla con
+    # `AadAuthPrincipalDropFailed` (cierre de la 14 A, 13-12-2026).
+    vector_db = (REPO / "infra" / "terraform" / "azure" / "vector_db.tf").read_text(
+        encoding="utf-8"
+    )
+    database = vector_db.split('resource "azurerm_postgresql_flexible_server_database"')[1]
+    database = database.split("\nresource ")[0]
+    assert (
+        "depends_on = [azurerm_postgresql_flexible_server_active_directory_administrator.me]"
+        in (database)
+    )

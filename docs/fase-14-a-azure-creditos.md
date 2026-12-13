@@ -1435,6 +1435,49 @@ Qué pasó en los dos primeros intentos (lo que la prueba de verdad enseña y el
 humo (< 0,01 €, estimado con el precio de `text-embedding-3-small`) más el pasivo de la capa
 efímera mientras está levantada (~0,14 €/h). La cifra real, con Cost Management.
 
+**C. Borrado con Terraform** (`*_enabled = false`; `plan` de 0 altas, 3 en sitio y 25 bajas):
+
+| Recurso | Borrado | Resultado |
+|---|---:|---|
+| AI Search | 5 s | ✅ |
+| Event Hubs (2 hubs + namespace) | 8–13 s + 18 s | ✅ |
+| Roles (7) y claves de App Configuration (9) | 6–17 s | ✅ |
+| Base de datos y admin de Entra ID de PostgreSQL | 30 min | ❌ `apply` cortado por el timeout de azurerm |
+| Segundo `plan` y `apply`: admin + servidor | 12 s + 53 s | ✅ 0 altas, 3 en sitio, 2 bajas |
+
+Qué pasó (Activity Log): el borrado del admin falló en ARM a los 30 s con
+
+```text
+AadAuthPrincipalDropFailed: role "<admin>" cannot be dropped because some objects depend on it
+```
+
+El admin de Entra ID es dueño de las tablas (migraciones e indexer) y Terraform lo borró en
+paralelo con la base de datos. azurerm siguió sondeando 30 min una operación ya `Failed`; al
+agotarse, borró la base de datos y el segundo `apply` terminó en 1 min 26 s. Arreglo:
+`depends_on` de la base de datos al admin en `vector_db.tf` (se borra primero la base), con un
+test de contrato.
+
+| Forma de borrar | Hasta que no queda nada que cobre | Deja huérfanos | Resultado |
+|---|---|---|---|
+| Barrido (temporizador horario) | ~1 min desde el disparo (hasta 1 h de espera al temporizador) | ⚠️ 2 roles y 9 claves: hace falta un `apply` | ✅ red de seguridad |
+| Terraform | ~1 min con el orden bueno (30 min con el fallo de arriba) | ✅ nada | ✅ la forma normal de cerrar una sesión |
+
+Estado final: `creditos.tfvars` con la capa efímera a `false` (caducidad `2026-12-31` para la
+próxima vez), inventario del barrido con 29 recursos base, 3 sin etiqueta y ninguno efímero.
+
+**Alertas de log a 15 min** (variable `log_alert_evaluation_frequency`, `PT15M` por defecto;
+`apply` aparte de 0 altas, 5 en sitio y 0 bajas):
+
+| Frecuencia | Por regla (€/mes) | Dos reglas (€/día) | Aviso como mucho a |
+|---|---:|---:|---|
+| 5 min (hasta el 13-12) | 1,37 | 0,090 (medido: 0,084) | ~5 min + ingesta |
+| 10 min | 0,91 | 0,060 | ~10 min |
+| **15 min (desde el 13-12)** | **0,46** | **0,030** | ~15 min + ingesta |
+
+Precios de la API de precios de Azure en euros (`swedencentral`, 13-12-2026). Decisión para 13,
+14 B y 15: 15 min. La alerta de coste es la segunda red; la primera es `--budget-eur` del
+gateway, que corta en el momento. La cifra medida, con el día 14-12.
+
 ### 14 A.11 (medido el 12-12-2026)
 
 **Almacén y bóveda** (`app_config_enabled = true`, App Configuration Free y Key Vault Standard en
@@ -1658,7 +1701,7 @@ solo por existir; **activo** = por operación.
 | Function App Flex Consumption (Durable Functions) | 0 (medido: escala a cero, sin instancias siempre listas) | Por GB·s y ejecución, con cuota gratuita mensual | Medido en Cost Management (13-12) | Se puede dejar |
 | Storage de la Function App (paquete y *task hub* de Durable) | **0,03** (medido) | Transacciones: Durable sondea sus colas aunque no haya casos (`Class 2 Operations`) | Medido en Cost Management (13-12) | ~1 € al mes: se puede dejar en la 14 A; en 13, 14 B y 15 (10 € por fase), se borra con la sesión |
 | Log Analytics + Application Insights (tope 0,5 GB/día) | 0,004 (medido) | Por GB ingerido: 0,25 € el día de las pruebas de la 14 A.8 | Medido en Cost Management (13-12) | Desde la primera subfase de cómputo en 13, 14 B y 15 (cambio del plan del 11-12-2026) |
-| Dos alertas de log (cada 5 min) y grupo de acciones | **0,084** (medido; 0,042 por regla; ~0,05 estimado) | — | Medido en Cost Management (13-12) | Con la observabilidad; en 13, 14 B y 15, valorar 15 min de frecuencia (cobra por evaluación) |
+| Dos alertas de log y grupo de acciones | **0,084** cada 5 min (medido; 0,042 por regla); ~0,030 cada 15 min (precio público) | — | Medido en Cost Management (13-12); 15 min desde el 13-12 | Con la observabilidad, cada 15 min (`log_alert_evaluation_frequency`, cierre de la 14 A) |
 | Telemetría de la PoC en Application Insights | — | ~1,3 KB por span (~18 KB por caso asíncrono); métricas según el intervalo | Medido en la 14 A.8 (382 KB en 5 rondas) | Muestrear solo con tráfico real |
 | Azure ML Basic (workspace, Key Vault, Storage y su Application Insights) | 0,001 (medido) | Operaciones de Key Vault y Storage al registrar runs | Medido en Cost Management (13-12) | Se puede dejar; MLflow sin plugin |
 | Evaluación continua de Foundry (10 %, 60 por hora) | 0 | Tokens del juez por evaluación | Medido: 4 evaluaciones con 32 respuestas | Con tope de muestreo siempre |
@@ -1794,15 +1837,23 @@ solo por existir; **activo** = por operación.
 - **El juez de agentes es gate (14 A.6, 12-12-2026):** `gpt-5.6-sol` con el prompt v3, kappa de
   `acceptable` 0,73 en un conjunto que no se usó para ajustarlo. Sus fallos son del lado estricto
   (revisión de más, no una respuesta mala que pasa). `resolution` (0,53) no se usa sola.
+- **El barrido es la red, Terraform la forma de borrar (cierre de la 14 A, 13-12-2026):** los dos
+  dejan la nube sin coste en ~1 min, pero el barrido deja roles y claves de App Configuration
+  huérfanos y el estado de Terraform desfasado; tras un barrido, `plan` con la capa efímera
+  apagada y su `apply`.
+- **Alertas de log cada 15 min (cierre de la 14 A):** un tercio del coste (0,46 € al mes por regla
+  frente a 1,37 €) a cambio de avisar hasta 10 min más tarde; la alerta de coste no es la que
+  corta el gasto, lo hace `--budget-eur`.
 - **Agente con `terra`, no con `luna` (A/B del 12-12-2026):** `luna` rompe un invariante de
   seguridad (una escritura inesperada) y baja del 58 % al 42 % de respuestas aceptables. Sigue de
   nivel barato del router para lo que no escribe. El prompt del agente se queda en la v1.
 
 ## 6. Pendiente con coste
 
-Lo que queda de la fase está en [su sección de pendientes](pendientes-cloud.md#fase-14-a): borrar
-lo de pago y medir el RTO real (cuando Sergio lo diga, con la PR fusionada; respaldo: el barrido del
-31-12-2026), el coste pasivo después del borrado y la frecuencia de las alertas. Lo que se validó
+Lo que queda de la fase está en [su sección de pendientes](pendientes-cloud.md#fase-14-a): el
+coste pasivo después del borrado, con el 14-12 (primer día UTC completo sin la capa efímera y con
+las alertas a 15 min). El borrado de lo de pago, el RTO y la frecuencia de las alertas se cerraron
+el 13-12-2026 ([resultados de la 14 A.10](#14-a10-medido-el-13-12-2026)). Lo que se validó
 en Azure de las fases 2–12 y de la pasada P lleva «**Azure hecho** en la 14 A.x» en su casilla de
 [pendientes-cloud.md](pendientes-cloud.md); lo que necesita el sistema desplegado en HTTPS (APIM,
 OBO, A2A con Entra ID, KEDA, Azure Load Testing) es de la 14 B.
