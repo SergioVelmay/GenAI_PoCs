@@ -1361,6 +1361,80 @@ cuando Sergio decida (con la PR fusionada; respaldo: el barrido del 31-12).
 Flex Consumption; una identidad gestionada de prueba, gratuita). El pasivo de la capa efímera
 sigue: ~3,3 €/día.
 
+### 14 A.10 (medido el 13-12-2026)
+
+Cierre de la 14 A en la rama `fase/14-a-cierre`, con el orden de
+[la sección de la 14 A.10](#cierre-borrar-levantar-y-volver-a-borrar-13-12-2026).
+
+**A. Borrado con el barrido** (`apply` de etiquetas: 0 altas, 6 en sitio, 0 bajas; flag
+`sweeper-apply` encendido):
+
+| Recurso | Fuera de ARM (UTC) | Resultado |
+|---|---|---|
+| Ejecución horaria del barrido | 10:00:00 → 10:00:12 (11,9 s) | ✅ `"apply_source": "flag"`, 3 caducados, 0 rechazados |
+| AI Search Basic | 10:00:22 | ✅ borrado |
+| Event Hubs Standard | 10:00:45 | ✅ borrado |
+| PostgreSQL B1ms | 10:01:07 | ✅ borrado |
+
+Conclusión: la red de seguridad borra la capa efímera en ~1 min desde que salta el temporizador
+(la función pide el borrado y ARM lo termina después). Los tiempos de ARM son de un sondeo cada
+~20 s.
+
+**A'. Lo que el barrido deja a Terraform** (`plan` con `*_enabled = false`):
+
+| Qué | Cuántos | Resultado |
+|---|---:|---|
+| Recursos quitados del estado por el *refresh* | 14 | ✅ servicios, hubs, base de datos, admin, firewall y roles con *scope* en lo borrado |
+| Roles huérfanos fuera del *scope* borrado | 2 | ⚠️ la identidad de AI Search sobre Foundry y sobre el Storage, con el principal ya borrado |
+| Claves de App Configuration a servicios borrados | 9 | ⚠️ `KAFKA:*` (4) y `POSTGRES:*` (5) |
+| `apply` de reconciliación | 55 s | ✅ 0 altas, 3 en sitio (los conocidos), 11 bajas |
+
+Conclusión: el barrido es una red de seguridad, no la forma de borrar. Deja configuración y roles
+huérfanos: en 13, 14 B y 15, después de un barrido, un `plan` con la capa efímera apagada y su
+`apply`.
+
+**Nombres globales y borrado suave** (`checkNameAvailability` de cada proveedor):
+
+| Servicio | Al borrar | Después | Resultado |
+|---|---|---|---|
+| AI Search | libre al momento | — | ✅ sin borrado suave |
+| Event Hubs | libre al momento | — | ✅ sin borrado suave |
+| PostgreSQL Flexible Server | `AlreadyExists` a los ~2 min | libre a las 11:30 UTC (< 90 min) | ⚠️ el nombre tarda en liberarse |
+
+**B. Levantar de nuevo** (`rehydrate.py` con `APP_CONFIG__ENDPOINT`; el `apply` cronometrado
+aparte):
+
+| Paso | Tiempo | Resultado |
+|---|---:|---|
+| `terraform plan` | 61 s | ✅ 25 altas, 3 en sitio, 0 bajas |
+| `terraform apply` | 10 min 21 s | ✅ AI Search 9 min 38 s, PostgreSQL 4 min 4 s, Event Hubs 58 s, roles 25 s |
+| Migraciones de PostgreSQL | 8 s | ✅ |
+| Índice de AI Search + carga + espera (131 fragmentos) | 61 s | ✅ |
+| Carril A y Foundry IQ | 47 s | ✅ |
+| Carga en pgvector + espera (131 fragmentos) + índice DiskANN | 59 s | ✅ (en el tercer intento, ver abajo) |
+| **RTO hasta tener los datos** | **14 min 17 s** | Sin contar la lectura del `plan` |
+| Prueba de humo de retrieval (AI Search y pgvector) | 4 min 32 s | ✅ mismas métricas que antes del borrado |
+
+| Motor | Recall@5 `vector` antes → ahora | nDCG@5 `hybrid` antes → ahora | Resultado |
+|---|---|---|---|
+| AI Search | 0,952 → 0,952 | 0,923 → 0,923 | ✅ idéntico |
+| pgvector (HNSW) | 0,952 → 0,952 | 0,937 → 0,937 | ✅ idéntico (en el tercer intento) |
+
+Qué pasó en los dos primeros intentos (lo que la prueba de verdad enseña y el simulacro no):
+
+| Intento | Qué falló | Causa | Arreglo |
+|---|---|---|---|
+| 1 | ❌ `relation "ingestion_ledger" does not exist` en el índice de AI Search | Con `POSTGRES:*` en App Configuration (14 A.11), el ledger del indexer vive en el PostgreSQL recién creado y vacío; las migraciones iban después | Migraciones justo detrás de la infraestructura (y un test del orden) |
+| 2 | ❌ pgvector con recall@5 0,158 (18 de 131 fragmentos) | `terminate()` paraba `bash` y no `uv` ni `python`: el worker de AI Search siguió vivo, se quedó 98 mensajes de la carga de pgvector y los marcó `unchanged` en su ledger; la espera solo miraba la cola vacía | `_stop` para el árbol entero (`taskkill /T` en Windows, grupo de procesos en POSIX) y la espera pide además `pgvector-count --min 131` |
+| 2 | ⚠️ `evals/reports/azure/retrieval.md` sin la fila `azure-semantic` | La prueba de humo escribía en los informes de referencia con menos motores | Informes de la prueba de humo en `.tmp/rehydrate` |
+
+**Sin `.env`** (desde una carpeta vacía, solo `APP_CONFIG__ENDPOINT`): `search-count` 131,
+`queue-empty` 0 y `pgvector-count` 131, ✅ las tres.
+
+**Coste de levantar:** embeddings de 3 cargas de 131 fragmentos y de las consultas de la prueba de
+humo (< 0,01 €, estimado con el precio de `text-embedding-3-small`) más el pasivo de la capa
+efímera mientras está levantada (~0,14 €/h). La cifra real, con Cost Management.
+
 ### 14 A.11 (medido el 12-12-2026)
 
 **Almacén y bóveda** (`app_config_enabled = true`, App Configuration Free y Key Vault Standard en

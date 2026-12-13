@@ -56,6 +56,9 @@ def test_the_azure_runbook_is_valid_and_ordered() -> None:
     # Los workers comparten cola: cada uno se para (wait) antes de arrancar el siguiente.
     order = [k for k in kinds if k in ("background", "wait")]
     assert order == ["background", "wait", "background", "wait"]
+    # El ledger del indexer vive en PostgreSQL: las migraciones, antes que cualquier paso que
+    # lo use (14 A.10, medido el 13-12-2026: el índice de AI Search falló sin las tablas).
+    assert steps[1].name == "migraciones-postgresql"
 
 
 def test_invalid_runbooks_are_rejected(tmp_path: Path) -> None:
@@ -131,6 +134,7 @@ def test_execute_times_each_step_and_stops_background_workers_after_the_wait() -
         runbook="r.yaml",
         run=run,
         start=start,
+        stop=lambda process: process.terminate(),
         confirm=lambda step: confirmed.append(step.name),
         clock=clock,
         sleep=clock.sleep,
@@ -158,6 +162,7 @@ def test_a_failed_step_stops_the_runbook_and_a_wait_can_time_out() -> None:
         runbook="r.yaml",
         run=lambda command, env: 1,
         start=lambda command, env: process,
+        stop=lambda process: process.terminate(),
         clock=clock,
         sleep=clock.sleep,
     )
@@ -170,3 +175,48 @@ def test_plan_mode_only_lists_steps(capsys: pytest.CaptureFixture[str]) -> None:
     assert rehydrate.main([str(RUNBOOK)]) == 0
     out = capsys.readouterr().out
     assert "[manual] infraestructura" in out and "[wait] espera-ai-search" in out
+
+
+class _RunningProcess:
+    pid = 4242
+
+    def __init__(self) -> None:
+        self.waited = False
+
+    def poll(self) -> int | None:
+        return None
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.waited = True
+        return 0
+
+
+def test_stop_kills_the_whole_worker_tree_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    # bash → uv → python: terminate() solo mataba bash (14 A.10, medido el 13-12-2026).
+    calls: list[list[str]] = []
+    monkeypatch.setattr(rehydrate.sys, "platform", "win32")
+    monkeypatch.setattr(rehydrate.subprocess, "run", lambda args, **kw: calls.append(args))
+    process = _RunningProcess()
+    rehydrate._stop(process)
+    assert calls == [["taskkill", "/T", "/F", "/PID", "4242"]] and process.waited
+
+
+def test_stop_kills_the_process_group_on_posix(monkeypatch: pytest.MonkeyPatch) -> None:
+    killed: list[tuple[int, int]] = []
+    monkeypatch.setattr(rehydrate.sys, "platform", "linux")
+    monkeypatch.setattr(
+        rehydrate.os, "killpg", lambda pid, sig: killed.append((pid, sig)), raising=False
+    )
+    rehydrate._stop(_RunningProcess())
+    assert killed == [(4242, rehydrate.signal.SIGTERM)]
+
+
+def test_the_pgvector_wait_checks_rows_not_only_the_queue() -> None:
+    steps = {s.name: s for s in rehydrate.load_runbook(RUNBOOK)}
+    assert "pgvector-count --min 131" in steps["espera-pgvector"].until
+
+
+def test_the_smoke_test_does_not_overwrite_the_reference_reports() -> None:
+    steps = {s.name: s for s in rehydrate.load_runbook(RUNBOOK)}
+    evals = [c for c in steps["humo-retrieval"].run.split("&&") if "retrieval_eval" in c]
+    assert evals and all("--out .tmp/" in c for c in evals)

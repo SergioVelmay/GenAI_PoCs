@@ -31,6 +31,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -168,7 +169,30 @@ def _run(command: str, env: Mapping[str, str]) -> int:
 
 
 def _start(command: str, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(_bash(command), env=dict(env))
+    # Grupo propio en POSIX para poder parar el árbol entero (ver `_stop`).
+    return subprocess.Popen(
+        _bash(command), env=dict(env), start_new_session=sys.platform != "win32"
+    )
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """Para el worker con todo su árbol: bash → uv → python.
+
+    `terminate()` solo mata `bash`, y `uv` y el `python` del worker siguen consumiendo la cola
+    (14 A.10, medido el 13-12-2026: el worker de AI Search se quedó con la carga de pgvector).
+    """
+    if process.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False
+        )
+    else:
+        os.killpg(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        process.kill()
 
 
 def execute(
@@ -178,6 +202,7 @@ def execute(
     runbook: str,
     run: Runner = _run,
     start: Starter = _start,
+    stop: Callable[[subprocess.Popen[bytes]], None] = _stop,
     confirm: Callable[[Step], None] = lambda step: None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
@@ -209,14 +234,14 @@ def execute(
                         break
                     sleep(step.every_s)
                 for process in background:
-                    process.terminate()
+                    stop(process)
                 background.clear()
             report.steps.append(StepResult(step.name, step.kind, clock() - started, ok, detail))
             if not ok:
                 break
     finally:
         for process in background:
-            process.terminate()
+            stop(process)
     return report
 
 
