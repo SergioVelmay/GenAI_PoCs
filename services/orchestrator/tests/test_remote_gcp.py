@@ -12,6 +12,7 @@ import base64
 import json
 import time
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -21,6 +22,7 @@ from fastmcp.server.auth.providers.jwt import JWTVerifier, RSAKeyPair
 from genaipocs_core.config import A2ASettings, Settings
 from genaipocs_core.domain import CaseEnvelope, CaseStatus, Specialist, SupportIntent
 from genaipocs_core.ports import ToolCall
+from genaipocs_mcp.auth import StrictJWTVerifier
 from orchestrator.bootstrap import a2a_token_source
 from orchestrator.remote import (
     BearerAuth,
@@ -185,3 +187,15 @@ def test_orchestrator_picks_google_id_tokens_with_gcp_identity() -> None:
 
     # Sin red: solo se comprueba que no usa el emisor de desarrollo (no crea su clave).
     assert source.__qualname__.startswith("google_id_token_source")
+
+
+@pytest.mark.parametrize("identity", ["dev", "gcp"])
+def test_every_a2a_verifier_is_strict_and_pinned_to_rs256(identity: str, tmp_path: Path) -> None:
+    """Fase S.3: el especialista exige `exp` y solo acepta RS256 (identidad local o de Google)."""
+    public_key = tmp_path / "a2a.pub"
+    public_key.write_text(RSAKeyPair.generate().public_key, encoding="utf-8")
+    settings = GCP if identity == "gcp" else A2ASettings(public_key_file=str(public_key))
+    verifier = build_verifier(settings, Specialist.REFUNDS)
+    assert isinstance(verifier, StrictJWTVerifier)
+    assert verifier.algorithm == "RS256"
+    assert verifier.audience == settings.audience(Specialist.REFUNDS)

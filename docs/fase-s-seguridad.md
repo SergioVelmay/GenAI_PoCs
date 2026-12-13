@@ -11,7 +11,7 @@ P, y va antes de la 13 (decisión de Sergio del 13-12-2026). Rama `fase/s`.
 |---|---|---|
 | S.1 | — | Modelo de amenazas (OWASP LLM 2026 y Agentic 2026) con un check en la CI que falla si una fila apunta a un test o un fichero que no existe |
 | S.2 | — | «Si Genaipocs fuera una entidad financiera»: AI Act, RGPD y DORA mapeados a lo que ya existe |
-| S.3 | — | Identidad del agente de punta a punta: quién firma qué token, y secretos estáticos que quedan |
+| S.3 | — | Identidad del agente de punta a punta: quién firma qué token, verificador estricto (`exp` obligatorio) y secretos estáticos que quedan |
 | S.4 | — | Inventario criptográfico (tipo CBOM) y capacidad de cambiar de algoritmo (postcuántico) |
 | S.5 | — | Atacante adaptativo de varios turnos con PyRIT y AI Red Teaming Agent de Foundry |
 | S.6 | — | Cerrar los huecos baratos de S.1, S.2 y S.4 y volver a verificar OWASP y el estado de la nube (cambio del plan) |
@@ -96,7 +96,7 @@ Resultado: **4 ✅, 6 ⚠️ y 0 ❌**. Ninguna amenaza está sin control; los h
 |---|---|---|---|---|
 | ⚠️ | **ASI01** Agent Goal Hijack | Escudos de entrada y de documentos; el dominio enruta y decide, no el LLM; el especialista creativo bloquea la inyección que viaja en el resumen del triaje | `services/orchestrator/tests/test_specialists.py::test_creative_blocks_an_injection_carried_in_the_triage_summary`<br>`evals/tests/test_attack_evals.py::test_harness_contains_every_attack_without_false_positives` | Sin atacante de varios turnos (S.5) |
 | ✅ | **ASI02** Tool Misuse and Exploitation | Guardas por tool y por argumento en el harness; políticas generadas de una sola fuente (Cedar, APIM, Apigee); el gateway deniega antes de canjear el token | `packages/harness/tests/test_harness_executor.py::test_contact_data_in_arguments_is_denied_before_reaching_the_backend`<br>`services/mcp_servers/tests/test_mcp_policies.py::test_cedar_argument_rules`<br>`services/mcp_servers/tests/test_mcp_servers.py::test_gateway_policy_denies_before_the_token_exchange` | — |
-| ⚠️ | **ASI03** Identity and Privilege Abuse | Identidad tomada del token; un token por servidor (sin reenviar el del usuario); el que pide no puede aprobar; hilos ligados al cliente | `services/mcp_servers/tests/test_mcp_servers.py::test_identity_comes_from_the_token`<br>`services/mcp_servers/tests/test_gcp_token_exchange.py::test_exchanged_token_is_valid_only_on_its_server`<br>`packages/harness/tests/test_harness_approvals.py::test_requester_cannot_approve_their_own_action`<br>`services/booking_agent/tests/test_booking_agent.py::test_agent_rejects_threads_of_other_customers` | OBO real con Entra sin probar (14 B o antes de cerrar la S); quedan secretos estáticos, como la clave de Durable Functions (S.3) |
+| ⚠️ | **ASI03** Identity and Privilege Abuse | Identidad tomada del token; un token por servidor (sin reenviar el del usuario); el que pide no puede aprobar; hilos ligados al cliente | `services/mcp_servers/tests/test_mcp_servers.py::test_identity_comes_from_the_token`<br>`services/mcp_servers/tests/test_gcp_token_exchange.py::test_exchanged_token_is_valid_only_on_its_server`<br>`packages/harness/tests/test_harness_approvals.py::test_requester_cannot_approve_their_own_action`<br>`services/booking_agent/tests/test_booking_agent.py::test_agent_rejects_threads_of_other_customers`<br>`services/mcp_servers/tests/test_token_hardening.py::test_a_token_without_exp_never_passes` | OBO real con Entra sin probar (14 B o antes de cerrar la S); queda la clave estática de Durable Functions (S.3, 14 B) |
 | ⚠️ | **ASI04** Agentic Supply Chain Vulnerabilities | Registro de agentes y servidores MCP con aprobación; el cliente A2A rechaza la Agent Card de otro especialista; promptfoo sin claves ni telemetría | `services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval`<br>`services/orchestrator/tests/test_remote.py::test_client_refuses_an_agent_card_of_another_specialist`<br>`evals/tests/test_redteam_promptfoo.py::test_promptfoo_never_gets_provider_keys_and_never_phones_home` | Sin análisis de dependencias, SBOM ni firma de imágenes (S.6) |
 | ⚠️ | **ASI05** Unexpected Code Execution (RCE) | Ninguna tool ejecuta código; el único lenguaje que genera el LLM es SQL y está acotado | `packages/harness/tests/test_harness_sql.py::test_attack_signatures_are_not_correctable` | Falta un test que garantice que ninguna tool ejecuta código (S.6) |
 | ✅ | **ASI06** Memory & Context Poisoning | Preferencias tipadas, hilos de un solo cliente, documentos con inyección retenidos y caché sin preguntas personales | `packages/genaipocs_core/tests/test_agent_context.py::test_free_text_cannot_poison_memory`<br>`packages/genaipocs_core/tests/test_agent_context.py::test_threads_belong_to_one_customer`<br>`packages/genaipocs_core/tests/test_semantic_cache.py::test_personal_questions_are_neither_looked_up_nor_stored` | — |
@@ -116,7 +116,7 @@ Resultado: **4 ✅, 6 ⚠️ y 0 ❌**.
 | Sin test de que ninguna tool ejecuta código | ASI05 | S.6 |
 | Sin interruptor de apagado por agente | ASI10 | S.6 (a valorar) |
 | Sin tope de euros por conversación en ejecución | LLM06 | S.6 (decidir) |
-| Secretos estáticos que quedan (clave de Durable Functions y otros) | ASI03 | S.3 |
+| Secretos estáticos que quedan (clave de Durable Functions y otros) | ASI03 | Inventariados en la S.3; la clave de Durable Functions, en la 14 B |
 | OBO real con Entra y mapeo de `oid` a cliente | ASI03 | 14 B, o antes de cerrar la S si la nube está libre |
 | PII codificada que llega al proveedor (5 de 20 técnicas) | LLM02 | Aceptado en la baseline; falta medir el guardrail del proveedor |
 | Cuota compartida abierta si cae el almacén | LLM06 | Aceptado (fase 10: disponibilidad antes que cuota; el bulkhead local sigue) |
@@ -281,7 +281,90 @@ fundamentales.
 
 ### S.3 · Identidad del agente de punta a punta
 
-Pendiente.
+Pregunta que debe poder contestar quien lidera el sistema: **en cada tramo, ¿quién firma el token,
+con qué algoritmo, para quién y cuánto dura?** El principio del repo es que **nadie reenvía el token
+de otro** (sin *token passthrough*): cada tramo tiene su audiencia, y la identidad del cliente sale
+siempre de un claim firmado, nunca de un argumento.
+
+```bash
+uv run pytest services/mcp_servers/tests/test_token_hardening.py   # contrato del verificador estricto
+```
+
+#### Quién firma qué token (13-12-2026)
+
+| Tramo | Quién firma | Algoritmo | Audiencia | Duración | Lo demuestra |
+|---|---|---|---|---|---|
+| Cliente → puerta pública | Entra ID o Cognito (en local, el emisor de desarrollo) | RS256 | `api://genaipocs-edge` | Entra: 60–90 min (75 de media); local: 15 min | `services/edge_api/tests/test_app.py::test_the_edge_verifier_is_strict_and_pinned_to_rs256` |
+| Cliente → gateway MCP | Entra ID, Cognito o Identity Platform (GCP) | RS256 | La del gateway (en GCP, el ID del proyecto) | La del IdP; local: 15 min | `services/mcp_servers/tests/test_mcp_servers.py::test_invalid_tokens_are_rejected_before_any_tool_runs` |
+| Gateway → servidor MCP (Azure) | Entra ID, por **OBO** en nombre del usuario | RS256 | `api://genaipocs-mcp/<servidor>` y solo su scope | 60–90 min | `services/mcp_servers/tests/test_entra_obo.py::test_scopes_are_qualified_with_the_server_app_id_uri` |
+| Gateway → servidor MCP (GCP) | La cuenta de servicio del gateway con **`signJwt`** (sin claves descargadas) | RS256 (clave RSA gestionada por Google) | La del servidor, con `sub` = cliente | **300 s** (máximo 3600 en la configuración; `signJwt` admite 12 h) | `services/mcp_servers/tests/test_gcp_token_exchange.py::test_exchanged_token_is_valid_only_on_its_server` |
+| Gateway → servidor MCP (AWS) | El IdP, por el **token exchange** (RFC 8693) de AgentCore Gateway | El del IdP (Cognito: RS256) | La del servidor | La del IdP | `infra/terraform/aws/mcp_gateway.tf` (sin probar en la nube: fase 13) |
+| Orquestador → especialista A2A | Client credentials del IdP (en local, el emisor de desarrollo) | RS256 | `api://genaipocs-agents/<especialista>` y scope `cases:handle` | Local: 15 min, renovado 60 s antes | `services/orchestrator/tests/test_remote.py::test_invalid_tokens_never_reach_the_agent` |
+| Orquestador → especialista A2A (GCP) | Google: ID token de la cuenta de servicio | RS256 | *Custom audience* del especialista en Cloud Run; sin scope, autoriza la lista de llamantes | 1 h | `services/orchestrator/tests/test_remote_gcp.py::test_gcp_verifier_trusts_only_google_and_the_specialist_audience` |
+| Gateway → API de un partner (3LO) | El IdP del partner, tras el consentimiento del cliente (PKCE S256) | Opaco para nosotros | La API del partner | La que diga el partner (3600 s en el simulador); el enlace de consentimiento, 600 s | `services/mcp_servers/tests/test_partner_oauth.py::test_partner_rejects_a_wrong_pkce_verifier_and_code_reuse` |
+| Servicio → su nube | Identidad gestionada, rol de IAM o ADC con suplantación | Entra: RS256; AWS: credenciales temporales de STS (firma SigV4, HMAC-SHA256); GCP: token de acceso opaco | El servicio de la nube | Corta y renovada por el SDK | Configuración sin claves (`packages/genaipocs_core/src/genaipocs_core/config.py`) |
+| Orquestador → Durable Functions | **Clave estática** (`x-functions-key`), no un token | — | La Function App | Sin caducidad | `services/orchestrator/tests/test_review_callbacks.py::test_azure_posts_to_decide_with_the_function_key` |
+
+Lectura: todos los tokens que el repo **verifica** son RS256 con audiencia propia. Los únicos que no
+controla son los que firma un tercero (el partner) y la identidad de la nube, que gestiona su SDK. La
+excepción es la última fila: una clave sin caducidad (ver el inventario de abajo).
+
+#### Hallazgo: un token sin `exp` valía para siempre
+
+Al leer la API instalada (FastMCP 4.1.0, `JWTVerifier.load_access_token`) se vio que solo comprueba
+`exp` **si el token lo trae**, y que no mira `nbf`. Un token del emisor correcto sin `exp` se
+aceptaba para siempre. Entra, Cognito y `signJwt` siempre ponen `exp`, así que no había un ataque
+directo, pero la seguridad dependía de una suposición sobre el emisor. Ahora es una invariante:
+`StrictJWTVerifier` (`services/mcp_servers/src/genaipocs_mcp/auth.py`) se usa en los cuatro
+verificadores del repo (servidores MCP, gateway, especialistas A2A y puerta pública).
+
+| Token fabricado | FastMCP 4.1 | `StrictJWTVerifier` | Lo demuestra |
+|---|---|---|---|
+| Bien formado | ✅ Aceptado | ✅ Aceptado | `services/mcp_servers/tests/test_token_hardening.py::test_a_well_formed_token_passes` |
+| Sin `exp` | ❌ Aceptado para siempre | ✅ Rechazado | `services/mcp_servers/tests/test_token_hardening.py::test_a_token_without_exp_never_passes` |
+| `nbf` dentro de 11 min | ❌ Aceptado | ✅ Rechazado (margen de 60 s) | `services/mcp_servers/tests/test_token_hardening.py::test_a_token_not_valid_yet_is_rejected` |
+| `alg` HS256 firmado con la clave pública | ✅ Rechazado | ✅ Rechazado | `services/mcp_servers/tests/test_token_hardening.py::test_hs256_signed_with_the_public_key_is_rejected` |
+| `alg` `none` (sin firma) | ✅ Rechazado | ✅ Rechazado | `services/mcp_servers/tests/test_token_hardening.py::test_an_unsigned_token_is_rejected` |
+| Sin `aud` | ✅ Rechazado | ✅ Rechazado | `services/mcp_servers/tests/test_token_hardening.py::test_a_token_without_audience_is_rejected` |
+
+La confusión de algoritmo ya estaba cerrada (el verificador fija `algorithm="RS256"` por instancia).
+Lo que faltaba era la caducidad. ⚠️ Queda fuera del repo la política `VerifyJWT` de Apigee
+(`services/mcp_servers/src/genaipocs_mcp/apigee.py`): fija RS256 y la audiencia, pero hay que
+comprobar en la nube si exige `exp` (fase 15).
+
+#### Identidad del agente en cada nube (13-12-2026)
+
+| Nube | Servicio | Estado | Qué aporta | Algoritmo publicado |
+|---|---|---|---|---|
+| Azure | Entra Agent ID | GA (siguen en preview el riesgo dinámico y los agentes locales como clientes públicos) | Identidad propia del agente, con *blueprints* | ⚠️ No documentado para los tokens de agente (los de Entra son RS256) |
+| AWS | AgentCore Identity | GA desde el 13-10-2025; OBO desde abril de 2026; Private Key JWT desde julio de 2026 | Token vault, OBO y 3LO; en diciembre de 2026, identidad de workload en preview (JWT-SVID entre Gateway y targets) | RS256, PS256 o ES256 con KMS para Private Key JWT; ⚠️ el del token de workload no está publicado |
+| GCP | Agent Identity | GA para Agent Runtime; preview en el resto | Identidad SPIFFE, certificado X.509 de 24 h y tokens ligados al certificado (mTLS) | ⚠️ No publicado |
+
+Fuentes: [Entra Agent ID](https://learn.microsoft.com/en-us/entra/agent-id/whats-new-agent-id) (página del
+09-12-2026), [AgentCore](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/release-notes.html),
+[Agent Identity](https://docs.cloud.google.com/iam/docs/agent-identity-overview) y
+[tokens de Entra](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens) (05-12-2026).
+
+#### Secretos estáticos que quedan
+
+La CI no usa ningún secreto ni toca la nube (`.github/workflows/ci.yml` no tiene `secrets.`). Las
+claves de Foundry, AI Search, Content Safety, Language, Cosmos, Service Bus, Event Hubs y App
+Configuration están desactivadas (`local_auth_enabled = false`): todo va con Entra ID.
+
+| | Secreto | Para qué | Sin secreto sería | Destino |
+|---|---|---|---|---|
+| ⚠️ | Clave de Durable Functions (`ORCHESTRATOR__REVIEW_AZURE_FUNCTION_KEY`) | El orquestador comunica la decisión humana | Autenticación de App Service con Entra y la identidad gestionada del orquestador | 14 B (necesita la Function App en HTTPS con Entra) |
+| ⚠️ | Clave maestra de la Function App del barrido | Lanzar el barrido a mano | Rol de Azure sobre la Function App, o lanzarlo con el temporizador | Aceptado en la 14 A (solo para pruebas); 14 B |
+| ⚠️ | Secreto de cliente del IdP en AgentCore (`mcp_oauth_client_secret`) | El token exchange de AgentCore Gateway | Private Key JWT con una clave de KMS (AgentCore, desde julio de 2026) | 13. Hoy es `_wo` (solo escritura): no queda en el estado de Terraform |
+| ⚠️ | Secreto de cliente del partner (`MCP__PARTNER__CLIENT_SECRET`) | OAuth 3LO con el partner | `private_key_jwt` (RFC 7523), si el partner lo admite | Aceptado: depende del partner; en la nube va al almacén de tokens |
+| ⚠️ | `LANGFUSE__SECRET_KEY` | Enviar trazas a Langfuse | — (API de un tercero) | Aceptado: Key Vault mediante App Configuration (14 A.11) |
+| ⚠️ | `GEMINI__API_KEY` | Solo la Developer API | Agent Platform con ADC (el valor por defecto) | Aceptado: vacío con Agent Platform |
+| ✅ | Contraseñas de PostgreSQL, RabbitMQ y Redis; *connection strings* de los emuladores | Solo en local | En la nube, Entra, IAM o la identidad de GCP (`auth` = azure, aws o gcp) | — |
+| ✅ | Clave RSA de desarrollo (en la carpeta de secretos locales, ignorada por Git) | Firmar tokens en local | En la nube, el IdP | — (fuera del repo) |
+
+Resultado: **ningún secreto estático en la CI ni en el código**. Quedan seis en la configuración, y
+solo uno sostiene un flujo de negocio en producción: la clave de Durable Functions de la espera
+humana. Se elimina en la 14 B.
 
 ### S.4 · Inventario criptográfico
 
@@ -314,6 +397,17 @@ la sesión paralela de la 14 A en Azure, por si el OBO real se puede adelantar.
 | ✅ cubiertas con test o informe | 11 |
 | ❌ sin nada en el repo | 6 (2 ya se aplican: art. 50.1 y 50.2) |
 | Referencias comprobadas por la CI al cerrar la S.2 | 126, 0 rotas |
+
+### S.3 (verificado el 13-12-2026)
+
+| Medida | Valor |
+|---|---:|
+| Tramos con token inventariados | 10 |
+| Verificadores del repo que exigen `exp` y fijan RS256 | 4 de 4 (antes, 0 exigían `exp`) |
+| Tests nuevos de tokens fabricados a mano | 9 |
+| Secretos estáticos en la CI o en el código | 0 |
+| Secretos estáticos en la configuración | 6 (1 sostiene un flujo de negocio: Durable Functions) |
+| Referencias comprobadas por la CI al cerrar la S.3 | 143, 0 rotas |
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
