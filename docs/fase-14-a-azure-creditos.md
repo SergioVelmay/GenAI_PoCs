@@ -481,6 +481,22 @@ uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml --apply \
   --apply-log .tmp/apply-rehydrate.log --report .tmp/rehydrate.md
 ```
 
+#### Cierre: borrar, levantar y volver a borrar (13-12-2026)
+
+Orden aprobado por Sergio, con la PR de la 14 A fusionada. Cada `plan` y cada `apply`, revisados
+uno a uno (regla 7):
+
+| Paso | Cómo | Qué se mide |
+|---|---|---|
+| A. Borrado con el barrido | `apply` solo de etiquetas (`ephemeral_expires_on` a hoy); la siguiente ejecución horaria del barrido (flag `sweeper-apply` encendido) borra | Tiempo de la red de seguridad hasta borrar de verdad |
+| A'. Terraform al día | `plan` con `search/vector_db/event_log_enabled = false`: el *refresh* quita lo borrado y enseña lo huérfano | Lo que el barrido deja sin limpiar para Terraform |
+| Comprobación | `checkNameAvailability` y borrado suave de los tres servicios | Si los nombres vuelven a estar libres |
+| B. Levantar | `rehydrate.py --apply` con `APP_CONFIG__ENDPOINT` y sin `.env`; el `apply` es su paso manual | RTO por paso y por recurso |
+| C. Borrado con Terraform | `*_enabled = false` + `plan` + `apply`, y así se queda | Tiempo de borrado por recurso, frente al barrido |
+
+Después, las alertas de log pasan a 15 min (`apply` aparte) y el coste pasivo se confirma con el
+primer día UTC completo sin la capa efímera.
+
 ### 14 A.11 · Configuración y secretos del entorno (cambio del plan)
 
 Decisión de Sergio (12-12-2026): la gestión de configuración y secretos se planifica, prueba e
