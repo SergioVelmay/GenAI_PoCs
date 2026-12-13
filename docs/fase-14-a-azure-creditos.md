@@ -1037,8 +1037,8 @@ ejecuciones y el coste de una sola ejecución es orientativo.
 
 **Pendiente de la subfase:** calibrar el juez de agentes
 (`rag_evals.agent_calibration judge --budget-eur 5` y `agreement`) en cuanto estén las etiquetas
-de Sergio en `evals/calibration/agents-labels-v1.csv`. **Fecha límite: domingo 13-12-2026**
-(decisión de Sergio: recordárselo al cerrar cada subfase hasta que esté).
+de Sergio en `evals/calibration/agents-labels-v1.csv`. ✅ Hecho el 12-12-2026: el juez pasa a gate
+con kappa 0,73 en un conjunto nuevo ([la calibración](#calibración-del-juez-de-agentes-14-a6-medido-el-12-12-2026)).
 
 **Gasto de la subfase:** ~0,25 € de tokens (demo de contexto, dos pasadas de ataques). Content
 Safety y Language F0 y el almacén de memoria: 0 € en reposo.
@@ -1121,12 +1121,12 @@ El primer trozo llega en la mitad (o la quinta parte) del tiempo total. Falta me
 **La prueba de `429`** se hizo en la 14 A.8 (decisión de Sergio del 11-12-2026), con la cuota de
 luna bajada mientras duraba: [resultados](#14-a8-medido-el-11-12-2026).
 
-**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
-13-12-2026**.
+**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes. Hecho el 12-12-2026: ver
+[la calibración](#calibración-del-juez-de-agentes-14-a6-medido-el-12-12-2026).
 
 **Gasto de la subfase:** ~0,41 € de tokens (dos pasadas de la eval multi-agente, flujo asíncrono
-con 12 emails, streaming y embeddings). Function App, colas y observabilidad: ~0 € en reposo
-(confirmar en Cost Management en la 14 A.9).
+con 12 emails, streaming y embeddings). En reposo (Cost Management, 13-12): Function App y colas
+~0 €, pero el Storage de Durable 0,03 €/día por el sondeo y las dos alertas 0,084 €/día.
 
 ### 14 A.8 (medido el 11-12-2026)
 
@@ -1233,12 +1233,12 @@ propaga al usuario. El adaptador usa `retry-after-ms` antes que `retry-after`, c
 Teaming Agent de Foundry o promptfoo con Azure: código nuevo o paquetes nuevos) y drift por
 embeddings (no existe en el repo). Y Foundry Tracing con claves (decisión de Sergio).
 
-**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes; **fecha límite: domingo
-13-12-2026**.
+**Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes. Hecho el 12-12-2026: ver
+[la calibración](#calibración-del-juez-de-agentes-14-a6-medido-el-12-12-2026).
 
 **Gasto de la subfase:** ~0,30 € de tokens (respuestas y juez del edge ~0,20 €, 32 respuestas del
 agente de Foundry y sus 4 evaluaciones, la prueba de `429`). Azure ML Basic, Key Vault y su
-Storage: ~0 € en reposo (confirmar en Cost Management en la 14 A.9).
+Storage: 0,001 €/día en reposo (Cost Management, 13-12).
 
 ### 14 A.9 (medido el 11-12-2026)
 
@@ -1308,10 +1308,35 @@ recurso.
 - La API de consultas de Cost Management limita mucho (`429` tras 2–3 consultas seguidas): el
   script reintenta con la cabecera de espera.
 
-**Pendiente de la subfase:** repetir la consulta el 13-12 (tokens del 09-12 al 11-12, Function
-Apps, Log Analytics y Azure ML, creados el 10 y 11-12; el 12-12 los tokens de esos días aún no
-habían llegado) y cerrar la tabla de costes; la prueba del modo presupuesto y la limpieza de lo
-de pago, cuando Sergio decida; la 14 A.10 y la 14 A.11.
+**Coste real, segunda consulta** (13-12-2026, datos hasta el 12-12 a ~18:00 UTC; el día 12 se
+escala a 24 h para el pasivo):
+
+| Recurso | Pasivo medido | Estimado antes | Qué pasó |
+|---|---:|---:|---|
+| Dos alertas de log cada 5 min | 0,084 €/día (0,042 por regla) | ~0,05 €/día | ⚠️ +68 %: ~2,5 € al mes solo por evaluar |
+| Storage de la Function App de Durable | 0,03 €/día | ~0 | ⚠️ Las transacciones del sondeo de Durable (`Class 2 Operations`) sin ningún caso: ~1 € al mes |
+| Barrido (Function App + Storage) | 0,007 €/día | ~0 | ✅ ~0,2 € al mes; algo de tiempo de ejecución fuera de la cuota gratuita |
+| Log Analytics (ingesta) | 0,004 €/día | 0 | ✅ Sin pruebas, casi nada; el día de las pruebas de la 14 A.8, 0,25 € |
+| Azure ML (Storage y Key Vault propios) | 0,001 €/día | ~0 | ✅ |
+| Function App de la revisión, App Configuration Free, Key Vault, Service Bus | < 0,001 €/día | 0 | ✅ |
+
+| Tokens de Foundry | Real | Medidor del repo | Diferencia |
+|---|---:|---:|---:|
+| 10-12 (14 A.7 y demo de contexto) | 0,65 € | ~0,48 € | ⚠️ +35 % (reparto por día aproximado: el día de uso es UTC) |
+| 11-12 (14 A.8) | 0,32 € | ~0,30 € | ✅ +6 % |
+| 12-12 (calibración del juez y A/B) | 1,10 € | 1,07 € | ✅ +3 % |
+
+- Desde la 14 A.4 el medidor cuenta la escritura en caché: el +17 % del 08-12 baja a +3–6 % en
+  los días con todas las ejecuciones medidas. La diferencia del 10-12 no se puede atribuir con
+  estos datos: el día de Cost Management es UTC y no todas las pruebas de ese día pasaron por un
+  CLI con medidor.
+- **Pasivo total con todo encendido: ~3,4 €/día** (AI Search 2,10, Event Hubs 0,62, PostgreSQL
+  0,54, alertas 0,08, Durable 0,03). Sin la capa efímera (lo que el barrido borraría), ~0,13 €/día.
+- **Acumulado del 01 al 12-12: 24,02 €** (tokens 10,10; AI Search 8,84; Event Hubs 2,50;
+  PostgreSQL 2,10; observabilidad 0,40; el resto, 0,08).
+
+**Pendiente de la subfase:** la limpieza de lo de pago y la medida real del RTO de la 14 A.10,
+cuando Sergio decida (con la PR fusionada; respaldo: el barrido del 31-12).
 
 **Pendiente de la fase (desde la 14 A.6):** calibrar el juez de agentes. Hecho el 12-12-2026: ver
 [la calibración](#calibración-del-juez-de-agentes-14-a6-medido-el-12-12-2026).
@@ -1525,10 +1550,10 @@ solo por existir; **activo** = por operación.
 | Recurso | Pasivo (€/día) | Activo | Fuente | Decisión para 13, 14 B y 15 |
 |---|---|---|---|---|
 | Grupo de recursos, presupuesto, roles | 0 | — | Precio público | Capa base |
-| Service Bus Basic | 0 | Por millón de operaciones | Precio público (pendiente de medir) | Capa base |
-| Storage LRS (vacío) | ~0 | Por GB y por operación | Precio público (pendiente de medir) | Capa base |
-| Foundry (cuenta y proyecto) | 0 | — | Precio público (pendiente de medir) | Se puede dejar entre sesiones |
-| Despliegues Data Zone Standard (`luna`, `terra`, `sol`, embeddings) | 0 | Por token (tabla de precios de la 14 A.2); la escritura en caché del juez cuesta más que su entrada | Medido: 8,03 € reales el 08-12 frente a ~6,8 € estimados (+17 %) | Se pueden dejar: sin uso no cobran |
+| Service Bus Basic | 0 | Por millón de operaciones: < 0,001 € al día con las pruebas | Medido en Cost Management (13-12) | Capa base |
+| Storage LRS (vacío) | ~0 (< 0,001 medido) | Por GB y por operación | Medido en Cost Management (13-12) | Capa base |
+| Foundry (cuenta y proyecto) | 0 (medido: solo cobran los tokens) | — | Medido en Cost Management (13-12) | Se puede dejar entre sesiones |
+| Despliegues Data Zone Standard (`luna`, `terra`, `sol`, embeddings) | 0 | Por token (tabla de precios de la 14 A.2); la escritura en caché del juez cuesta más que su entrada | Medido: 8,03 € el 08-12 frente a ~6,8 € (+17 %, antes de contar la escritura en caché); 1,10 € el 12-12 frente a 1,07 € del medidor (+3 %) | Se pueden dejar: sin uso no cobran |
 | AI Search Basic (`francecentral`) | **2,10** (medido; 2,21 de precio público) | Incluye indexer, skillset y Semantic Ranker gratuito (1.000 consultas/mes) | Medido en Cost Management (14 A.9) | Efímero en 13, 14 B y 15: es el recurso pasivo más caro hasta ahora |
 | Document Intelligence F0 | 0 | 500 páginas/mes gratis (2 primeras de cada documento) | Precio público | Se puede dejar |
 | Event Grid (system topic) | 0 | 100.000 operaciones/mes gratis | Precio público | Se puede dejar |
@@ -1539,16 +1564,17 @@ solo por existir; **activo** = por operación.
 | Azure Language F0 | 0 | 5.000 registros de texto/mes gratis (corta con `429`) | Precio público | Se puede dejar; uno F0 por suscripción |
 | Almacén de memoria de Foundry (preview) | 0 | Tokens de `luna` y embeddings solo con `update_memories` (aquí no se usa) | Medido: escritura directa sin coste visible | Se puede dejar |
 | `model-router` | 0 | 0,14 €/M de entrada + el modelo elegido | Medido: 0,0106 € en 20 emails | Se queda durante la 14 A (sin uso no cobra); en 13, 14 B y 15, solo si se mide: no aporta frente al heurístico |
-| Colas del orquestador y de la revisión (Service Bus Basic, 9 colas) | 0 | Por millón de operaciones | Precio público; Cost Management en la 14 A.9 | Capa base |
-| Function App Flex Consumption (Durable Functions) | 0 (escala a cero, sin instancias siempre listas) | Por GB·s y ejecución, con cuota gratuita mensual | Precio público; Cost Management en la 14 A.9 | Se puede dejar |
-| Storage de la Function App (paquete y *task hub* de Durable) | ~0 | Transacciones: Durable sondea sus colas aunque no haya casos | Pendiente de medir en Cost Management (14 A.9) | Se puede dejar si el sondeo sale en céntimos |
-| Log Analytics + Application Insights (tope 0,5 GB/día) | 0 | Por GB ingerido (los primeros 5 GB al mes, gratis) | Precio público; Cost Management en la 14 A.9 | Desde la primera subfase de cómputo en 13, 14 B y 15 (cambio del plan del 11-12-2026) |
-| Dos alertas de log (cada 5 min) y grupo de acciones | ~0,05 (estimado) | — | Precio público (por regla y frecuencia); Cost Management en la 14 A.9 | Con la observabilidad |
+| Colas del orquestador y de la revisión (Service Bus Basic, 9 colas) | 0 | Por millón de operaciones | Medido en Cost Management (13-12): < 0,001 €/día | Capa base |
+| Function App Flex Consumption (Durable Functions) | 0 (medido: escala a cero, sin instancias siempre listas) | Por GB·s y ejecución, con cuota gratuita mensual | Medido en Cost Management (13-12) | Se puede dejar |
+| Storage de la Function App (paquete y *task hub* de Durable) | **0,03** (medido) | Transacciones: Durable sondea sus colas aunque no haya casos (`Class 2 Operations`) | Medido en Cost Management (13-12) | ~1 € al mes: se puede dejar en la 14 A; en 13, 14 B y 15 (10 € por fase), se borra con la sesión |
+| Log Analytics + Application Insights (tope 0,5 GB/día) | 0,004 (medido) | Por GB ingerido: 0,25 € el día de las pruebas de la 14 A.8 | Medido en Cost Management (13-12) | Desde la primera subfase de cómputo en 13, 14 B y 15 (cambio del plan del 11-12-2026) |
+| Dos alertas de log (cada 5 min) y grupo de acciones | **0,084** (medido; 0,042 por regla; ~0,05 estimado) | — | Medido en Cost Management (13-12) | Con la observabilidad; en 13, 14 B y 15, valorar 15 min de frecuencia (cobra por evaluación) |
 | Telemetría de la PoC en Application Insights | — | ~1,3 KB por span (~18 KB por caso asíncrono); métricas según el intervalo | Medido en la 14 A.8 (382 KB en 5 rondas) | Muestrear solo con tráfico real |
-| Azure ML Basic (workspace, Key Vault, Storage y su Application Insights) | ~0 | Operaciones de Key Vault y Storage al registrar runs | Precio público; Cost Management en la 14 A.9 | Se puede dejar; MLflow sin plugin |
+| Azure ML Basic (workspace, Key Vault, Storage y su Application Insights) | 0,001 (medido) | Operaciones de Key Vault y Storage al registrar runs | Medido en Cost Management (13-12) | Se puede dejar; MLflow sin plugin |
 | Evaluación continua de Foundry (10 %, 60 por hora) | 0 | Tokens del juez por evaluación | Medido: 4 evaluaciones con 32 respuestas | Con tope de muestreo siempre |
 | Juez online del edge (`gpt-5.6-sol`) | 0 | 1,5–3,0 € por 1.000 evaluaciones | Medido en la 14 A.8 | 5 % de muestreo: +8–10 % sobre el coste de responder |
-| Barrido de la red de seguridad (Flex Consumption + Storage sin claves) | ~0 | 24 ejecuciones al día, dentro de la cuota gratuita | Precio público; Cost Management el 13-12 | Capa base en las tres nubes: se deja siempre |
+| Barrido de la red de seguridad (Flex Consumption + Storage sin claves) | 0,007 (medido) | 24 ejecuciones al día; algo de tiempo de ejecución fuera de la cuota gratuita | Medido en Cost Management (13-12) | Capa base en las tres nubes: se deja siempre (~0,2 € al mes) |
+| App Configuration Free + Key Vault (14 A.11) | 0 (medido) | Key Vault por 10.000 operaciones; App Configuration Free, 1.000 peticiones al día | Medido en Cost Management (13-12) | Capa base: configuración y secretos de cada entorno |
 
 ## 4. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
