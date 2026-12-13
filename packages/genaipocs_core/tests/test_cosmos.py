@@ -131,7 +131,9 @@ def test_sql_of_each_mode() -> None:
         "SELECT TOP 5 c.id, c.text, c.metadata, VectorDistance(c.embedding, @embedding) AS score"
         " FROM c WHERE A ORDER BY VectorDistance(c.embedding, @embedding)"
     )
-    assert "FullTextScore(c.text_en, @terms) AS score" in one_language
+    # FullTextScore solo en ORDER BY RANK: proyectado, Cosmos da 400 (14 A.5).
+    assert "AS score" not in one_language
+    assert one_language.endswith("ORDER BY RANK FullTextScore(c.text_en, @terms)")
     assert "WHERE A AND (FullTextContainsAny(c.text_en, @terms))" in one_language
     assert two_languages.endswith(
         "ORDER BY RANK RRF(FullTextScore(c.text_es, @terms), FullTextScore(c.text_en, @terms))"
@@ -153,16 +155,17 @@ def test_query_terms_drop_syntax_and_repetitions() -> None:
     ]
 
 
-async def test_bm25_by_language_projects_the_bm25_score() -> None:
-    container = FakeContainer([item("refund-en::0000") | {"score": 3.5}])
+async def test_bm25_by_language_ranks_by_bm25_without_projecting_it() -> None:
+    container = FakeContainer([item("refund-en::0000"), item("refund-en::0001")])
     results = await retrieval(container).search(
         "refund policy", mode="bm25", top_k=3, filters={"language": "en"}, scope=AccessScope()
     )
     sql, parameters, _ = container.queries[0]
-    assert "FullTextScore(c.text_en, @t0, @t1) AS score" in sql
+    assert sql.endswith("ORDER BY RANK FullTextScore(c.text_en, @t0, @t1)")
+    assert "AS score" not in sql
     assert {"name": "@t1", "value": "policy"} in parameters
     assert {"name": "@acls", "value": ["public"]} in parameters
-    assert [r.score for r in results] == [3.5]
+    assert [r.score for r in results] == pytest.approx([1 / 61, 1 / 62])
 
 
 async def test_ranked_modes_without_score_use_the_position() -> None:

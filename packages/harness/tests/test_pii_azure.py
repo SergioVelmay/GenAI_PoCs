@@ -130,7 +130,8 @@ def test_request_asks_for_codepoints_explicit_categories_and_no_redacted_copy() 
     assert parameters["stringIndexType"] == "UnicodeCodePoint"
     assert parameters["piiCategories"] == list(ENTITIES)
     assert parameters["loggingOptOut"] is True
-    assert parameters["redactionPolicies"] == [{"policyKind": "noMask"}]
+    # La API GA da 400 sin una política por defecto (14 A.6).
+    assert parameters["redactionPolicies"] == [{"policyKind": "noMask", "isDefault": True}]
     assert fake.body["analysisInput"]["documents"] == [
         {"id": "1", "language": "en", "text": "hola, una consulta"}
     ]

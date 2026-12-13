@@ -13,5 +13,5 @@
 ## Reglas
 
 - [ ] Sin secretos ni `.env`; sin nombres de empresas reales ni marcas de terceros
-- [ ] Lo que tiene coste va en dry-run por defecto o con `--budget-usd`; lo aplazado, en `docs/pendientes-cloud.md`
+- [ ] Lo que tiene coste va en dry-run por defecto o con `--budget-eur`; lo aplazado, en `docs/pendientes-cloud.md`
 - [ ] Docs de la fase, `.env.example` y prompts (versión y candado) al día si aplica

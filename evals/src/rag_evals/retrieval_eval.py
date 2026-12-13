@@ -6,6 +6,11 @@ Uso (desde la raiz del repo):
 Búsqueda dentro de la base de datos (pasada 4.P, coste 0 con Docker y el emulador de Cosmos):
     uv run python -m rag_evals.retrieval_eval --engine native --engine pgvector --engine cosmos
     → evals/reports/retrieval-databases.{md,json} (el baseline de la CI no cambia)
+
+La misma comparativa en la nube (14 A.5), contra el índice que ya cargó el indexer (no crea ni
+borra nada) y con los embeddings de esa ingesta:
+    uv run python -m rag_evals.retrieval_eval --engine azure-pgvector --engine azure-cosmos
+    → evals/reports/azure/retrieval-databases-<índice>.{md,json} (POSTGRES__VECTOR_INDEX)
 """
 
 import argparse
@@ -44,7 +49,18 @@ from retrieval.bootstrap import build_local_service, load_synthetic
 from retrieval.settings import RetrievalSettings
 
 Engine = Literal[
-    "native", "llamaindex", "pgvector", "cosmos", "azure", "azure-semantic", "gcp", "gcp-semantic"
+    "native",
+    "llamaindex",
+    "pgvector",
+    "cosmos",
+    "azure",
+    "azure-semantic",
+    "gcp",
+    "gcp-semantic",
+    "azure-pgvector",
+    "azure-cosmos",
+    "aws-pgvector",
+    "gcp-pgvector",
 ]
 type Cloud = Literal["azure", "aws", "gcp"]
 LOCAL_ENGINES: tuple[Engine, ...] = ("native", "llamaindex")
@@ -57,8 +73,26 @@ ENGINE_CLOUD: dict[Engine, Cloud] = {
     "azure-semantic": "azure",
     "gcp": "gcp",
     "gcp-semantic": "gcp",
+    "azure-pgvector": "azure",
+    "azure-cosmos": "azure",
+    "aws-pgvector": "aws",
+    "gcp-pgvector": "gcp",
 }
 CLOUD_ENGINES: tuple[Engine, ...] = tuple(ENGINE_CLOUD)
+# Bases de datos gestionadas (14 A.5): el índice `knowledge` que cargó el indexer con los
+# embeddings de su nube (POSTGRES__* y COSMOS__* del entorno). No crean ni borran nada, a
+# diferencia de `pgvector` y `cosmos`, que usan un índice temporal en Docker o el emulador.
+CLOUD_DATABASE_ENGINES: dict[Engine, Literal["pgvector", "cosmos"]] = {
+    "azure-pgvector": "pgvector",
+    "azure-cosmos": "cosmos",
+    "aws-pgvector": "pgvector",
+    "gcp-pgvector": "pgvector",
+}
+CLOUD_EMBEDDING_BACKEND: dict[Cloud, Literal["azure", "bedrock", "gcp"]] = {
+    "azure": "azure",
+    "aws": "bedrock",
+    "gcp": "gcp",
+}
 ENGINE_STRATEGIES: dict[Engine, tuple[RetrievalStrategy, ...]] = {
     "native": ("bm25", "vector", "hybrid", "rerank", "parent-child"),
     "llamaindex": ("bm25", "vector", "hybrid", "rerank", "parent-child", "auto-merge"),
@@ -75,9 +109,16 @@ ENGINE_STRATEGIES: dict[Engine, tuple[RetrievalStrategy, ...]] = {
     "gcp": ("bm25", "vector", "hybrid", "rerank"),
     # Híbrida + VertexRanker integrado en el batch (degrada a RRF en silencio si falla).
     "gcp-semantic": ("hybrid",),
+    # Flexible Server, Aurora y AlloyDB: lo mismo que `pgvector`, con el índice ANN que fije
+    # POSTGRES__VECTOR_INDEX (hnsw, diskann o scann).
+    "azure-pgvector": ("bm25", "vector", "hybrid", "rerank", "parent-child"),
+    "aws-pgvector": ("bm25", "vector", "hybrid", "rerank", "parent-child"),
+    "gcp-pgvector": ("bm25", "vector", "hybrid", "rerank", "parent-child"),
+    # Cosmos DB de verdad: BM25 (`FullTextScore`), DiskANN y RRF (`RANK RRF`).
+    "azure-cosmos": ("bm25", "vector", "hybrid"),
 }
 # Estrategias que planifican la consulta con un LLM (fase 4): solo en la nube y con
-# `--budget-usd`, sobre la busqueda hibrida de cada motor en la nube.
+# `--budget-eur`, sobre la busqueda hibrida de cada motor en la nube.
 LLM_STRATEGIES: tuple[RetrievalStrategy, ...] = (
     "rewrite",
     "hyde",
@@ -91,6 +132,7 @@ REPORTS_DIR = EVALS_DIR / "reports"
 EMBEDDINGS = "hashing-1024"
 CLOUD_EMBEDDINGS: dict[Cloud, str] = {
     "azure": "azure:text-embedding-3-small-1024",
+    "aws": "bedrock:titan-embed-text-v2-1024",
     "gcp": "gcp:gemini-embedding-001-1024",
 }
 
@@ -320,6 +362,13 @@ def llm_reports_dir(provider: LLMProvider) -> Path:
 
 def cloud_settings(corpus: Path, engine: Engine) -> RetrievalSettings:
     # Composición explícita: solo el backend de la nube con los embeddings de su ingesta.
+    if engine in CLOUD_DATABASE_ENGINES:
+        return local_settings(corpus).model_copy(
+            update={
+                "backend": CLOUD_DATABASE_ENGINES[engine],
+                "embeddings": CLOUD_EMBEDDING_BACKEND[ENGINE_CLOUD[engine]],
+            }
+        )
     if ENGINE_CLOUD[engine] == "gcp":
         return local_settings(corpus).model_copy(
             update={
@@ -393,6 +442,7 @@ async def run_retrieval_eval(
                 service = RetrievalService(
                     parts.backend, reranker=parts.reranker or TokenCoverageReranker(), llm=llm
                 )
+                label = run_label(engine, Settings().postgres.vector_index)
                 for strategy in selected:
                     outcomes = await evaluate_service(
                         service,
@@ -401,7 +451,7 @@ async def run_retrieval_eval(
                         top_k=top_k,
                         candidate_k=candidate_k,
                     )
-                    runs.append(summarize(engine, strategy, outcomes, top_k))
+                    runs.append(summarize(label, strategy, outcomes, top_k))
             finally:
                 await parts.aclose()
             continue
@@ -433,9 +483,18 @@ def render_markdown(report: RetrievalReport) -> str:
         f"(sha256 `{report.dataset.corpus_sha256[:12]}`).",
         f"- Corpus indexado: {report.documents} documentos / {report.chunks} chunks; "
         f"embeddings `{report.embeddings}`; top_k={k}, candidate_k={report.candidate_k}.",
-        "- Coste: 0 (todo local). Latencia medida en este equipo, solo orientativa.",
-        "- Limitacion: con embeddings `hashing` las cifras de `vector` validan el arnes, no la "
-        "calidad semantica; BM25 si es una baseline legitima.",
+        *(
+            [
+                "- Coste: 0 (todo local). Latencia medida en este equipo, solo orientativa.",
+                "- Limitacion: con embeddings `hashing` las cifras de `vector` validan el arnes, "
+                "no la calidad semantica; BM25 si es una baseline legitima.",
+            ]
+            if report.embeddings.startswith("hashing")
+            else [
+                "- En la nube (14 A): un embedding por consulta y el coste del servicio. Latencia "
+                "desde este equipo (incluye la red y el embedding de la consulta).",
+            ]
+        ),
         "",
         "## Resumen (preguntas con respuesta)",
         "",
@@ -479,10 +538,22 @@ def render_markdown(report: RetrievalReport) -> str:
     return "\n".join(lines) + "\n"
 
 
-def report_name(engines: Sequence[Engine], *, llm: bool) -> str:
+def run_label(engine: Engine, vector_index: str) -> str:
+    """`azure-pgvector:diskann`: el índice ANN distingue dos ejecuciones sobre la misma base."""
+    if CLOUD_DATABASE_ENGINES.get(engine) == "pgvector":
+        return f"{engine}:{vector_index}"
+    return engine
+
+
+def report_name(engines: Sequence[Engine], *, llm: bool, vector_index: str = "hnsw") -> str:
     """El baseline local (`retrieval`) solo lo escriben los motores en memoria."""
     if llm:
         return "retrieval-llm"
+    if any(CLOUD_DATABASE_ENGINES.get(engine) == "pgvector" for engine in engines):
+        # Cambiar de índice exige reprovisionarlo: una ejecución por índice, sin sobrescribir.
+        return f"retrieval-databases-{vector_index}"
+    if any(engine in CLOUD_DATABASE_ENGINES for engine in engines):
+        return "retrieval-databases"
     if any(engine in DATABASE_ENGINES for engine in engines):
         return "retrieval-databases"
     return "retrieval"
@@ -508,8 +579,18 @@ def _planner(budget: Decimal) -> tuple[LLMPort, CostMeter]:
     from genaipocs_core.config import Settings
 
     settings = Settings()
-    meter = CostMeter(budget_usd=budget, forward_to=build_tracer(settings))
+    meter = CostMeter(
+        budget_eur=budget, rate=settings.costs.exchange_rate(), forward_to=build_tracer(settings)
+    )
     return build_gateway(settings, tracer=meter), meter
+
+
+def _vector_index(engines: Sequence[Engine]) -> str:
+    if not any(engine in CLOUD_DATABASE_ENGINES for engine in engines):
+        return "hnsw"
+    from genaipocs_core.config import Settings
+
+    return Settings().postgres.vector_index
 
 
 def main() -> None:
@@ -521,8 +602,8 @@ def main() -> None:
         "--engine",
         action="append",
         choices=list(ENGINE_STRATEGIES),
-        help="Por defecto, solo los locales. azure* y gcp* consultan la nube (coste); "
-        "una ejecución, una nube.",
+        help="Por defecto, solo los locales. azure*, aws* y gcp* consultan la nube (coste); "
+        "una ejecución, una nube. *-pgvector y azure-cosmos, contra el índice ya cargado.",
     )
     parser.add_argument(
         "--strategy",
@@ -532,7 +613,7 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--candidate-k", type=int, default=20)
     parser.add_argument(
-        "--budget-usd",
+        "--budget-eur",
         type=Decimal,
         help="Activa las estrategias con LLM en los motores de la nube (con coste).",
     )
@@ -542,9 +623,9 @@ def main() -> None:
         cloud = engines_cloud(engines)
     except ValueError as error:
         parser.error(str(error))
-    if args.budget_usd is not None and cloud is None:
-        parser.error("--budget-usd solo tiene sentido con un motor en la nube (azure*, gcp*)")
-    llm, meter = _planner(args.budget_usd) if args.budget_usd is not None else (None, None)
+    if args.budget_eur is not None and cloud is None:
+        parser.error("--budget-eur solo tiene sentido con un motor en la nube (azure*, aws*, gcp*)")
+    llm, meter = _planner(args.budget_eur) if args.budget_eur is not None else (None, None)
     meta, items = load_golden(args.dataset)
     report = asyncio.run(
         run_retrieval_eval(
@@ -562,12 +643,12 @@ def main() -> None:
     json_path, md_path = write_report(
         report,
         args.out or (cloud_reports_dir(cloud) if cloud else REPORTS_DIR),
-        report_name(engines, llm=llm is not None),
+        report_name(engines, llm=llm is not None, vector_index=_vector_index(engines)),
     )
     print(f"Informe: {md_path} y {json_path}")
     if meter is not None:
         snapshot = meter.snapshot()
-        print(f"Coste LLM: {snapshot.cost_usd} USD en {snapshot.calls} llamadas")
+        print(f"Coste LLM: {snapshot.cost_eur} € en {snapshot.calls} llamadas")
     for run in report.runs:
         s = run.overall
         print(

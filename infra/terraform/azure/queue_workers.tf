@@ -10,8 +10,9 @@ locals {
   queue_workers = var.queue_workers_enabled ? 1 : 0
 }
 
+# También sin workers, con orchestrator_queues_enabled (14 A.7, orchestrator_queues.tf).
 resource "azurerm_servicebus_queue" "support_emails" {
-  count                                = local.queue_workers
+  count                                = local.orchestrator_queues_on ? 1 : 0
   name                                 = "support.emails"
   namespace_id                         = azurerm_servicebus_namespace.main.id
   max_delivery_count                   = var.max_deliveries
@@ -25,7 +26,7 @@ resource "azurerm_container_app_environment" "workers" {
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
   # Sin Log Analytics (se cobra por GB ingerido): los logs, en la fase 11 con OpenTelemetry.
-  tags = local.tags
+  tags = local.ephemeral_tags
 
   lifecycle {
     precondition {
@@ -41,7 +42,7 @@ resource "azurerm_container_app" "triage_worker" {
   container_app_environment_id = azurerm_container_app_environment.workers[0].id
   resource_group_name          = azurerm_resource_group.main.name
   revision_mode                = "Single"
-  tags                         = local.tags
+  tags                         = local.ephemeral_tags
 
   # Identidad gestionada: la usan el worker (recibir y publicar) y la regla de escalado.
   identity {

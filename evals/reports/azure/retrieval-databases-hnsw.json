@@ -1,0 +1,541 @@
+{
+  "dataset": {
+    "version": 2,
+    "corpus": "evals/corpus/knowledge.jsonl",
+    "corpus_sha256": "3ac13cba8716c541e1f251740c749519adb1e29022bcd36ce1be136f576d2e7a",
+    "documents": 116,
+    "items": 144,
+    "by_type": {
+      "acl_adversarial": 14,
+      "cross_lingual": 19,
+      "factual": 78,
+      "filtered": 17,
+      "unanswerable": 16
+    }
+  },
+  "top_k": 5,
+  "candidate_k": 20,
+  "embeddings": "azure:text-embedding-3-small-1024",
+  "documents": 116,
+  "chunks": 131,
+  "runs": [
+    {
+      "engine": "azure-pgvector:hnsw",
+      "strategy": "bm25",
+      "overall": {
+        "questions": 114,
+        "hit_at_1": 0.9386,
+        "hit_at_k": 0.9825,
+        "recall_at_k": 0.7368,
+        "mrr": 0.9539,
+        "ndcg_at_k": 0.8752,
+        "evidence_at_k": 0.9825
+      },
+      "segments": {
+        "doc_type=event_sheet": {
+          "questions": 18,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=faq": {
+          "questions": 40,
+          "hit_at_1": 0.95,
+          "hit_at_k": 0.95,
+          "recall_at_k": 0.6,
+          "mrr": 0.95,
+          "ndcg_at_k": 0.8284,
+          "evidence_at_k": 0.95
+        },
+        "doc_type=policy": {
+          "questions": 36,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.6111,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.8633,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=venue_guide": {
+          "questions": 20,
+          "hit_at_1": 0.75,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.8375,
+          "ndcg_at_k": 0.8777,
+          "evidence_at_k": 1.0
+        },
+        "language=en": {
+          "questions": 57,
+          "hit_at_1": 0.9825,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.7456,
+          "mrr": 0.9912,
+          "ndcg_at_k": 0.9051,
+          "evidence_at_k": 1.0
+        },
+        "language=es": {
+          "questions": 57,
+          "hit_at_1": 0.8947,
+          "hit_at_k": 0.9649,
+          "recall_at_k": 0.7281,
+          "mrr": 0.9167,
+          "ndcg_at_k": 0.8452,
+          "evidence_at_k": 0.9649
+        },
+        "question_type=cross_lingual": {
+          "questions": 19,
+          "hit_at_1": 0.7895,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.8553,
+          "ndcg_at_k": 0.8907,
+          "evidence_at_k": 1.0
+        },
+        "question_type=factual": {
+          "questions": 78,
+          "hit_at_1": 0.9615,
+          "hit_at_k": 0.9744,
+          "recall_at_k": 0.6154,
+          "mrr": 0.9679,
+          "ndcg_at_k": 0.8442,
+          "evidence_at_k": 0.9744
+        },
+        "question_type=filtered": {
+          "questions": 17,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        }
+      },
+      "acl_leaks": 0,
+      "unanswerable": 30,
+      "unanswerable_empty": 10,
+      "latency_p50_ms": 36.02,
+      "latency_p95_ms": 60.17,
+      "missed": [
+        "faq-doors-los-angeles-es",
+        "faq-age-los-angeles-es"
+      ],
+      "plan_errors": 0
+    },
+    {
+      "engine": "azure-pgvector:hnsw",
+      "strategy": "vector",
+      "overall": {
+        "questions": 114,
+        "hit_at_1": 1.0,
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.9518,
+        "mrr": 1.0,
+        "ndcg_at_k": 0.9792,
+        "evidence_at_k": 1.0
+      },
+      "segments": {
+        "doc_type=event_sheet": {
+          "questions": 18,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=faq": {
+          "questions": 40,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.994,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=policy": {
+          "questions": 36,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.8472,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9406,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=venue_guide": {
+          "questions": 20,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        },
+        "language=en": {
+          "questions": 57,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9952,
+          "evidence_at_k": 1.0
+        },
+        "language=es": {
+          "questions": 57,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.9035,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9631,
+          "evidence_at_k": 1.0
+        },
+        "question_type=cross_lingual": {
+          "questions": 19,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        },
+        "question_type=factual": {
+          "questions": 78,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.9295,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9695,
+          "evidence_at_k": 1.0
+        },
+        "question_type=filtered": {
+          "questions": 17,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        }
+      },
+      "acl_leaks": 0,
+      "unanswerable": 30,
+      "unanswerable_empty": 2,
+      "latency_p50_ms": 169.64,
+      "latency_p95_ms": 210.01,
+      "missed": [],
+      "plan_errors": 0
+    },
+    {
+      "engine": "azure-pgvector:hnsw",
+      "strategy": "hybrid",
+      "overall": {
+        "questions": 114,
+        "hit_at_1": 0.9912,
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.8377,
+        "mrr": 0.9956,
+        "ndcg_at_k": 0.9374,
+        "evidence_at_k": 1.0
+      },
+      "segments": {
+        "doc_type=event_sheet": {
+          "questions": 18,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=faq": {
+          "questions": 40,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.9,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9568,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=policy": {
+          "questions": 36,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.5972,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.86,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=venue_guide": {
+          "questions": 20,
+          "hit_at_1": 0.95,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.975,
+          "ndcg_at_k": 0.9815,
+          "evidence_at_k": 1.0
+        },
+        "language=en": {
+          "questions": 57,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.8246,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9371,
+          "evidence_at_k": 1.0
+        },
+        "language=es": {
+          "questions": 57,
+          "hit_at_1": 0.9825,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.8509,
+          "mrr": 0.9912,
+          "ndcg_at_k": 0.9377,
+          "evidence_at_k": 1.0
+        },
+        "question_type=cross_lingual": {
+          "questions": 19,
+          "hit_at_1": 0.9474,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.9737,
+          "ndcg_at_k": 0.9806,
+          "evidence_at_k": 1.0
+        },
+        "question_type=factual": {
+          "questions": 78,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.7628,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9132,
+          "evidence_at_k": 1.0
+        },
+        "question_type=filtered": {
+          "questions": 17,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        }
+      },
+      "acl_leaks": 0,
+      "unanswerable": 30,
+      "unanswerable_empty": 2,
+      "latency_p50_ms": 176.45,
+      "latency_p95_ms": 217.1,
+      "missed": [],
+      "plan_errors": 0
+    },
+    {
+      "engine": "azure-pgvector:hnsw",
+      "strategy": "rerank",
+      "overall": {
+        "questions": 114,
+        "hit_at_1": 0.9474,
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.7412,
+        "mrr": 0.9722,
+        "ndcg_at_k": 0.8895,
+        "evidence_at_k": 1.0
+      },
+      "segments": {
+        "doc_type=event_sheet": {
+          "questions": 18,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=faq": {
+          "questions": 40,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.625,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.8697,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=policy": {
+          "questions": 36,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.5972,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.86,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=venue_guide": {
+          "questions": 20,
+          "hit_at_1": 0.7,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.8417,
+          "ndcg_at_k": 0.8827,
+          "evidence_at_k": 1.0
+        },
+        "language=en": {
+          "questions": 57,
+          "hit_at_1": 0.9825,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.7456,
+          "mrr": 0.9912,
+          "ndcg_at_k": 0.9051,
+          "evidence_at_k": 1.0
+        },
+        "language=es": {
+          "questions": 57,
+          "hit_at_1": 0.9123,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.7368,
+          "mrr": 0.9532,
+          "ndcg_at_k": 0.8739,
+          "evidence_at_k": 1.0
+        },
+        "question_type=cross_lingual": {
+          "questions": 19,
+          "hit_at_1": 0.7368,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.8596,
+          "ndcg_at_k": 0.896,
+          "evidence_at_k": 1.0
+        },
+        "question_type=factual": {
+          "questions": 78,
+          "hit_at_1": 0.9872,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.6218,
+          "mrr": 0.9936,
+          "ndcg_at_k": 0.8638,
+          "evidence_at_k": 1.0
+        },
+        "question_type=filtered": {
+          "questions": 17,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        }
+      },
+      "acl_leaks": 0,
+      "unanswerable": 30,
+      "unanswerable_empty": 2,
+      "latency_p50_ms": 178.41,
+      "latency_p95_ms": 241.18,
+      "missed": [],
+      "plan_errors": 0
+    },
+    {
+      "engine": "azure-pgvector:hnsw",
+      "strategy": "parent-child",
+      "overall": {
+        "questions": 114,
+        "hit_at_1": 0.9912,
+        "hit_at_k": 1.0,
+        "recall_at_k": 0.8377,
+        "mrr": 0.9956,
+        "ndcg_at_k": 0.9374,
+        "evidence_at_k": 1.0
+      },
+      "segments": {
+        "doc_type=event_sheet": {
+          "questions": 18,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=faq": {
+          "questions": 40,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.9,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9568,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=policy": {
+          "questions": 36,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.5972,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.86,
+          "evidence_at_k": 1.0
+        },
+        "doc_type=venue_guide": {
+          "questions": 20,
+          "hit_at_1": 0.95,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.975,
+          "ndcg_at_k": 0.9815,
+          "evidence_at_k": 1.0
+        },
+        "language=en": {
+          "questions": 57,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.8246,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9371,
+          "evidence_at_k": 1.0
+        },
+        "language=es": {
+          "questions": 57,
+          "hit_at_1": 0.9825,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.8509,
+          "mrr": 0.9912,
+          "ndcg_at_k": 0.9377,
+          "evidence_at_k": 1.0
+        },
+        "question_type=cross_lingual": {
+          "questions": 19,
+          "hit_at_1": 0.9474,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 0.9737,
+          "ndcg_at_k": 0.9806,
+          "evidence_at_k": 1.0
+        },
+        "question_type=factual": {
+          "questions": 78,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.7628,
+          "mrr": 1.0,
+          "ndcg_at_k": 0.9132,
+          "evidence_at_k": 1.0
+        },
+        "question_type=filtered": {
+          "questions": 17,
+          "hit_at_1": 1.0,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_k": 1.0,
+          "evidence_at_k": 1.0
+        }
+      },
+      "acl_leaks": 0,
+      "unanswerable": 30,
+      "unanswerable_empty": 2,
+      "latency_p50_ms": 770.38,
+      "latency_p95_ms": 878.67,
+      "missed": [],
+      "plan_errors": 0
+    }
+  ]
+}

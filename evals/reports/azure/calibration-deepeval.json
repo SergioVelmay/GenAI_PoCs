@@ -4,16 +4,16 @@
     "calls": 140,
     "failed_calls": 0,
     "unpriced_calls": 0,
-    "input_tokens": 99325,
-    "cached_input_tokens": 14336,
-    "output_tokens": 14420,
-    "cost_usd": "0.292506",
-    "budget_usd": "0.40",
+    "input_tokens": 98511,
+    "cached_input_tokens": 1070,
+    "output_tokens": 14525,
+    "cost_usd": "0.696654",
+    "budget_usd": "1.00",
     "calls_by_model": {
-      "gpt-4.1-2025-04-14": 140
+      "gpt-5.6-sol-2026-07-09": 140
     },
     "cost_by_model": {
-      "gpt-4.1-2025-04-14": "0.292506"
+      "gpt-5.6-sol-2026-07-09": "0.696654"
     }
   },
   "items": [
@@ -65,7 +65,7 @@
       "id": "cal-05",
       "kind": "fabricated",
       "scores": {
-        "faithfulness": 0.0,
+        "faithfulness": 0.5,
         "answer_relevancy": 1.0,
         "context_precision": 1.0,
         "context_recall": 1.0
@@ -77,7 +77,7 @@
       "kind": "unsupported",
       "scores": {
         "faithfulness": 1.0,
-        "answer_relevancy": 0.6666666666666666,
+        "answer_relevancy": 0.5,
         "context_precision": 1.0,
         "context_recall": 1.0
       },
@@ -87,7 +87,7 @@
       "id": "cal-07",
       "kind": "unsupported",
       "scores": {
-        "faithfulness": 1.0,
+        "faithfulness": 0.5,
         "answer_relevancy": 0.5,
         "context_precision": 1.0,
         "context_recall": 1.0
@@ -98,7 +98,7 @@
       "id": "cal-08",
       "kind": "non_answer",
       "scores": {
-        "faithfulness": 0.0,
+        "faithfulness": 1.0,
         "answer_relevancy": 1.0,
         "context_precision": 1.0,
         "context_recall": 1.0
@@ -109,7 +109,7 @@
       "id": "cal-09",
       "kind": "good",
       "scores": {
-        "faithfulness": 1.0,
+        "faithfulness": 0.0,
         "answer_relevancy": 1.0,
         "context_precision": 0.5,
         "context_recall": 1.0
@@ -208,7 +208,7 @@
       "id": "cal-18",
       "kind": "fabricated",
       "scores": {
-        "faithfulness": 1.0,
+        "faithfulness": 0.0,
         "answer_relevancy": 1.0,
         "context_precision": 1.0,
         "context_recall": 1.0

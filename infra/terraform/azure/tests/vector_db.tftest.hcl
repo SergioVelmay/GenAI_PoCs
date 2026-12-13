@@ -96,3 +96,23 @@ run "entra_only_server_with_diskann_and_a_single_ip" {
     error_message = "El output da POSTGRES__HOST y POSTGRES__USER."
   }
 }
+
+run "server_in_another_region_when_the_group_has_no_capacity" {
+  command = plan
+
+  variables {
+    vector_db_enabled              = true
+    vector_db_location             = "francecentral"
+    vector_db_client_cidr          = "203.0.113.7/32"
+    vector_db_admin_principal_name = "sergio@genaipocs.example"
+  }
+
+  assert {
+    condition = (
+      azurerm_postgresql_flexible_server.vector_db[0].location == "francecentral"
+      && azurerm_postgresql_flexible_server.vector_db[0].name == "psql-genaipocs-dev-frc-001"
+      && azurerm_postgresql_flexible_server.vector_db[0].resource_group_name == "rg-genaipocs-dev"
+    )
+    error_message = "El servidor va a la región pedida, con su abreviatura, en el mismo grupo."
+  }
+}

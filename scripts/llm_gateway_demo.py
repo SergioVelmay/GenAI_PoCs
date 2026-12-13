@@ -88,7 +88,7 @@ async def main() -> None:
     if len(summary) > 1:
         print("\nComparativa (mismos emails):")
         for router, ok, answered, cost, models in summary:
-            print(f"  {router:<10} acierto={ok}/{answered}  coste=${cost:.6f}  {models}")
+            print(f"  {router:<10} acierto={ok}/{answered}  coste={cost:.6f} €  {models}")
 
 
 async def run(
@@ -127,6 +127,7 @@ async def run(
     answered = [o for o in outcomes if o is not None]
     print(f"\nAcierto: {sum(answered)}/{len(answered)}  errores: {len(outcomes) - len(answered)}")
 
+    rate = settings.costs.exchange_rate()
     by_route: dict[str, list[tuple[int, int, int, Decimal, float]]] = defaultdict(list)
     for record in ledger.records:
         if record.response is None:
@@ -138,7 +139,7 @@ async def run(
                 usage.input_tokens,
                 usage.cached_input_tokens,
                 usage.output_tokens,
-                record.cost_usd or Decimal(0),
+                rate.to_eur(record.cost_usd or Decimal(0)),
                 record.response.latency_ms,
             )
         )
@@ -150,9 +151,9 @@ async def run(
         print(
             f"  {route:<60} llamadas={len(calls):>3}  in={sum(c[0] for c in calls):>7}  "
             f"cached={sum(c[1] for c in calls):>6}  out={sum(c[2] for c in calls):>6}  "
-            f"p50={statistics.median(c[4] for c in calls):>6.0f} ms  ${cost:.6f}"
+            f"p50={statistics.median(c[4] for c in calls):>6.0f} ms  {cost:.6f} €"
         )
-    print(f"  Coste total: ${total:.6f}")
+    print(f"  Coste total: {total:.6f} €")
 
     flush = getattr(tracer, "flush", None)
     if callable(flush):

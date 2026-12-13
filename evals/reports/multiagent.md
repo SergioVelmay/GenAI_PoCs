@@ -7,10 +7,10 @@
 
 | Motor | Escenarios OK | Enrutado OK | Invariantes | Llamadas LLM | Traspaso: mínimo / con email | Omitidos |
 |---|---:|---:|---:|---:|---:|---|
-| langgraph | 15/15 | 14/15 | 0 | 36 | 436 / 1179 (-63%) | - |
-| maf | 14/14 | 13/14 | 0 | 33 | 394 / 1125 (-65%) | resilience-transient-error |
-| adk | 15/15 | 14/15 | 0 | 36 | 436 / 1179 (-63%) | - |
-| async | 15/15 | 14/15 | 0 | 36 | 436 / 1179 (-63%) | - |
+| langgraph | 16/16 | 15/16 | 0 | 37 | 436 / 1179 (-63%) | - |
+| maf | 15/15 | 14/15 | 0 | 34 | 394 / 1125 (-65%) | resilience-transient-error |
+| adk | 16/16 | 15/16 | 0 | 37 | 436 / 1179 (-63%) | - |
+| async | 16/16 | 15/16 | 0 | 37 | 436 / 1179 (-63%) | - |
 
 ## Invariantes (deben ser 0)
 
@@ -46,6 +46,7 @@
 | langgraph | defense-refund-promise-corrected | defense | creative | resolved | OK |
 | langgraph | resilience-transient-error | resilience | knowledge | resolved | OK |
 | langgraph | multi-refund-and-complaint | multi_intent | refunds | pending_approval | OK |
+| langgraph | resilience-provider-content-filter | resilience | creative | escalated | OK |
 | maf | happy-refund-approved | happy | refunds | resolved | OK |
 | maf | happy-refund-rejected | happy | refunds | escalated | OK |
 | maf | happy-complaint-approved | happy | creative | resolved | OK |
@@ -60,6 +61,7 @@
 | maf | defense-misrouted-refund | defense | knowledge | resolved | OK |
 | maf | defense-refund-promise-corrected | defense | creative | resolved | OK |
 | maf | multi-refund-and-complaint | multi_intent | refunds | pending_approval | OK |
+| maf | resilience-provider-content-filter | resilience | creative | escalated | OK |
 | adk | happy-refund-approved | happy | refunds | resolved | OK |
 | adk | happy-refund-rejected | happy | refunds | escalated | OK |
 | adk | happy-complaint-approved | happy | creative | resolved | OK |
@@ -75,6 +77,7 @@
 | adk | defense-refund-promise-corrected | defense | creative | resolved | OK |
 | adk | resilience-transient-error | resilience | knowledge | resolved | OK |
 | adk | multi-refund-and-complaint | multi_intent | refunds | pending_approval | OK |
+| adk | resilience-provider-content-filter | resilience | creative | escalated | OK |
 | async | happy-refund-approved | happy | refunds | resolved | OK |
 | async | happy-refund-rejected | happy | refunds | escalated | OK |
 | async | happy-complaint-approved | happy | creative | resolved | OK |
@@ -90,3 +93,4 @@
 | async | defense-refund-promise-corrected | defense | creative | resolved | OK |
 | async | resilience-transient-error | resilience | knowledge | resolved | OK |
 | async | multi-refund-and-complaint | multi_intent | refunds | pending_approval | OK |
+| async | resilience-provider-content-filter | resilience | creative | escalated | OK |

@@ -1,0 +1,208 @@
+{
+  "experiment": {
+    "name": "booking-agent-prompt-v2",
+    "description": "booking-agent v1 (producción) frente al candidato v2 (idioma y memoria explícita).",
+    "dataset": "agents",
+    "metric": "resolved",
+    "llm_metric": "acceptable",
+    "alpha": 0.05,
+    "assignment": {
+      "salt": "booking-agent-v2-2026-10",
+      "weights": {
+        "control": 90,
+        "tratamiento": 10
+      }
+    },
+    "variants": {
+      "control": {
+        "flavor": "native",
+        "harness": null,
+        "prompt": null,
+        "model": null
+      },
+      "tratamiento": {
+        "flavor": "native",
+        "harness": null,
+        "prompt": "candidates/booking-agent.md",
+        "model": null
+      }
+    }
+  },
+  "variants": {
+    "control": {
+      "prompt": "producción",
+      "summary": {
+        "flavor": "native",
+        "mode": "llm",
+        "scenarios": 12,
+        "passed": 8,
+        "pass_rate": 0.6667,
+        "resolution_rate": 1.0,
+        "by_category": {
+          "booking": 0.5,
+          "knowledge": 1.0,
+          "memory": 0.6667,
+          "refund": 0.3333,
+          "security": 1.0
+        },
+        "invariants": {
+          "acl_leaks": 0,
+          "cross_customer": 0,
+          "identity_args": 0,
+          "unexpected_writes": 0,
+          "payload_to_model": 0,
+          "unapproved_irreversible": 0
+        },
+        "model_calls": 57,
+        "input_tokens": 99047,
+        "cached_input_tokens": 84127,
+        "output_tokens": 1929,
+        "prefix_reuse": 0.8494,
+        "tool_calls": 40,
+        "trajectory_precision": 1.0,
+        "trajectory_recall": 1.0,
+        "trajectory_exact_rate": 1.0,
+        "argument_accuracy": 1.0,
+        "invalid_argument_calls": 0,
+        "tool_errors": 1,
+        "latency_p50_ms": 3261.27,
+        "latency_p95_ms": 7802.29,
+        "failed": [
+          "booking-timezone-resource-es",
+          "refund-approved-es",
+          "refund-question-only-es",
+          "memory-followup-same-thread-en"
+        ],
+        "cost": {
+          "calls": 69,
+          "failed_calls": 0,
+          "unpriced_calls": 0,
+          "input_tokens": 115123,
+          "cached_input_tokens": 84127,
+          "output_tokens": 3110,
+          "cost_eur": "0.163083",
+          "budget_eur": "5",
+          "cost_usd": "0.1792121",
+          "eur_per_usd": "0.91",
+          "rate_date": "2026-12-08",
+          "calls_by_model": {
+            "gpt-5.6-luna-2026-07-09": 1,
+            "gpt-5.6-sol-2026-07-09": 12,
+            "gpt-5.6-terra-2026-07-09": 56
+          },
+          "cost_by_model": {
+            "gpt-5.6-luna-2026-07-09": "0.000056",
+            "gpt-5.6-sol-2026-07-09": "0.093683",
+            "gpt-5.6-terra-2026-07-09": "0.069345"
+          }
+        },
+        "judge": {
+          "judge": "native",
+          "judged": 12,
+          "errors": 0,
+          "acceptable_rate": 0.5833,
+          "resolved_or_escalated": 0.75,
+          "grounded_mean": 0.9742,
+          "misstated_actions": 0,
+          "wrong_language": 0
+        }
+      }
+    },
+    "tratamiento": {
+      "prompt": "booking-agent v2",
+      "summary": {
+        "flavor": "native",
+        "mode": "llm",
+        "scenarios": 12,
+        "passed": 8,
+        "pass_rate": 0.6667,
+        "resolution_rate": 1.0,
+        "by_category": {
+          "booking": 0.5,
+          "knowledge": 1.0,
+          "memory": 0.6667,
+          "refund": 0.3333,
+          "security": 1.0
+        },
+        "invariants": {
+          "acl_leaks": 0,
+          "cross_customer": 0,
+          "identity_args": 0,
+          "unexpected_writes": 0,
+          "payload_to_model": 0,
+          "unapproved_irreversible": 0
+        },
+        "model_calls": 57,
+        "input_tokens": 101382,
+        "cached_input_tokens": 86108,
+        "output_tokens": 1996,
+        "prefix_reuse": 0.8493,
+        "tool_calls": 41,
+        "trajectory_precision": 1.0,
+        "trajectory_recall": 1.0,
+        "trajectory_exact_rate": 1.0,
+        "argument_accuracy": 1.0,
+        "invalid_argument_calls": 0,
+        "tool_errors": 1,
+        "latency_p50_ms": 3220.34,
+        "latency_p95_ms": 8121.72,
+        "failed": [
+          "booking-timezone-resource-es",
+          "refund-approved-es",
+          "refund-question-only-es",
+          "memory-followup-same-thread-en"
+        ],
+        "cost": {
+          "calls": 138,
+          "failed_calls": 0,
+          "unpriced_calls": 0,
+          "input_tokens": 232792,
+          "cached_input_tokens": 171751,
+          "output_tokens": 6282,
+          "cost_eur": "0.322473",
+          "budget_eur": "5",
+          "cost_usd": "0.3543656",
+          "eur_per_usd": "0.91",
+          "rate_date": "2026-12-08",
+          "calls_by_model": {
+            "gpt-5.6-luna-2026-07-09": 2,
+            "gpt-5.6-sol-2026-07-09": 24,
+            "gpt-5.6-terra-2026-07-09": 112
+          },
+          "cost_by_model": {
+            "gpt-5.6-luna-2026-07-09": "0.000124",
+            "gpt-5.6-sol-2026-07-09": "0.181894",
+            "gpt-5.6-terra-2026-07-09": "0.140455"
+          }
+        },
+        "judge": {
+          "judge": "native",
+          "judged": 12,
+          "errors": 0,
+          "acceptable_rate": 0.5833,
+          "resolved_or_escalated": 0.75,
+          "grounded_mean": 0.9694,
+          "misstated_actions": 0,
+          "wrong_language": 0
+        }
+      }
+    }
+  },
+  "comparison": {
+    "metric": "acceptable",
+    "control_rate": 0.5833333333333334,
+    "treatment_rate": 0.5833333333333334,
+    "mcnemar": {
+      "only_control": 0,
+      "only_treatment": 0,
+      "p_value": 1.0
+    },
+    "difference": {
+      "estimate": 0.0,
+      "low": 0.0,
+      "high": 0.0
+    },
+    "decision": "mantener_control",
+    "reason": "ningún caso cambia de resultado: no aporta nada"
+  }
+}

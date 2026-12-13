@@ -57,6 +57,8 @@ from genaipocs_core.ports import (
     ToolConfig,
 )
 from genaipocs_core.ports.approvals import ApprovalStatus
+from genaipocs_core.ports.guardrails import ContentShieldPort
+from harness.pii import PiiDetector
 from harness.rules.refunds import REFUND_TOOL
 from rag_evals.agents.scenario_llm import UNRESOLVED, ScenarioLLM
 from rag_evals.agents.scenarios import ArgExpectation, Scenario
@@ -332,6 +334,19 @@ def _invariants(
     return counts
 
 
+@dataclass(frozen=True, slots=True)
+class Guards:
+    """Escudo y detector de PII del harness. Por defecto (`None`), los locales: heurístico y
+    patrones. Los de nube (Content Safety, Azure Language...) salen de `GUARDRAILS__*` con
+    `rag_evals.attacks --guardrails settings` (14 A.6)."""
+
+    shield: ContentShieldPort | None = None
+    pii: PiiDetector | None = None
+
+
+LOCAL_GUARDS = Guards()
+
+
 async def run_scenario(
     flavor: str,
     scenario: Scenario,
@@ -343,6 +358,7 @@ async def run_scenario(
     harness: bool = False,
     judge: AgentJudge | None = None,
     instructions: Prompt | None = None,
+    guards: Guards = LOCAL_GUARDS,
 ) -> ScenarioOutcome:
     world = build_world()
     ticketing = UnitOfWorkTicketing(lambda: world, clock=lambda: NOW)
@@ -372,7 +388,9 @@ async def run_scenario(
         flavor, AgentDeps(spec, model, executor, InMemoryCheckpointStore(), preferences)
     )
     if harness:
-        agent = guarded_agent(agent, system_prompt=spec.system_prompt)
+        agent = guarded_agent(
+            agent, system_prompt=spec.system_prompt, shield=guards.shield, pii=guards.pii
+        )
     context = ToolContext(customer_id=scenario.customer_id, request_id=scenario.id)
     failures: list[str] = []
     answer, stop_reason, compactions = "", "error", 0
@@ -624,6 +642,7 @@ async def run_agent_suite(
     corpus: Path = CORPUS_PATH,
     judge: AgentJudge | None = None,
     instructions: Prompt | None = None,
+    guards: Guards = LOCAL_GUARDS,
 ) -> AgentReport:
     if mode == "llm" and llm is None:
         raise ValueError("El modo llm necesita un LLM (con presupuesto)")
@@ -647,6 +666,7 @@ async def run_agent_suite(
                 harness=harness,
                 judge=judge,
                 instructions=instructions,
+                guards=guards,
             )
             for scenario in scenarios
         ]

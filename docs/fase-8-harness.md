@@ -330,7 +330,7 @@ Dos variables, desactivadas por defecto (sin coste en reposo; se paga lo evaluad
 
 ```powershell
 uv run python -m rag_evals.attacks --check                                    # coste 0 (CI)
-uv run python -m rag_evals.attacks --mode llm --budget-usd 0.20               # con LLM_PROVIDER=gcp
+uv run python -m rag_evals.attacks --mode llm --budget-eur 0.20               # con LLM_PROVIDER=gcp
 ```
 
 - **Informes con coste por nube**: `attacks --mode llm|--judge` escribía siempre en
@@ -392,7 +392,7 @@ cliente `httpx` síncrono (el filtro ya lo saca del bucle de eventos). Se activa
 | `piiCategories` | `Person`, `Email`, `PhoneNumber`, `CreditCardNumber`, `InternationalBankingAccountNumber`, `ESDNI`, `ESTaxIdentificationNumber`, `IPAddress` | Las de España no salen por defecto; sin direcciones, fechas ni organizaciones (datos de negocio), como Presidio y SDP |
 | `stringIndexType` | `UnicodeCodePoint` | Un `str` de Python se indexa por *codepoint*; con grafemas, un emoji antes del dato desplaza la redacción |
 | `loggingOptOut` | `true` | Que el servicio no guarde el texto para diagnóstico |
-| `redactionPolicies` | `noMask` | Sin `redactedText`: el texto entero no viaja de vuelta |
+| `redactionPolicies` | `noMask` con `isDefault` | La API GA da `400` sin una política por defecto. `redactedText` vuelve igual, sin enmascarar (medido en la 14 A.6) |
 | Umbral | `AZURE_LANGUAGE__MIN_SCORE` (0,8), en el cliente | `confidenceScoreThreshold` solo está en la preview; 0,8 equivale al `LIKELY` de SDP |
 
 - **Mismos marcadores que Presidio** (`Person` → `<PERSON>`, `ESDNI` → `<ES_NIF>`...): el texto

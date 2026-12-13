@@ -9,6 +9,8 @@ la solicitud de aprobación. Más barato, más predecible y más fácil de evalu
 from __future__ import annotations
 
 from genaipocs_core.application.orchestration import (
+    BLOCKED_GUARDRAIL,
+    BLOCKED_SUMMARY,
     InvalidHandoffError,
     render_handoff,
     tool_context,
@@ -56,6 +58,9 @@ class CreativeSpecialist:
     async def handle(self, envelope: CaseEnvelope) -> CaseOutcome:
         if envelope.specialist is not self.specialist:
             raise InvalidHandoffError(f"Caso para {envelope.specialist}, no para el Creativo.")
+        if envelope.summary == BLOCKED_SUMMARY:
+            # El proveedor ya bloqueó el email en el triaje (14 A.7): sin LLM, a una persona.
+            return self._escalate(envelope, (BLOCKED_GUARDRAIL,), "Entrada bloqueada.")
         brief = render_handoff(envelope)
         context = tool_context(envelope)
         # El resumen del triaje deriva de un email de terceros: misma guarda de entrada que los

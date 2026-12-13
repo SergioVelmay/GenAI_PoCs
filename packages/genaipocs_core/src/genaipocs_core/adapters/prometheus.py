@@ -134,15 +134,15 @@ def build_dashboard() -> dict[str, Any]:
     panels: list[dict[str, Any]] = [
         _row("Coste", 0),
         _panel(
-            "Coste por agente (USD/h)",
+            "Coste por agente (€/h)",
             [(f"3600 * {rate(m.LLM_COST, by=(agent,))}", "{{" + label(agent) + "}}")],
             x=0,
             y=1,
-            unit="currencyUSD",
+            unit="currencyEUR",
             description="Coste estimado con la tabla de precios; `none` = asistente del edge.",
         ),
         _panel(
-            "Coste por modelo (USD/h)",
+            "Coste por modelo (€/h)",
             [
                 (
                     f"3600 * {rate(m.LLM_COST, by=(genai.RESPONSE_MODEL,))}",
@@ -151,7 +151,7 @@ def build_dashboard() -> dict[str, Any]:
             ],
             x=8,
             y=1,
-            unit="currencyUSD",
+            unit="currencyEUR",
         ),
         _panel(
             "Tokens cacheados (prompt caching)",
@@ -601,28 +601,28 @@ def _operational_alerts() -> list[dict[str, Any]]:
     return [
         {
             "alert": "LlmCostBudget",
-            "expr": f"{cost_rate_per_day} > {budget.daily_usd * budget.warn_at:g}",
+            "expr": f"{cost_rate_per_day} > {budget.daily_eur * budget.warn_at:g}",
             "for": "15m",
             "labels": {"severity": "ticket", "owner": "finops"},
             "annotations": {
                 "summary": "El gasto en modelos va camino de pasar el presupuesto diario",
                 "description": (
-                    f'Al ritmo de la última hora se gastarían {{{{ $value | printf "%.2f" }}}} $'
-                    f" al día (presupuesto {budget.daily_usd:g} $, aviso al {budget.warn_at:.0%})."
+                    f'Al ritmo de la última hora se gastarían {{{{ $value | printf "%.2f" }}}} €'
+                    f" al día (presupuesto {budget.daily_eur:g} €, aviso al {budget.warn_at:.0%})."
                 ),
                 "runbook_url": f"{RUNBOOK}#coste",
             },
         },
         {
             "alert": "LlmCostRunaway",
-            "expr": f"{runaway_per_day} > {budget.daily_usd * 3:g}",
+            "expr": f"{runaway_per_day} > {budget.daily_eur * 3:g}",
             "for": "5m",
             "labels": {"severity": "page", "owner": "plataforma-ia"},
             "annotations": {
                 "summary": "Gasto en modelos disparado (posible bucle de agente o abuso)",
                 "description": (
                     "En los últimos 15 min se gasta a un ritmo de "
-                    '{{ $value | printf "%.2f" }} $/día, el triple del presupuesto.'
+                    '{{ $value | printf "%.2f" }} €/día, el triple del presupuesto.'
                 ),
                 "runbook_url": f"{RUNBOOK}#coste",
             },

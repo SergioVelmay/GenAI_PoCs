@@ -343,7 +343,7 @@ def collect(
     )
     # El servicio no devuelve tokens: se factura con el evaluador (ver la facturacion).
     cost: dict[str, object] = {
-        "cost_usd": None,
+        "cost_eur": None,
         "metric_calls": len(items) * 2,
         "evaluator": evals.evaluator_model_id,
         "faithfulness_pass": evals.faithfulness_pass,

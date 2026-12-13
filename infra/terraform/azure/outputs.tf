@@ -143,3 +143,18 @@ output "azureml_mlflow_tracking_uri" {
     azurerm_machine_learning_workspace.llmops[0].id,
   ) : null
 }
+
+output "app_config_endpoint" {
+  description = "14 A.11: valor para APP_CONFIG__ENDPOINT (null si app_config_enabled = false)."
+  value       = var.app_config_enabled ? azurerm_app_configuration.main[0].endpoint : null
+}
+
+output "key_vault_uri" {
+  description = "14 A.11: Key Vault de los secretos que no pueden ser Entra ID (null si app_config_enabled = false)."
+  value       = var.app_config_enabled ? azurerm_key_vault.main[0].vault_uri : null
+}
+
+output "app_config_keys" {
+  description = "14 A.11: claves que publica Terraform (solo los nombres)."
+  value       = sort(concat(keys(local.app_config_keys), keys(var.app_config_enabled ? var.app_config_secret_refs : {})))
+}

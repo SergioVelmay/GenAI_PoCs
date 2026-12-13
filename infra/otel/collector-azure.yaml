@@ -8,7 +8,7 @@
 # Variables: APPLICATIONINSIGHTS_CONNECTION_STRING (output appinsights_connection_string) y, con
 # identidad asignada por el usuario, AZURE_CLIENT_ID. Con `local_authentication_enabled = false`
 # la connection string solo identifica el recurso: escribe quien tenga Monitoring Metrics
-# Publisher (azureauth pone el token de Entra ID en cada envío).
+# Publisher (azure_auth pone el token de Entra ID en cada envío).
 #
 # Validar sin coste:
 #   docker run --rm -v ${PWD}/infra/otel:/cfg:ro -e APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=x `
@@ -17,7 +17,7 @@
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
-  azureauth:
+  azure_auth:
     managed_identity:
       client_id: ${env:AZURE_CLIENT_ID:-}
     # La audiencia de la ingesta no coincide con el host del endpoint.
@@ -39,6 +39,11 @@ processors:
     spike_limit_mib: 100
   batch:
     timeout: 5s
+  # 14 A.8: el SDK exporta métricas acumuladas (lo que pide Prometheus en local) y Azure Monitor
+  # guarda cada envío tal cual: el mismo total se repetía cada 15 s en customMetrics y un
+  # `sum(valueSum)` (la alerta de coste) lo contaba unas 60 veces en 15 min. Aquí pasan a delta.
+  # AWS (EMF) y GCP (Managed Prometheus) no lo necesitan: sus exporters ya lo hacen.
+  cumulativetodelta:
   # Igual que en local: prompts y respuestas no salen hacia el backend genérico.
   attributes/no-content:
     actions:
@@ -68,33 +73,33 @@ processors:
           - delete_key(attributes, "gen_ai.output.messages")
           - delete_key(attributes, "gen_ai.system_instructions")
   # Región, suscripción y nombre del recurso como atributos: filtrar por réplica en el portal.
-  resourcedetection:
+  resource_detection:
     detectors: [env, azure]
     timeout: 2s
     override: false
 
 exporters:
-  azuremonitor:
+  azure_monitor:
     connection_string: ${env:APPLICATIONINSIGHTS_CONNECTION_STRING}
     auth:
-      authenticator: azureauth
+      authenticator: azure_auth
     # Si Azure Monitor no responde, reintenta y encola en memoria (no bloquea la aplicación).
     sending_queue:
       enabled: true
       queue_size: 1000
 
 service:
-  extensions: [health_check, azureauth]
+  extensions: [health_check, azure_auth]
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, attributes/no-content, transform/no-event-content, batch]
-      exporters: [azuremonitor]
+      processors: [memory_limiter, resource_detection, attributes/no-content, transform/no-event-content, batch]
+      exporters: [azure_monitor]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, batch]
-      exporters: [azuremonitor]
+      processors: [memory_limiter, resource_detection, cumulativetodelta, batch]
+      exporters: [azure_monitor]
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, batch]
-      exporters: [azuremonitor]
+      processors: [memory_limiter, resource_detection, batch]
+      exporters: [azure_monitor]

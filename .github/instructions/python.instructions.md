@@ -30,7 +30,7 @@ description: "Convenciones de Python del monorepo: Clean Architecture, tipado es
 
 ## Configuración
 
-- `genaipocs_core/config.py`: Pydantic Settings, variables anidadas con `__` (`BEDROCK__REGION`), secretos como `SecretStr`. Al añadir una variable: valor por defecto seguro, entrada en `.env.example` y test en `test_config.py`.
+- `genaipocs_core/config.py`: Pydantic Settings, variables anidadas con `__` (`BEDROCK__REGION`), secretos como `SecretStr`. Al añadir una variable: valor por defecto seguro, entrada en `.env.example` y test en `test_config.py`. Configuración remota (14 A.11): con `APP_CONFIG__ENDPOINT` en el shell, `RemoteConfigurationSource` lee App Configuration (clave `GRUPO:CAMPO` = variable `GRUPO__CAMPO`; prioridad shell → almacén → `.env`); una variable que salga de un recurso se publica también en `app_config.tf` (`local.app_config_infra_keys`). Un `BaseSettings` de servicio se suma con `with_remote_configuration` en `settings_customise_sources`.
 - Por defecto todo es local y sin coste; la nube se activa solo de forma explícita por configuración.
 - Hosts locales `127.0.0.1`, nunca `localhost`. Excepción: URLs que abre el navegador (`NEXTAUTH_URL`, `LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT` de Langfuse), que deben quedarse en `localhost` o el login falla.
 - Si cambian variables, el agente **alinea él mismo el `.env` local** de Sergio con `.env.example` (orden, grupos y comentarios; nuevas con su valor por defecto; conserva sus valores y lo que tenga comentado a propósito) y le informa de qué ha cambiado. Sin imprimir valores (comparar claves, diff enmascarado) y sin poner valores con coste: esos se le proponen. Los valores de la nube salen de `terraform -chdir=infra/terraform/<nube> output` (con la CLI aislada). `AZURE_OPENAI__API_KEY` vacía = Entra ID.
@@ -39,7 +39,7 @@ description: "Convenciones de Python del monorepo: Clean Architecture, tipado es
 ## Tests
 
 - Adaptadores en memoria y fakes: deterministas, sin red ni coste. `pytest-asyncio` en modo `auto`.
-- Herméticos: settings explícitos en cada test, nunca leídos de las variables del shell (`BEDROCK__*`, `AZURE_*` pueden estar definidas).
+- Herméticos: settings explícitos en cada test, nunca leídos de las variables del shell (`BEDROCK__*`, `AZURE_*` pueden estar definidas). `APP_CONFIG__*` la quita un fixture automático del `conftest.py` de la raíz; un test que necesite almacén usa `set_configuration_source(InMemoryConfigurationSource(...))`.
 - Nombres de fichero de test únicos en todo el monorepo (`test_retrieval_api.py`, no otro `test_api.py`): mypy los trata como módulos globales.
 - Antes de escribir un adaptador, leer la API instalada de la librería (firmas, código fuente): suele ir por delante de lo que se recuerda.
 - `uv sync --all-packages` desinstala los extras opcionales (`evals`, `pii`, `redteam`, `llmops`); con uno instalado, `uv run --no-sync`.

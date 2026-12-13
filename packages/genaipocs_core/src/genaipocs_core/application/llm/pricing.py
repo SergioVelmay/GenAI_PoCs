@@ -46,6 +46,13 @@ DEFAULT_PRICES: Mapping[str, ModelPrice] = {
     "gpt-4.1-mini": _p("0.40", "1.60", "0.10"),
     "gpt-4.1": _p("2.00", "8.00", "0.50"),
     "gpt-4o-mini": _p("0.15", "0.60", "0.075"),
+    # GPT-5 en Azure (14 A.2, API de precios de Azure del 08-12-2026, Global Standard; Data Zone
+    # ~+10 %). Los `gpt-5.6` cobran la escritura en caché (1,25 veces la entrada) y tienen tarifa de
+    # contexto largo aparte (el doble): aquí, la de contexto corto.
+    "gpt-5-mini": _p("0.45", "3.60", "0.045"),
+    "gpt-5.6-luna": _p("0.20", "1.20", "0.02", "0.25"),
+    "gpt-5.6-terra": _p("2.00", "12.00", "0.20", "2.50"),
+    "gpt-5.6-sol": _p("4.00", "20.00", "0.40", "5.00"),
     "amazon.nova-micro": _p("0.035", "0.14", "0.00875"),
     "amazon.nova-lite": _p("0.06", "0.24", "0.015"),
     "amazon.nova-pro": _p("0.80", "3.20", "0.20"),
@@ -83,6 +90,42 @@ DEFAULT_ROUTER_PRICES: Mapping[str, RouterPrice] = {
     "bedrock-prompt-router": RouterPrice(per_request=Decimal("0.001")),
     "gemini-model-optimizer": RouterPrice(),
 }
+
+
+@dataclass(frozen=True, slots=True)
+class ExchangeRate:
+    """USD -> EUR (14 A.4). Los proveedores publican los precios en dólares y la contabilidad
+    interna (`PriceTable`, `LLMTracer.finish(cost_usd=...)`) los conserva; todo lo que se
+    **muestra** o se usa como **tope** (informes, presupuestos, métricas, alertas) va en euros con
+    este tipo.
+
+    Un tipo fijo y fechado, no uno en vivo: los informes son reproducibles y se comparan entre sí.
+    """
+
+    eur_per_usd: Decimal
+    date: str
+    source: str = "lista de precios de Azure"
+
+    def to_eur(self, usd: Decimal) -> Decimal:
+        return usd * self.eur_per_usd
+
+    def to_usd(self, eur: Decimal) -> Decimal:
+        return eur / self.eur_per_usd
+
+    def describe(self) -> str:
+        """Cabecera de informe: `1 $ = 0,91 € (lista de precios de Azure, 2026-12-08)`."""
+        rate = f"{self.eur_per_usd.normalize():f}".replace(".", ",")
+        return f"1 $ = {rate} € ({self.source}, {self.date})"
+
+
+# Cociente de los precios en euros y en dólares de la API de precios de Azure (mismo medidor) el
+# 08-12-2026. Se cambia en `COSTS__EUR_PER_USD` y `COSTS__RATE_DATE`.
+DEFAULT_EXCHANGE_RATE = ExchangeRate(Decimal("0.91"), "2026-12-08")
+
+
+def format_eur(eur: Decimal, places: int = 6) -> str:
+    """`0.123456 €`: el mismo número de decimales en todos los informes."""
+    return f"{eur.quantize(Decimal(1).scaleb(-places))} €"
 
 
 def normalize_model_name(model: str) -> str:

@@ -33,6 +33,7 @@ booking-agent = { workspace = true }
 orchestrator = { workspace = true }
 edge-api = { workspace = true }
 review-functions = { workspace = true }
+cloud-sweeper = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -61,6 +62,7 @@ select = ["E", "F", "I", "N", "UP", "B", "SIM", "ASYNC", "RUF"]
 [tool.ruff.lint.isort]
 known-first-party = [
     "booking_agent",
+    "cloud_sweeper",
     "edge_api",
     "harness",
     "genaipocs_core",
@@ -102,6 +104,10 @@ files = [
     "services/review_functions/src",
     "services/review_functions/tests",
     "services/review_functions/function_app.py",
+    # function_app.py del barrido no: mypy no admite dos módulos `function_app` (el cableado es
+    # mínimo; la lógica, en cloud_sweeper.runner, sí está tipada y probada).
+    "services/cloud_sweeper/src",
+    "services/cloud_sweeper/tests",
     "evals/src",
     "evals/tests",
     "scripts",

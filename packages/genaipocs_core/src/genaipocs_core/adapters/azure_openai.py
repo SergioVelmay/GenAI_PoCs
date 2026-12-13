@@ -2,13 +2,15 @@
 
 Prompt caching: automático para prefijos idénticos de >= 1024 tokens; se lee en
 `usage.prompt_tokens_details.cached_tokens`. No hay que marcar nada (ni se puede desactivar).
+Los `gpt-5.6` cobran además la escritura (`cache_write_tokens`, 1,25 veces la entrada; 14 A.2).
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
-from collections.abc import AsyncGenerator, Mapping, Sequence
-from typing import Self
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from typing import Any, Self
 
 import openai
 from openai import AsyncAzureOpenAI, AsyncOpenAI, omit
@@ -22,7 +24,7 @@ from openai.types.chat import (
 from openai.types.completion_usage import CompletionUsage
 from openai.types.shared_params import ResponseFormatJSONSchema
 
-from genaipocs_core.config import AzureOpenAISettings
+from genaipocs_core.config import AzureOpenAISettings, ReasoningEffort
 from genaipocs_core.ports import (
     ChatMessage,
     LLMContentFilterError,
@@ -152,14 +154,58 @@ def _response_format(schema: ResponseSchema) -> ResponseFormatJSONSchema:
     }
 
 
+def _token_usage(usage: CompletionUsage | None) -> TokenUsage:
+    """Uso de tokens; `cache_write_tokens` (14 A.2) llega como campo extra en los `gpt-5.6`,
+    que cobran la escritura en caché (el SDK aún no lo modela)."""
+    if usage is None:
+        return TokenUsage(0, 0)
+    details = usage.prompt_tokens_details
+    return TokenUsage(
+        input_tokens=usage.prompt_tokens,
+        output_tokens=usage.completion_tokens,
+        cached_input_tokens=(details.cached_tokens or 0) if details else 0,
+        cache_write_tokens=int(getattr(details, "cache_write_tokens", 0) or 0) if details else 0,
+    )
+
+
+def v1_base_url(endpoint: str) -> str:
+    """Ruta de la API v1 GA (`/openai/v1/`) a partir del endpoint de la cuenta."""
+    return f"{endpoint.rstrip('/')}/openai/v1/"
+
+
+def _async_token_provider() -> Callable[[], Awaitable[str]]:
+    """Token de Entra ID para el cliente `AsyncOpenAI` (que lo pide asíncrono).
+
+    El proveedor síncrono de `azure.identity` cachea y renueva el token; se llama en un hilo para
+    no bloquear el bucle (solo pide uno nuevo cuando caduca).
+    """
+    from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+
+    provider = get_bearer_token_provider(DefaultAzureCredential(), COGNITIVE_SERVICES_SCOPE)
+
+    async def token() -> str:
+        return await asyncio.to_thread(provider)
+
+    return token
+
+
 def create_client(settings: AzureOpenAISettings) -> AsyncOpenAI:
     if not settings.endpoint:
         raise LLMError("Falta AZURE_OPENAI__ENDPOINT.")
+    key = settings.api_key.get_secret_value() if settings.api_key is not None else ""
     # max_retries=0: los reintentos y el fallback son responsabilidad del gateway.
-    if settings.api_key is not None and settings.api_key.get_secret_value():
+    if settings.api_version == "v1":
+        # API v1 (14 A.2): el cliente estándar de OpenAI, sin `api-version` (admite los
+        # parámetros de razonamiento de GPT-5).
+        return AsyncOpenAI(
+            base_url=v1_base_url(settings.endpoint),
+            api_key=key or _async_token_provider(),
+            max_retries=0,
+        )
+    if key:
         return AsyncAzureOpenAI(
             azure_endpoint=settings.endpoint,
-            api_key=settings.api_key.get_secret_value(),
+            api_key=key,
             api_version=settings.api_version,
             max_retries=0,
         )
@@ -176,13 +222,39 @@ def create_client(settings: AzureOpenAISettings) -> AsyncOpenAI:
 
 
 class AzureOpenAILLM:
-    def __init__(self, client: AsyncOpenAI, deployment: str) -> None:
+    """Un despliegue de Azure OpenAI.
+
+    `reasoning_effort` vacío = modelo sin razonamiento (se envía `temperature`); con valor, se
+    envía `reasoning_effort` y no `temperature`. El límite de salida va siempre como
+    `max_completion_tokens`, que en los modelos de razonamiento incluye los tokens de razonar.
+    """
+
+    def __init__(
+        self, client: AsyncOpenAI, deployment: str, *, reasoning_effort: ReasoningEffort = ""
+    ) -> None:
         self._client = client
         self._deployment = deployment
+        self._reasoning_effort = reasoning_effort
 
     @classmethod
-    def from_settings(cls, settings: AzureOpenAISettings, *, deployment: str) -> Self:
-        return cls(create_client(settings), deployment)
+    def from_settings(
+        cls,
+        settings: AzureOpenAISettings,
+        *,
+        deployment: str,
+        reasoning_effort: ReasoningEffort = "",
+    ) -> Self:
+        return cls(create_client(settings), deployment, reasoning_effort=reasoning_effort)
+
+    def _sampling(self, temperature: float, max_tokens: int | None) -> dict[str, Any]:
+        options: dict[str, Any] = {
+            "max_completion_tokens": max_tokens if max_tokens is not None else omit
+        }
+        if self._reasoning_effort:
+            options["reasoning_effort"] = self._reasoning_effort
+        else:
+            options["temperature"] = temperature
+        return options
 
     async def complete(
         self,
@@ -198,8 +270,7 @@ class AzureOpenAILLM:
             completion = await self._client.chat.completions.create(
                 model=self._deployment,
                 messages=[_to_openai(m) for m in messages],
-                temperature=temperature,
-                max_tokens=max_tokens if max_tokens is not None else omit,
+                **self._sampling(temperature, max_tokens),
                 response_format=_response_format(response_schema) if response_schema else omit,
                 tools=to_openai_tools(tools) if tools else omit,
                 tool_choice=to_openai_tool_choice(tools) if tools else omit,
@@ -213,15 +284,10 @@ class AzureOpenAILLM:
         if choice.message.refusal:
             raise LLMError(f"El modelo rechazó la petición: {choice.message.refusal}")
         usage = completion.usage
-        details = usage.prompt_tokens_details if usage else None
         return LLMResponse(
             content=choice.message.content or "",
             model=completion.model,
-            usage=TokenUsage(
-                input_tokens=usage.prompt_tokens if usage else 0,
-                output_tokens=usage.completion_tokens if usage else 0,
-                cached_input_tokens=(details.cached_tokens or 0) if details else 0,
-            ),
+            usage=_token_usage(usage),
             provider="azure",
             latency_ms=latency_ms,
             finish_reason=choice.finish_reason,
@@ -244,8 +310,7 @@ class AzureOpenAILLM:
             chunks = await self._client.chat.completions.create(
                 model=self._deployment,
                 messages=[_to_openai(m) for m in messages],
-                temperature=temperature,
-                max_tokens=max_tokens if max_tokens is not None else omit,
+                **self._sampling(temperature, max_tokens),
                 stream=True,
                 stream_options={"include_usage": True},
             )
@@ -262,15 +327,10 @@ class AzureOpenAILLM:
             raise to_llm_error(exc) from exc
         if finish_reason == "content_filter":
             raise LLMContentFilterError("El filtro de contenido cortó la respuesta.")
-        details = usage.prompt_tokens_details if usage else None
         yield LLMResponse(
             content="".join(parts),
             model=model,
-            usage=TokenUsage(
-                input_tokens=usage.prompt_tokens if usage else 0,
-                output_tokens=usage.completion_tokens if usage else 0,
-                cached_input_tokens=(details.cached_tokens or 0) if details else 0,
-            ),
+            usage=_token_usage(usage),
             provider="azure",
             latency_ms=(time.perf_counter() - started) * 1000,
             finish_reason=finish_reason,

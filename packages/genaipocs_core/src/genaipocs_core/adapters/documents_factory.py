@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from genaipocs_core.adapters.document_parsers import LocalDocumentParser
+from genaipocs_core.adapters.document_parsers import LocalDocumentParser, PlainTextFirst
 from genaipocs_core.adapters.document_sources import build_document_source
 from genaipocs_core.application.ingestion.documents import CachingDocumentParser, DocumentLoader
 from genaipocs_core.config import Settings
@@ -60,4 +60,6 @@ async def open_document_loader(settings: Settings) -> AsyncIterator[DocumentLoad
             parser = CachingDocumentParser(
                 parser, PostgresParseCache(create_session_factory(engine))
             )
+        if settings.documents.parser != "local":
+            parser = PlainTextFirst(parser)  # el Markdown no se paga ni se rechaza (14 A.3)
         yield DocumentLoader(source, parser)

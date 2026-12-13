@@ -33,10 +33,12 @@ def build_provider_llm(settings: Settings, provider: LLMProvider, tier: ModelTie
         from genaipocs_core.adapters.azure_openai import AzureOpenAILLM
 
         azure = settings.azure_openai
-        deployment = (
-            azure.cheap_chat_deployment if tier is ModelTier.CHEAP else azure.chat_deployment
+        cheap = tier is ModelTier.CHEAP
+        return AzureOpenAILLM.from_settings(
+            azure,
+            deployment=azure.cheap_chat_deployment if cheap else azure.chat_deployment,
+            reasoning_effort=azure.cheap_reasoning_effort if cheap else azure.reasoning_effort,
         )
-        return AzureOpenAILLM.from_settings(azure, deployment=deployment)
     if provider is LLMProvider.GCP:
         from genaipocs_core.adapters.gemini import GeminiLLM
 
@@ -280,7 +282,11 @@ def build_judge_provider_llm(settings: Settings, provider: LLMProvider) -> LLMPo
     if provider is LLMProvider.AZURE:
         from genaipocs_core.adapters.azure_openai import AzureOpenAILLM
 
-        return AzureOpenAILLM.from_settings(settings.azure_openai, deployment=judge)
+        return AzureOpenAILLM.from_settings(
+            settings.azure_openai,
+            deployment=judge,
+            reasoning_effort=settings.azure_openai.judge_reasoning_effort,
+        )
     if provider is LLMProvider.GCP:
         from genaipocs_core.adapters.gemini import GeminiLLM
 

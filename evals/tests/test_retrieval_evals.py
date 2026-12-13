@@ -219,3 +219,30 @@ async def test_pgvector_engine_indexes_the_same_chunks_and_cleans_up() -> None:
     finally:
         await engine.dispose()
     assert leftovers == 0
+
+
+def test_managed_databases_use_the_loaded_index_and_their_cloud_embeddings() -> None:
+    """14 A.5: Flexible Server, Aurora, AlloyDB y Cosmos DB contra el índice del indexer, con los
+    embeddings de su nube. Sin red: solo la composición, el nombre del informe y la etiqueta."""
+    from rag_evals.retrieval_eval import ENGINE_STRATEGIES, report_name, run_label
+
+    expected = {
+        "azure-pgvector": ("pgvector", "azure"),
+        "azure-cosmos": ("cosmos", "azure"),
+        "aws-pgvector": ("pgvector", "bedrock"),
+        "gcp-pgvector": ("pgvector", "gcp"),
+    }
+    for engine, composition in expected.items():
+        config = cloud_settings(CORPUS_PATH, engine)  # type: ignore[arg-type]
+        assert (config.backend, config.embeddings, config.semantic_ranker) == (*composition, False)
+    assert engines_cloud(["azure-pgvector", "azure-cosmos", "azure"]) == "azure"
+    with pytest.raises(ValueError, match="una sola nube"):
+        engines_cloud(["azure-pgvector", "aws-pgvector"])
+    assert ENGINE_STRATEGIES["azure-cosmos"] == ("bm25", "vector", "hybrid")
+    assert run_label("azure-pgvector", "diskann") == "azure-pgvector:diskann"
+    assert run_label("azure-cosmos", "diskann") == "azure-cosmos"
+    assert (
+        report_name(["azure-pgvector", "azure-cosmos"], llm=False, vector_index="diskann")
+        == "retrieval-databases-diskann"
+    )
+    assert report_name(["azure-cosmos"], llm=False) == "retrieval-databases"

@@ -140,8 +140,8 @@ async def test_budget_stop_keeps_what_was_already_judged() -> None:
 def test_judged_reports_of_two_clouds_do_not_overwrite_each_other(tmp_path: Path) -> None:
     azure, gcp = tmp_path / "azure", tmp_path / "gcp"
     scores = JudgeScores(1.0, 1.0, None, None)
-    write_judged("native", [JudgedItem("a", "good", scores, None)], {"cost_usd": "0"}, azure)
-    path = write_judged("native", [JudgedItem("a", "good", None, "x")], {"cost_usd": "0"}, gcp)
+    write_judged("native", [JudgedItem("a", "good", scores, None)], {"cost_eur": "0"}, azure)
+    path = write_judged("native", [JudgedItem("a", "good", None, "x")], {"cost_eur": "0"}, gcp)
 
     assert path == gcp / "calibration-native.json"
     assert load_judged(azure / "calibration-native.json")[1][0].scores == scores

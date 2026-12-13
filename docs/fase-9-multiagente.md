@@ -198,7 +198,7 @@ en Azure y Pub/Sub en GCP ([9.G3](#9g3--pubsub-con-exactly-once-en-el-flujo-así
 
 ```powershell
 uv run python -m rag_evals.multiagent [--engine langgraph] [--check]       # coste 0
-uv run python -m rag_evals.multiagent --mode llm --budget-usd 0.20         # modelo real
+uv run python -m rag_evals.multiagent --mode llm --budget-eur 0.20         # modelo real
 ```
 
 Dataset `evals/datasets/multiagent-v1.jsonl`: 15 escenarios (felices, defensa, resiliencia y un

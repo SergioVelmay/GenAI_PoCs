@@ -32,9 +32,16 @@ variable "max_deliveries" {
   default     = 5
 }
 
-variable "budget_limit_usd" {
-  type    = number
-  default = 20
+variable "budget_limit_eur" {
+  description = "Tope mensual en euros (14 A.4). AWS Budgets solo admite USD: se convierte con eur_per_usd."
+  type        = number
+  default     = 18
+}
+
+variable "eur_per_usd" {
+  description = "Tipo USD -> EUR (el mismo que COSTS__EUR_PER_USD del .env; lista de precios de Azure, 08-12-2026)."
+  type        = number
+  default     = 0.91
 }
 
 variable "budget_email" {
@@ -304,8 +311,8 @@ variable "observability_enabled" {
   default     = false
 }
 
-variable "llm_daily_budget_usd" {
-  description = "Presupuesto diario de modelos (domain/slo.py COST_BUDGET): base de la alarma de coste."
+variable "llm_daily_budget_eur" {
+  description = "Presupuesto diario de modelos en euros (domain/slo.py COST_BUDGET): base de la alarma de coste."
   type        = number
   default     = 20
 }

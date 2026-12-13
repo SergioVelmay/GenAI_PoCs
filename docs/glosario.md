@@ -114,7 +114,7 @@ Cómo usarlo: leer la columna "Qué es" en voz alta como si se lo explicaras a a
 | **Eval de trayectoria / parámetros / resolución** | Evaluar el **camino** del agente (tools en orden), sus **argumentos** y el **estado final** del mundo. | 14 escenarios × 9 sabores (fase 12.1). |
 | **Trayectoria: conjunto frente a orden** | Dos formas de puntuar las tools llamadas: mirar si cada nombre está en la otra lista (conjunto) o exigir el orden y el número de llamadas (subsecuencia común más larga). | Gen AI Evaluation Service usa el conjunto; el gate, el orden. El contraste (12.G2) sobre 84 trayectorias reales destapó un bug en el gate: 30 estaban infravaloradas. |
 | **Rúbrica gestionada** | Métrica de un servicio de evals en la que un LLM del proveedor puntúa con criterios que define el servicio. Rápida de adoptar, pero no se calibra ni se ajusta. | `hallucination_v2` y `final_response_quality_v2` del Evaluation Service frente al `AgentJudge`, con las mismas etiquetas humanas (12.G2). |
-| **Muestra estratificada / `--budget-usd`** | Evaluar con LLM una muestra representativa con tope de gasto. | Lo que tiene coste nunca corre en cada PR. |
+| **Muestra estratificada / `--budget-eur`** | Evaluar con LLM una muestra representativa con tope de gasto. | Lo que tiene coste nunca corre en cada PR. |
 | **Eval online** | Puntuar con el juez una muestra del tráfico real en producción. | `OnlineEvaluator`, scores en Langfuse (apagado por defecto). |
 
 <a id="g5"></a>

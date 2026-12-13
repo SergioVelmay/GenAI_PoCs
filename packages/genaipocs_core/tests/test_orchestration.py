@@ -8,6 +8,8 @@ import pytest
 
 from genaipocs_core.adapters.memory import FakeLLM
 from genaipocs_core.application.orchestration import (
+    BLOCKED_GUARDRAIL,
+    BLOCKED_SUMMARY,
     InvalidHandoffError,
     TriageAgent,
     email_from_payload,
@@ -33,6 +35,7 @@ from genaipocs_core.domain import (
     resolve_order_id,
     route,
 )
+from genaipocs_core.ports import LLMContentFilterError
 
 EMAIL = SupportEmail(
     id="eml_1",
@@ -201,3 +204,18 @@ async def test_triage_counts_correction_calls() -> None:
     result = await TriageAgent(llm).triage(EMAIL)
 
     assert len(result.responses) == 2
+
+
+async def test_provider_content_filter_in_triage_becomes_an_escalable_complaint() -> None:
+    # 14 A.7: Azure OpenAI filtró una inyección en el triaje (antes: excepción o DLQ).
+    llm = FakeLLM([LLMContentFilterError("400: content management policy")])
+
+    result = await TriageAgent(llm).triage(EMAIL, case_id="case_9")
+
+    assert result.envelope.specialist is Specialist.CREATIVE
+    assert result.envelope.intent is SupportIntent.COMPLAINT
+    assert result.envelope.summary == BLOCKED_SUMMARY  # sin el texto del email
+    assert result.envelope.customer_id == "cus_1"
+    assert result.envelope.order_id == "ord_00000001"
+    assert result.responses == ()
+    assert BLOCKED_GUARDRAIL == "provider_content_filter"

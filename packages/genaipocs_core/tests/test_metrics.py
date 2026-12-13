@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterator, Sequence
+from decimal import Decimal
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -26,8 +27,10 @@ from genaipocs_core.application.admission import (
 from genaipocs_core.application.agents.runtime import AgentTurn
 from genaipocs_core.application.agents.tracing import TracedAgent
 from genaipocs_core.application.llm import (
+    DEFAULT_EXCHANGE_RATE,
     CircuitBreakerLLM,
     ConcurrencyLimitedLLM,
+    ExchangeRate,
     ObservedLLM,
     PriceTable,
 )
@@ -60,6 +63,7 @@ from genaipocs_core.ports import (
     Message,
     ResponseSchema,
     Role,
+    TokenUsage,
     ToolCall,
     ToolConfig,
 )
@@ -95,6 +99,28 @@ async def test_llm_calls_record_duration_tokens_and_cost() -> None:
     assert recorded.total(metrics.LLM_COST, **ok) > 0
     # Sin agente activo, el coste va a "none" (el asistente del edge, scripts).
     assert recorded.total(metrics.LLM_COST, **{genai.AGENT_NAME: "none"}) > 0
+
+
+async def test_the_cost_metric_is_in_euros() -> None:
+    usd = PriceTable().cost("gpt-4.1-mini", TokenUsage(1_000_000, 0)) or Decimal(0)
+    metrics.set_exchange_rate(ExchangeRate(Decimal("0.5"), "2026-12-08"))
+    try:
+        with recording_telemetry() as recorded:
+            _llm_call_of_one_million_input_tokens()
+    finally:
+        metrics.set_exchange_rate(DEFAULT_EXCHANGE_RATE)
+
+    assert metrics.CATALOG[metrics.LLM_COST].unit == "EUR"
+    assert usd == Decimal("0.40")
+    assert recorded.total(metrics.LLM_COST) == pytest.approx(0.20)
+
+
+def _llm_call_of_one_million_input_tokens() -> None:
+    metrics.llm_call(
+        seconds=0.1,
+        attributes={genai.RESPONSE_MODEL: "gpt-4.1-mini"},
+        cost_usd=PriceTable().cost("gpt-4.1-mini", TokenUsage(1_000_000, 0)),
+    )
 
 
 async def test_ttft_is_recorded_for_streams() -> None:

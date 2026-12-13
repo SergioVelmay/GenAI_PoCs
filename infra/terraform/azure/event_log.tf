@@ -29,7 +29,7 @@ resource "azurerm_eventhub_namespace" "log" {
   auto_inflate_enabled         = false # Sin crecer solo: el coste no sube sin que se decida.
   local_authentication_enabled = false # Nada de SAS: solo Entra ID.
   minimum_tls_version          = "1.2"
-  tags                         = local.tags
+  tags                         = local.ephemeral_tags
 }
 
 resource "azurerm_eventhub" "log" {

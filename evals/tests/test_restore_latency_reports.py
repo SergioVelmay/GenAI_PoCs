@@ -38,7 +38,7 @@ def test_any_other_change_blocks_the_restore() -> None:
 
 MARKDOWN = """# Informe
 
-| Sabor | Llamadas LLM | p50 ms | p95 ms | Coste USD |
+| Sabor | Llamadas LLM | p50 ms | p95 ms | Coste € |
 |---|---:|---:|---:|---:|
 | native | 50 | 2.3 | 4.0 | 0 |
 

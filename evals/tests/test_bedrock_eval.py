@@ -200,7 +200,7 @@ def test_full_flow_with_stubbed_clients(tmp_path: Path) -> None:
         judged, cost = collect(ITEMS, read_results(s3, job), EVALS, arn)
 
     assert sleeps == [30]
-    assert cost["job_arn"] == ARN and cost["cost_usd"] is None
+    assert cost["job_arn"] == ARN and cost["cost_eur"] is None
     path = write_judged(JUDGE_NAME, judged, cost, tmp_path)
     name, loaded = load_judged(path)
     result = agreement(name, loaded, load_labels(ADJUDICATED_PATH))

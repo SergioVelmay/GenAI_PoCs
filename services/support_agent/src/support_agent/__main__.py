@@ -56,8 +56,10 @@ async def main() -> None:
         print(f"  {execution.call.name}({execution.call.arguments}) -> {execution.error or 'ok'}")
         print(f"     {execution.output[:200]}")
     print(f"\nRespuesta ({result.stop_reason}):\n{result.answer}\n")
-    cost = sum((r.cost_usd or Decimal(0) for r in ledger.records), Decimal(0))
-    print(f"Llamadas al modelo: {len(result.responses)}  coste: ${cost:.6f}")
+    cost = settings.costs.exchange_rate().to_eur(
+        sum((r.cost_usd or Decimal(0) for r in ledger.records), Decimal(0))
+    )
+    print(f"Llamadas al modelo: {len(result.responses)}  coste: {cost:.6f} €")
     flush = getattr(tracer, "flush", None)
     if callable(flush):
         flush()

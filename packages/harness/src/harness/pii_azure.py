@@ -13,7 +13,9 @@ Lo mismo que el detector de SDP (8.G2), con las diferencias de Azure:
   cuenta grafemas (`TextElements_v8`) y un emoji antes del dato desplazaría la redacción.
 - **El dato vuelve** (`text` de cada entidad; no hay un `include_quote=False`): se aprovecha para
   comprobar que la posición corta justo ese texto. Si no cuadra, la respuesta no es fiable.
-  `noMask` evita al menos el `redactedText` (el texto entero otra vez).
+  `redactedText` (el texto entero otra vez) vuelve siempre: con `noMask`, sin enmascarar (14 A.6,
+  medido; no hay forma de quitarlo). La API GA exige marcar una política como `isDefault`: sin
+  ella responde `400 Must specify one default redaction policy`.
 - **`loggingOptOut`**: que el servicio no guarde el texto para diagnóstico.
 - **Umbral en el cliente** (`min_score`): `confidenceScoreThreshold` solo existe en la preview.
 - Más de `MAX_CHARS` caracteres (límite síncrono por documento), error HTTP, *throttling* del F0
@@ -118,7 +120,8 @@ class AzureLanguagePiiDetector:
                 "loggingOptOut": True,
                 "piiCategories": self._categories,
                 "stringIndexType": "UnicodeCodePoint",
-                "redactionPolicies": [{"policyKind": "noMask"}],
+                # Sin `isDefault`, 400 en la API GA (14 A.6).
+                "redactionPolicies": [{"policyKind": "noMask", "isDefault": True}],
             },
             "analysisInput": {"documents": [{"id": "1", "language": language, "text": text}]},
         }

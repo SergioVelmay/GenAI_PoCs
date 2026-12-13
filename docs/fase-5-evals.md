@@ -374,7 +374,7 @@ Service**. Coste 0: todo con dobles; las medidas reales, en
 uv run pytest packages/genaipocs_core/tests/test_llm_factory.py evals/tests/test_judges.py
 uv sync --all-packages --extra evals ; uv run --no-sync pytest -p no:deepeval evals/tests/test_judges.py  # RAGAS y DeepEval
 # Con coste (pendientes-cloud.md), con LLM_PROVIDER=gcp:
-uv run python -m rag_evals.calibration judge --judge native --budget-usd 0.30   # → evals/reports/gcp/
+uv run python -m rag_evals.calibration judge --judge native --budget-eur 0.30   # → evals/reports/gcp/
 uv run python -m rag_evals.calibration agreement --cloud gcp
 ```
 
@@ -446,8 +446,8 @@ cada resultado vuelve con el nombre de su métrica.
 ```powershell
 uv run pytest evals/tests/test_managed_eval.py
 # Con coste (pendientes-cloud.md), en la misma sesión que la ingesta de la 3.G/4.G y LLM_PROVIDER=gcp:
-uv run python -m rag_evals.managed_eval --engine rag_engine --budget-usd 0.30     # → evals/reports/gcp/
-uv run python -m rag_evals.managed_eval --engine agent_search --budget-usd 0.30
+uv run python -m rag_evals.managed_eval --engine rag_engine --budget-eur 0.30     # → evals/reports/gcp/
+uv run python -m rag_evals.managed_eval --engine agent_search --budget-eur 0.30
 ```
 
 `managed_eval` ya era genérico sobre `ManagedKnowledgePort`: la 5.G3 añade los dos motores de GCP

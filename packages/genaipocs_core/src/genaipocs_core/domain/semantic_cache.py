@@ -28,6 +28,9 @@ type Language = Literal["es", "en", "unknown"]
 # tiene umbral: no se activa la caché con él.
 CALIBRATED_THRESHOLDS: dict[str, float] = {
     "hashing": 0.55,
+    # text-embedding-3-small (1.024), 14 A.7: 17/17 paráfrasis y 0 falsos aciertos de 0,50 a 0,75;
+    # se toma el más alto (más margen). Sin guarda de facetas haría falta 0,99 (0/17).
+    "azure": 0.75,
 }
 
 CITY_ALIASES: dict[str, tuple[str, ...]] = {

@@ -6,7 +6,7 @@ decisión del dominio y registro en JSONL, MLflow (local o gestionado) o Vertex 
     uv run python -m rag_evals.llmops.experiment run <yaml> --tracker sagemaker # MLflow App (12.P3)
     uv run python -m rag_evals.llmops.experiment run <yaml> --tracker azureml   # Azure ML (12.P3)
     uv run python -m rag_evals.llmops.experiment run <yaml> --tracker vertex    # GCP (12.G5)
-    uv run python -m rag_evals.llmops.experiment run <yaml> --mode llm --budget-usd 0.40
+    uv run python -m rag_evals.llmops.experiment run <yaml> --mode llm --budget-eur 0.40
     uv run python -m rag_evals.llmops.experiment assign <yaml> cus_0000001      # A/B online
 
 Una variante es una combinación de sabor, prompt (candidato en `evals/experiments/candidates/`),
@@ -183,7 +183,7 @@ async def run_variants(
         llm = judge = None
         if mode == "llm":
             if budget is None:
-                raise ValueError("--mode llm exige --budget-usd")
+                raise ValueError("--mode llm exige --budget-eur")
             cloud = build_cloud_models(
                 budget, agent=True, judge="native", model=variant.model, meter=meter
             )
@@ -310,7 +310,7 @@ def log_runs(
                 "difference_high": comparison.difference.high,
             }
         if meter is not None and is_treatment:
-            metrics["cost_usd_total"] = float(meter.snapshot().cost_usd)
+            metrics["cost_eur_total"] = float(meter.snapshot().cost_eur)
         params = {
             "variant": result.name,
             "dataset": spec.dataset,
@@ -372,7 +372,7 @@ def main() -> None:
     run = commands.add_parser("run", help="Ejecuta las variantes, compara y registra")
     run.add_argument("spec", type=Path)
     run.add_argument("--mode", choices=["scripted", "llm"], default="scripted")
-    run.add_argument("--budget-usd", type=Decimal)
+    run.add_argument("--budget-eur", type=Decimal)
     run.add_argument(
         "--tracker",
         choices=["jsonl", "mlflow", "sagemaker", "azureml", "vertex", "none"],
@@ -389,12 +389,12 @@ def main() -> None:
         for unit in args.unit:
             print(f"{unit}: {assigner.variant(unit)}")
         return
-    if args.mode == "llm" and args.budget_usd is None:
-        parser.error("--mode llm requiere --budget-usd (llamadas con coste)")
+    if args.mode == "llm" and args.budget_eur is None:
+        parser.error("--mode llm requiere --budget-eur (llamadas con coste)")
     # Antes de las variantes: un tracker mal configurado no debe fallar después de pagar el LLM.
     tracker = build_tracker(args.tracker) if args.tracker != "none" else None
     logging.getLogger("harness").setLevel(logging.ERROR)
-    results, meter = asyncio.run(run_variants(spec, mode=args.mode, budget=args.budget_usd))
+    results, meter = asyncio.run(run_variants(spec, mode=args.mode, budget=args.budget_eur))
     control, treatment = results
     metric = spec.llm_metric if args.mode == "llm" and spec.llm_metric else spec.metric
     comparison = compare(control, treatment, metric, spec.alpha)
@@ -410,7 +410,7 @@ def main() -> None:
     print(f"Informe: {report}")
     print(f"Decisión: {comparison.verdict.decision.value} ({comparison.verdict.reason})")
     if meter is not None:
-        print(f"Coste: {meter.snapshot().cost_usd} USD")
+        print(f"Coste: {meter.snapshot().cost_eur} €")
     if tracker is not None:
         ids = log_runs(tracker, spec, results, comparison, report, meter)
         print(f"Runs registrados en {args.tracker}: {', '.join(ids)}")

@@ -239,7 +239,7 @@ def test_store_definition_disables_extraction_and_sets_ttl() -> None:
     assert body["name"] == STORE
     assert body["definition"]["kind"] == "default"
     assert (body["definition"]["chat_model"], body["definition"]["embedding_model"]) == (
-        "gpt-4.1-nano",
+        "gpt-5.6-luna",
         "text-embedding-3-small",
     )
     assert options["chat_summary_enabled"] is False
@@ -277,7 +277,7 @@ async def test_sync_reports_what_differs_without_touching_it() -> None:
     drift = await sync_memory_store(admin, memory_store_definition(_settings()))
 
     assert drift == [
-        "definition.chat_model: 'gpt-4.1-mini' -> 'gpt-4.1-nano'",
+        "definition.chat_model: 'gpt-4.1-mini' -> 'gpt-5.6-luna'",
         "definition.options.default_ttl_seconds: 0 -> 31536000",
     ]
     assert admin.created == []

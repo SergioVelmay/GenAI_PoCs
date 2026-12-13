@@ -2,10 +2,10 @@
 
     uv run python -m rag_evals.agents [--flavor native] [--scenario refund-approved-es]
     uv run python -m rag_evals.agents --check     # gate de la CI (trayectoria, parámetros...)
-    uv run python -m rag_evals.agents --mode llm --judge native --budget-usd 0.30   # con coste
+    uv run python -m rag_evals.agents --mode llm --judge native --budget-eur 0.30   # con coste
 
 Por defecto `--mode scripted`: modelo guionizado, coste 0, mide el harness de cada framework.
-`--mode llm` usa el gateway real y EXIGE `--budget-usd` (el CostMeter corta antes de cada llamada).
+`--mode llm` usa el gateway real y EXIGE `--budget-eur` (el CostMeter corta antes de cada llamada).
 Informe en evals/reports/agents.{md,json}; con coste, en la carpeta de la nube de `LLM_PROVIDER`
 (evals/reports/<nube>/agents-llm.*). `--judge native` (fase 12.2) añade el LLM-juez de las
 respuestas (fijo, fuera del router) y escribe también en la carpeta de la nube.
@@ -142,11 +142,11 @@ def render_markdown(report: AgentReport) -> str:
         "## Coste y contexto por sabor",
         "",
         "| Sabor | Llamadas LLM | Tokens entrada | Reutilización prefijo | Tokens salida | Tools "
-        "| Errores tool | p50 ms | p95 ms | Coste USD |",
+        "| Errores tool | p50 ms | p95 ms | Coste € |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for f in report.flavors:
-        cost = f.cost.cost_usd if f.cost else "0"
+        cost = f.cost.cost_eur if f.cost else "0"
         lines.append(
             f"| {f.flavor} | {f.model_calls} | {f.input_tokens} | {f.prefix_reuse:.1%} | "
             f"{f.output_tokens} | {f.tool_calls} | {f.tool_errors} | {f.latency_p50_ms:.1f} | "
@@ -238,14 +238,14 @@ def main() -> None:
     parser.add_argument("--dataset", type=Path, default=SCENARIOS_PATH)
     parser.add_argument("--out", type=Path, default=REPORTS_DIR)
     parser.add_argument("--mode", choices=["scripted", "llm"], default="scripted")
-    parser.add_argument("--budget-usd", type=Decimal, help="Obligatorio con --mode llm o --judge")
+    parser.add_argument("--budget-eur", type=Decimal, help="Obligatorio con --mode llm o --judge")
     parser.add_argument(
         "--judge", choices=JUDGES, help="LLM-juez de las respuestas (fase 12.2); con coste"
     )
     parser.add_argument("--check", action="store_true", help="Falla ante regresiones del baseline")
     args = parser.parse_args()
-    if (args.mode == "llm" or args.judge) and args.budget_usd is None:
-        parser.error("--mode llm y --judge requieren --budget-usd (llamadas con coste)")
+    if (args.mode == "llm" or args.judge) and args.budget_eur is None:
+        parser.error("--mode llm y --judge requieren --budget-eur (llamadas con coste)")
     if args.check and (args.mode != "scripted" or args.scenario):
         parser.error("--check solo con --mode scripted y el dataset completo")
     scenarios = load_scenarios(args.dataset)
@@ -254,8 +254,8 @@ def main() -> None:
         if not scenarios:
             parser.error("Ningún escenario coincide")
     cloud = (
-        build_cloud_models(args.budget_usd, agent=args.mode == "llm", judge=args.judge)
-        if args.budget_usd is not None
+        build_cloud_models(args.budget_eur, agent=args.mode == "llm", judge=args.judge)
+        if args.budget_eur is not None
         else None
     )
     report = asyncio.run(
@@ -274,7 +274,7 @@ def main() -> None:
     json_path, md_path = write_report(report, out, name)
     print(f"Informe: {md_path} y {json_path}")
     if cloud is not None:
-        print(f"Coste: {cloud.meter.snapshot().cost_usd} USD")
+        print(f"Coste: {cloud.meter.snapshot().cost_eur} €")
     for f in report.flavors:
         print(
             f"{f.flavor:>10}  {f.passed}/{f.scenarios} superados  "

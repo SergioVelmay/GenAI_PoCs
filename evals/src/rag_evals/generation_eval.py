@@ -1,12 +1,12 @@
 """Evals de generacion (fase 5.3): citas, abstencion, fugas de ACL y, opcionalmente, jueces LLM.
 
 Por defecto es 100 % local y sin coste: evalua el modo extractivo (las citas son los propios
-chunks recuperados). El modo `llm` y los jueces llaman al gateway y EXIGEN `--budget-usd`.
+chunks recuperados). El modo `llm` y los jueces llaman al gateway y EXIGEN `--budget-eur`.
 
 Uso (desde la raiz del repo):
     uv run python -m rag_evals.generation_eval [--engine native] [--strategy hybrid]
     uv run python -m rag_evals.generation_eval --mode llm --judge native --limit 20 \
-        --budget-usd 0.50          # con coste: pedir confirmacion antes
+        --budget-eur 0.50          # con coste: pedir confirmacion antes
 """
 
 import argparse
@@ -405,11 +405,11 @@ def render_markdown(report: GenerationReport) -> str:
         "",
         "| Motor | Estrategia | Modo | Evidencia | Abstencion falsa | Abstencion correcta "
         "| Validez citas | Precision citas | Citas/resp. | Rechazadas | Fugas ACL "
-        "| p50 ms | p95 ms | Coste acumulado USD |",
+        "| p50 ms | p95 ms | Coste acumulado € |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for run in report.runs:
-        cost = run.cost.cost_usd if run.cost is not None else "0"
+        cost = run.cost.cost_eur if run.cost is not None else "0"
         lines.append(
             f"| {run.engine} | {run.strategy} | {run.mode} | {_fmt(run.answer_evidence)} | "
             f"{_fmt(run.false_abstention)} | {_fmt(run.correct_abstention)} | "
@@ -458,7 +458,7 @@ def render_markdown(report: GenerationReport) -> str:
             lines += ["", "Llamadas y coste por modelo (acumulado):", ""]
         for run, snapshot in usages:
             usage = ", ".join(
-                f"`{model}` {calls} llamadas / {snapshot.cost_by_model.get(model, '?')} USD"
+                f"`{model}` {calls} llamadas / {snapshot.cost_by_model.get(model, '?')} €"
                 for model, calls in snapshot.calls_by_model.items()
             )
             lines.append(f"- {run.engine} / {run.strategy}: {usage}")
@@ -499,7 +499,9 @@ def _gateway(budget: Decimal) -> tuple[LLMPort, LLMPort, CostMeter]:
     from genaipocs_core.config import Settings
 
     settings = Settings()
-    meter = CostMeter(budget_usd=budget, forward_to=build_tracer(settings))
+    meter = CostMeter(
+        budget_eur=budget, rate=settings.costs.exchange_rate(), forward_to=build_tracer(settings)
+    )
     return build_gateway(settings, tracer=meter), build_judge_llm(settings, tracer=meter), meter
 
 
@@ -546,15 +548,15 @@ def main() -> None:
     parser.add_argument("--mode", choices=["extractive", "llm"], default="extractive")
     parser.add_argument("--judge", choices=["none", "native", "ragas", "deepeval"], default="none")
     parser.add_argument("--limit", type=int, help="Muestra estratificada de N (acota el coste)")
-    parser.add_argument("--budget-usd", type=Decimal, help="Obligatorio si hay llamadas al LLM")
+    parser.add_argument("--budget-eur", type=Decimal, help="Obligatorio si hay llamadas al LLM")
     args = parser.parse_args()
     needs_llm = args.mode == "llm" or args.judge != "none"
-    if needs_llm and args.budget_usd is None:
-        parser.error("--mode llm y --judge requieren --budget-usd (llamadas con coste)")
+    if needs_llm and args.budget_eur is None:
+        parser.error("--mode llm y --judge requieren --budget-eur (llamadas con coste)")
     meta, items = load_golden(args.dataset)
     if args.limit is not None:
         items = stratified_sample(items, args.limit)
-    llm, judge_llm, meter = _gateway(args.budget_usd) if needs_llm else (None, None, None)
+    llm, judge_llm, meter = _gateway(args.budget_eur) if needs_llm else (None, None, None)
     report = asyncio.run(
         run_generation_eval(
             items,

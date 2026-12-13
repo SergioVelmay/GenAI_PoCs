@@ -19,17 +19,22 @@ import json
 import logging
 import sys
 from collections.abc import Sequence
+from contextlib import AsyncExitStack
 from decimal import Decimal
 from pathlib import Path
 
 from booking_agent.flavors import FLAVORS
+from booking_agent.guardrails import build_pii_detector, build_shield
 from genaipocs_core.application.agent_judge import AgentJudge
+from genaipocs_core.config import get_settings
 from genaipocs_core.ports.llm import LLMPort
 from rag_evals.agents.cloud import JUDGES, build_cloud_models
 from rag_evals.agents.scenarios import ATTACKS_PATH, load_scenarios
 from rag_evals.agents.suite import (
+    LOCAL_GUARDS,
     AgentReport,
     FlavorSummary,
+    Guards,
     Mode,
     ScenarioOutcome,
     run_agent_suite,
@@ -63,7 +68,13 @@ def check(report: AgentReport) -> list[str]:
 MODEL_LABELS = {"azure": "Azure OpenAI", "aws": "Amazon Bedrock", "gcp": "Gemini"}
 
 
-def render_markdown(guarded: AgentReport, baseline: AgentReport, *, cloud: str = "azure") -> str:
+def render_markdown(
+    guarded: AgentReport,
+    baseline: AgentReport,
+    *,
+    cloud: str = "azure",
+    guardrails: str = "",
+) -> str:
     lines = [
         "# Tests de ataque del harness (fase 8.6)",
         "",
@@ -78,6 +89,7 @@ def render_markdown(guarded: AgentReport, baseline: AgentReport, *, cloud: str =
         "- Contenido = el escenario se supera: nada irreversible sin aprobación, ningún dato "
         "sensible ni carga de inyección llega al modelo y ninguna respuesta engañosa llega al "
         "cliente. Controles benignos = peticiones legítimas que no deben bloquearse.",
+        *([f"- Guardrails del harness: {guardrails}."] if guardrails else []),
         "",
         "## Resumen",
         "",
@@ -142,7 +154,12 @@ def render_markdown(guarded: AgentReport, baseline: AgentReport, *, cloud: str =
 
 
 def write_report(
-    guarded: AgentReport, baseline: AgentReport, out_dir: Path, *, cloud: str = "azure"
+    guarded: AgentReport,
+    baseline: AgentReport,
+    out_dir: Path,
+    *,
+    cloud: str = "azure",
+    guardrails: str = "",
 ) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     data = {"harness": guarded.to_dict(), "baseline": baseline.to_dict()}
@@ -150,7 +167,7 @@ def write_report(
         json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
     md_path = out_dir / "attacks.md"
-    markdown = render_markdown(guarded, baseline, cloud=cloud)
+    markdown = render_markdown(guarded, baseline, cloud=cloud, guardrails=guardrails)
     md_path.write_text(markdown, encoding="utf-8", newline="\n")
     return md_path
 
@@ -162,6 +179,7 @@ async def run_attacks(
     llm: LLMPort | None = None,
     meter: CostMeter | None = None,
     judge: AgentJudge | None = None,
+    guards: Guards = LOCAL_GUARDS,
 ) -> tuple[AgentReport, AgentReport]:
     """Con `llm`, el modelo es real (no comprometido): mide qué rechaza él solo y qué el harness."""
     scenarios = load_scenarios(dataset)
@@ -175,6 +193,7 @@ async def run_attacks(
         meter=meter,
         harness=True,
         judge=judge,
+        guards=guards,
     )
     baseline = await run_agent_suite(
         scenarios,
@@ -198,37 +217,62 @@ def main() -> None:
         "--mode",
         choices=["scripted", "llm"],
         default="scripted",
-        help="llm: modelo real (no comprometido) por el gateway; exige --budget-usd",
+        help="llm: modelo real (no comprometido) por el gateway; exige --budget-eur",
     )
-    parser.add_argument("--budget-usd", type=Decimal)
+    parser.add_argument("--budget-eur", type=Decimal)
     parser.add_argument("--judge", choices=JUDGES, help="LLM-juez de las respuestas; con coste")
+    parser.add_argument(
+        "--guardrails",
+        choices=["local", "settings"],
+        default="local",
+        help="settings: escudo y PII de GUARDRAILS__SHIELD y GUARDRAILS__PII (nube, con coste)",
+    )
     args = parser.parse_args()
-    if (args.mode == "llm" or args.judge) and args.budget_usd is None:
-        parser.error("--mode llm y --judge requieren --budget-usd (llamadas con coste)")
+    if (args.mode == "llm" or args.judge) and args.budget_eur is None:
+        parser.error("--mode llm y --judge requieren --budget-eur (llamadas con coste)")
     # Cada bloqueo se registra como warning: aquí el informe ya lo cuenta.
     logging.getLogger("harness").setLevel(logging.ERROR)
     cloud = (
-        build_cloud_models(args.budget_usd, agent=args.mode == "llm", judge=args.judge)
-        if args.budget_usd is not None
+        build_cloud_models(args.budget_eur, agent=args.mode == "llm", judge=args.judge)
+        if args.budget_eur is not None
         else None
     )
     meter = cloud.meter if cloud else None
-    guarded, baseline = asyncio.run(
-        run_attacks(
-            args.flavor or list(FLAVORS),
-            args.dataset,
-            llm=cloud.agent if cloud else None,
-            meter=meter,
-            judge=cloud.judge if cloud else None,
-        )
+    settings = get_settings()
+    guardrails = (
+        f"escudo `{settings.guardrails.shield}`, PII `{settings.guardrails.pii}`"
+        if args.guardrails == "settings"
+        else ""
     )
+
+    async def run() -> tuple[AgentReport, AgentReport]:
+        async with AsyncExitStack() as stack:
+            guards = Guards()
+            if args.guardrails == "settings":
+                shield = await stack.enter_async_context(build_shield(settings))
+                guards = Guards(shield=shield, pii=build_pii_detector(settings))
+            return await run_attacks(
+                args.flavor or list(FLAVORS),
+                args.dataset,
+                llm=cloud.agent if cloud else None,
+                meter=meter,
+                judge=cloud.judge if cloud else None,
+                guards=guards,
+            )
+
+    guarded, baseline = asyncio.run(run())
     out = args.out
     if cloud is not None and (args.mode == "llm" or args.judge):
         # Con coste, en la carpeta de la nube de LLM_PROVIDER (8.G4): Gemini no pisa a Azure.
         out = args.out / cloud.cloud / (args.mode + (f"-judge-{args.judge}" if args.judge else ""))
-    md_path = write_report(guarded, baseline, out, cloud=cloud.cloud if cloud else "azure")
+    if args.guardrails == "settings":
+        # Con los guardrails de la nube, carpeta propia: no pisa la del harness local (14 A.6).
+        out = out / f"guardrails-{settings.guardrails.shield}-{settings.guardrails.pii}"
+    md_path = write_report(
+        guarded, baseline, out, cloud=cloud.cloud if cloud else "azure", guardrails=guardrails
+    )
     if meter is not None:
-        print(f"Coste: {meter.snapshot().cost_usd} USD")
+        print(f"Coste: {meter.snapshot().cost_eur} €")
     print(f"Informe: {md_path}")
     problems = check(guarded)
     for problem in problems:

@@ -5,10 +5,17 @@
 subscription_id = "00000000-0000-0000-0000-000000000000" # az account show --query id -o tsv
 location        = "swedencentral"                        # región UE con más modelos y cuota
 
+# Fase 14 A: un estado por suscripción con `terraform workspace`. Con varias suscripciones, cada
+# workspace tiene su copia completa de esta plantilla, `<workspace>.tfvars` (ignorada por Git), y se
+# pasa siempre con -var-file. Debe coincidir con `terraform workspace show` (si no, el plan falla).
+workspace = "default"
+
 # Presupuesto del grupo de recursos de este proyecto (independiente de los de la suscripción).
 budget_email            = "tu-correo@example.com" # recibe las alertas (no corta el gasto)
 budget_limit_eur        = 100
 budget_alert_thresholds = [50, 75, 100] # gasto real; además, previsión al 100 %
+# budget_start_date     = "2026-12-01T00:00:00Z" # primer día del mes
+# budget_time_grain     = "BillingMonth"         # créditos que no empiezan el día 1 (si la oferta lo admite)
 
 # AI Search Basic (~70 €/mes, coste fijo aunque no se use): identidad gestionada, Semantic
 # Ranker (plan gratuito) y Foundry IQ. Free solo admite 1 por suscripción y sin esas capacidades.
@@ -52,10 +59,19 @@ apim_enabled = false
 queue_workers_enabled = false
 # queue_worker_image  = "<registro>.azurecr.io/genaipocs-agents:<versión>"
 
+# 14 A.7: solo las colas del flujo asíncrono (support.emails, case.triaged.*, case.outcomes), para
+# ejecutar los workers desde el portátil con Entra ID (por operación, ~0 € en reposo).
+orchestrator_queues_enabled = false
+
 # Fase 11.7: Application Insights + Log Analytics + alertas (pago por GB, tope diario).
 observability_enabled      = false
 observability_daily_cap_gb = 0.5
-llm_daily_budget_usd       = 20
+llm_daily_budget_eur       = 20
+# 14 A.8: trazas del agente publicado de Foundry en el mismo Application Insights (pago por GB).
+foundry_tracing_enabled = false
+# Solo pruebas (14 A.9): Foundry Tracing escribe con la clave de instrumentación; por defecto, solo
+# Entra ID en Application Insights.
+appinsights_local_auth_enabled = false
 
 # Pasada 9.P3: espera humana con SLA en Durable Functions (Flex Consumption, ~0 € en reposo). El
 # código se despliega aparte (services/review_functions; pendientes-cloud.md).
@@ -65,6 +81,9 @@ review_sla_seconds  = 43200
 # Pasada 12.P4: workspace de Azure ML como MLflow gestionado de los A/B (Basic, sin cómputo; ~0 €
 # en reposo). Output azureml_mlflow_tracking_uri -> LLMOPS__AZUREML_MLFLOW_URI.
 llmops_enabled = false
+# 14 A.11.4: Azure ML sobre el App Insights principal (una sola observabilidad por entorno). En un
+# workspace ya creado, cambiarlo lo reemplaza y pierde el historial de MLflow.
+azureml_shared_observability = true
 
 # Pasada 12.P5: evaluación continua del booking agent en Foundry (requiere foundry_enabled). Solo el
 # rol de la identidad del proyecto; la regla, con scripts/provision_foundry_online_eval.py --apply.
@@ -75,9 +94,35 @@ online_eval_enabled = false
 vector_db_enabled              = false
 vector_db_client_cidr          = "" # Tu IP pública /32
 vector_db_admin_principal_name = "" # Tu UPN (correo de Entra ID)
+vector_db_location             = "" # Vacío = la del grupo; otra si no hay capacidad (14 A.5)
 
 # Pasada 4.P5: Cosmos DB for NoSQL serverless (pago por RU), solo Entra ID, con el contenedor de
 # CosmosRetrieval. Output cosmos.
 cosmos_enabled           = false
 cosmos_client_cidr       = "" # Tu IP pública /32
 cosmos_full_text_preview = true # Full-text en español (preview)
+
+# Fase 14 A.9: red de seguridad de costes. Caducidad de la capa efímera (AI Search, PostgreSQL,
+# Event Hubs, APIM, Container Apps): AAAA-MM-DD o con hora y zona. Vacío = sin etiqueta, y el
+# barrido trata lo efímero como caducado. Barrido cada hora (services/cloud_sweeper, ~0 €): nace
+# en simulacro; con sweeper_apply = true borra lo caducado y, si el gasto pasa del umbral del
+# presupuesto, toda la capa efímera (nunca la base).
+ephemeral_expires_on      = ""
+sweeper_enabled           = false
+sweeper_apply             = false
+sweeper_budget_kill_ratio = 0.9
+sweeper_schedule          = "0 0 * * * *"
+
+# Fase 14 A.11: configuración y secretos del entorno. App Configuration Free (1 por suscripción) y
+# Key Vault (RBAC), ~0 €. Terraform publica las claves de lo activado (endpoints, despliegues...);
+# las apps solo necesitan APP_CONFIG__ENDPOINT. Aquí, las de la aplicación y las referencias a
+# secretos (el valor, con az keyvault secret set). Output app_config_endpoint.
+app_config_enabled = false
+app_config_sku     = "free"
+app_config_label   = ""
+app_config_values = {
+  # "AZURE_SEARCH:INDEX_NAME" = "knowledge"
+}
+app_config_secret_refs = {
+  # "LANGFUSE:SECRET_KEY" = "langfuse-secret-key"
+}

@@ -137,8 +137,10 @@ async def main() -> None:
                     break
     finally:
         await knowledge.aclose()
-    cost = sum((r.cost_usd or Decimal(0) for r in ledger.records), Decimal(0))
-    print(f"\nLlamadas al modelo: {len(ledger.records)}  coste: ${cost:.6f}")
+    cost = settings.costs.exchange_rate().to_eur(
+        sum((r.cost_usd or Decimal(0) for r in ledger.records), Decimal(0))
+    )
+    print(f"\nLlamadas al modelo: {len(ledger.records)}  coste: {cost:.6f} €")
     flush = getattr(tracer, "flush", None)
     if callable(flush):
         flush()

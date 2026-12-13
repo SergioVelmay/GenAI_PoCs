@@ -1,8 +1,8 @@
 """Calibración de la caché semántica (fase 10.3): aciertos frente a falsos aciertos.
 
     uv run python -m rag_evals.semantic_cache [--check]                          # coste 0
-    uv run python -m rag_evals.semantic_cache --embeddings azure --budget-usd 0.01   # coste
-    uv run python -m rag_evals.semantic_cache --embeddings gcp|bedrock --budget-usd 0.01  # 10.G3
+    uv run python -m rag_evals.semantic_cache --embeddings azure --budget-eur 0.01   # coste
+    uv run python -m rag_evals.semantic_cache --embeddings gcp|bedrock --budget-eur 0.01  # 10.G3
 
 Cada caso guarda la respuesta de `seed` en una caché vacía y pregunta `probe`:
 - `paraphrase`: debería reutilizarse (mide la tasa de aciertos, el ahorro).
@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Literal
 
 from genaipocs_core.adapters.memory import HashingEmbedding, InMemorySemanticCache
+from genaipocs_core.application.llm.pricing import DEFAULT_EXCHANGE_RATE, ExchangeRate
 from genaipocs_core.application.semantic_cache import SemanticCache
 from genaipocs_core.domain.admission import ClientPlan, access_scope
 from genaipocs_core.domain.semantic_cache import CacheScope, detect_language
@@ -213,7 +214,7 @@ class CacheEvalReport:
     recommended_without_guard: SweepPoint | None
     similarities: dict[str, float]
     decisions: list[CaseResult]
-    cost_usd: str | None = None
+    cost_eur: str | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
@@ -229,7 +230,7 @@ class CacheEvalReport:
             "sweep": [point(p) for p in self.sweep],
             "similarities": {k: round(v, 4) for k, v in self.similarities.items()},
             "decisions": [asdict(d) for d in self.decisions],
-            "cost_usd": self.cost_usd,
+            "cost_eur": self.cost_eur,
         }
 
 
@@ -334,8 +335,8 @@ def render_markdown(report: CacheEvalReport) -> str:
             f"| {d.id} | {d.kind} | {report.similarities[d.id]:.3f} | "
             f"{'sí' if d.should_hit else 'no'} | {mark}{gap} |"
         )
-    if report.cost_usd:
-        lines += ["", f"Coste de embeddings: {report.cost_usd} USD."]
+    if report.cost_eur:
+        lines += ["", f"Coste de embeddings: {report.cost_eur} €."]
     return "\n".join(lines) + "\n"
 
 
@@ -351,9 +352,15 @@ def write_report(report: CacheEvalReport, out_dir: Path) -> Path:
     return md_path
 
 
-def estimated_cost(cases: Sequence[Case], backend: CloudBackend = "azure") -> Decimal:
+def estimated_cost(
+    cases: Sequence[Case],
+    backend: CloudBackend = "azure",
+    rate: ExchangeRate = DEFAULT_EXCHANGE_RATE,
+) -> Decimal:
+    """En euros: los precios por millón están en dólares y se convierten con `rate`."""
     chars = sum(len(text) for text in {t for c in cases for t in (c.seed, c.probe)})
-    return Decimal(chars // 4 + 1) * EMBEDDING_PRICE_PER_MILLION[backend] / Decimal(1_000_000)
+    usd = Decimal(chars // 4 + 1) * EMBEDDING_PRICE_PER_MILLION[backend] / Decimal(1_000_000)
+    return rate.to_eur(usd)
 
 
 def build_embeddings(backend: Backend) -> EmbeddingPort:
@@ -389,16 +396,18 @@ def main() -> None:
     parser.add_argument("--dataset", type=Path, default=DATASET_PATH)
     parser.add_argument("--out", type=Path, default=REPORTS_DIR)
     parser.add_argument("--check", action="store_true", help="Sale con 1 si algo falla")
-    parser.add_argument("--budget-usd", type=Decimal)
+    parser.add_argument("--budget-eur", type=Decimal)
     args = parser.parse_args()
     cases = load_cases(args.dataset)
     cost: Decimal | None = None
     if args.embeddings != "hashing":
-        if args.budget_usd is None:
-            parser.error(f"--embeddings {args.embeddings} requiere --budget-usd (tiene coste)")
-        cost = estimated_cost(cases, args.embeddings)
-        if cost > args.budget_usd:
-            parser.error(f"Coste estimado {cost} USD por encima del presupuesto")
+        if args.budget_eur is None:
+            parser.error(f"--embeddings {args.embeddings} requiere --budget-eur (tiene coste)")
+        from genaipocs_core.config import Settings
+
+        cost = estimated_cost(cases, args.embeddings, Settings().costs.exchange_rate())
+        if cost > args.budget_eur:
+            parser.error(f"Coste estimado {cost:.6f} € por encima del presupuesto")
     report = asyncio.run(
         run_eval(
             cases,
@@ -407,7 +416,7 @@ def main() -> None:
             dataset=args.dataset.name,
         )
     )
-    report.cost_usd = f"~{cost:.6f}" if cost is not None else None
+    report.cost_eur = f"~{cost:.6f}" if cost is not None else None
     out = report_dir(args.out, args.embeddings)
     md_path = write_report(report, out)
     rec = report.recommended

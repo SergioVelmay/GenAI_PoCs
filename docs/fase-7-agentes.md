@@ -230,7 +230,7 @@ cazar la suite de agentes con LLM real y un juez (el juez de agentes llegó en l
 
 ### Suite de agentes con LLM real (18-10-2026, ~0,08 $)
 
-`python -m rag_evals.agents --mode llm --budget-usd 0.50`: los 7 sabores de entonces (`adk` y
+`python -m rag_evals.agents --mode llm --budget-eur 0.50`: los 7 sabores de entonces (`adk` y
 `agentplatform` llegaron en la 7.G) con Azure OpenAI
 (`gpt-4.1-mini`, porque todos los turnos ofrecen tools con efectos). Los 2 escenarios `harness`
 solo corren en `scripted`: guionizan un modelo que se porta mal (argumentos inválidos, bucles),

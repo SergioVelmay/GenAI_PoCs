@@ -39,8 +39,9 @@ resource "azurerm_application_insights" "main" {
   # otra vez, porque partiría trazas ya muestreadas de forma coherente.
   sampling_percentage = 100
   # Ingesta solo con Entra ID: el collector usa la identidad gestionada (rol Monitoring Metrics
-  # Publisher); la connection string sola no basta para escribir.
-  local_authentication_enabled = false
+  # Publisher); la connection string sola no basta para escribir. appinsights_local_auth_enabled
+  # solo para pruebas (14 A.9: ¿escribe Foundry Tracing con la clave de instrumentación?).
+  local_authentication_enabled = var.appinsights_local_auth_enabled
   tags                         = local.tags
 }
 
@@ -86,13 +87,13 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_cost_runaway" {
     query                   = <<-KQL
       customMetrics
       | where name == "genaipocs.llm.cost"
-      | summarize usd = sum(valueSum)
-      | extend usd_per_day = usd * 96.0
+      | summarize eur = sum(valueSum)
+      | extend eur_per_day = eur * 96.0
     KQL
     time_aggregation_method = "Maximum"
-    metric_measure_column   = "usd_per_day"
+    metric_measure_column   = "eur_per_day"
     operator                = "GreaterThan"
-    threshold               = var.llm_daily_budget_usd * 3
+    threshold               = var.llm_daily_budget_eur * 3
   }
 
   action {
@@ -130,5 +131,33 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_error_burn" {
 
   action {
     action_groups = [azurerm_monitor_action_group.oncall[0].id]
+  }
+}
+
+# ---------- 14 A.8: Foundry Tracing ----------
+# Conecta el proyecto de Foundry con este Application Insights: las ejecuciones del agente
+# publicado (Foundry Agent Service) dejan sus trazas aquí y se ven en la pestaña Tracing del
+# portal, junto a los spans propios que llegan por el collector. azurerm no modela las
+# conexiones del proyecto: va con azapi, como el router gestionado. Coste: el de la ingesta (tope
+# diario de arriba). La conexión guarda la connection string, que con
+# `local_authentication_enabled = false` solo identifica el recurso (no es una clave para escribir).
+resource "azapi_resource" "foundry_tracing" {
+  count     = var.observability_enabled && var.foundry_enabled && var.foundry_tracing_enabled ? 1 : 0
+  type      = "Microsoft.CognitiveServices/accounts/projects/connections@2025-10-01-preview"
+  name      = "appi-tracing"
+  parent_id = azurerm_cognitive_account_project.main[0].id
+
+  body = {
+    properties = {
+      category      = "AppInsights"
+      target        = azurerm_application_insights.main[0].id
+      authType      = "ApiKey"
+      isSharedToAll = false
+      metadata      = { ApiType = "Azure", ResourceId = azurerm_application_insights.main[0].id }
+    }
+  }
+  # Fuera de `body`: no sale en el plan y la API no la devuelve (no propone reescribirla).
+  sensitive_body = {
+    properties = { credentials = { key = azurerm_application_insights.main[0].connection_string } }
   }
 }

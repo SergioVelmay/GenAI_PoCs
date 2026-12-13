@@ -70,14 +70,14 @@ async def main() -> None:
             print(f"  llamada fallida: {record.error!r}")
             continue
         usage = record.response.usage
-        cost = record.cost_usd or Decimal(0)
+        cost = settings.costs.exchange_rate().to_eur(record.cost_usd or Decimal(0))
         total += cost
         print(
             f"  {record.response.model:<40} in={usage.input_tokens:>6} "
             f"(cache {usage.cached_input_tokens:>5}) out={usage.output_tokens:>4} "
-            f"tools={len(record.response.tool_calls)}  ${cost:.6f}"
+            f"tools={len(record.response.tool_calls)}  {cost:.6f} €"
         )
-    print(f"\nLlamadas al modelo: {len(result.responses)}  coste total: ${total:.6f}")
+    print(f"\nLlamadas al modelo: {len(result.responses)}  coste total: {total:.6f} €")
     flush = getattr(tracer, "flush", None)
     if callable(flush):
         flush()
