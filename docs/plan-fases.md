@@ -403,7 +403,8 @@ fecha y su fuente, como en la 14 A (para los posts).
   6. **S.6** (**cambio del plan**, decisión de Sergio): cerrar los huecos baratos de S.1, S.2 y
      S.4 (análisis de dependencias y escaneo de secretos en la CI, Dependabot para `uv` y Docker,
      imágenes base fijadas por digest, md5 marcado como no criptográfico, TLS 1.3 como mínimo donde
-     se pueda, test de que ninguna tool ejecuta código; de la S.2, el aviso de
+     se pueda, test de que ninguna tool ejecuta código; de la S.5, que `home_city` no admita una
+     orden hecha solo de letras; de la S.2, el aviso de
      IA del art. 50.1 y el marcado del contenido generado del 50.2, y decidir los valores por
      defecto con residencia en la UE: `DataZoneStandard` en Azure y `eu` en Gemini), volver a
      verificar la lista de OWASP (2026 o posterior) y el estado de la sesión de la 14 A en Azure.
