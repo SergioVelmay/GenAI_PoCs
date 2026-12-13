@@ -350,6 +350,11 @@ despliegues.
      sobre el App Insights principal); la 14 A conserva el suyo, porque cambiarlo reemplaza el
      workspace y su historial de MLflow (decisión de Sergio del 12-12-2026).
 
+  **Cerrada el 13-12-2026** (✅ Hecha*): además, el juez de agentes calibrado pasa a gate (kappa
+  0,73 en un conjunto nuevo) y los A/B con modelo real deciden (prompt v1 y `terra`); 24,02 € de
+  Cost Management del 01 al 12-12. Queda el borrado de lo de pago y la medida real del RTO, cuando
+  Sergio lo diga con la PR fusionada ([pendientes](pendientes-cloud.md#fase-14-a)).
+
   **La 14 A es el laboratorio** (decisión de Sergio del 12-12-2026): todo es DEV (13, 14 A, 14 B y
   15), pero se diseña como si pudiera haber más entornos (DEV, QAS, PRE, PRO). En la 14 A se puede
   ir y volver, gastar de más o repetir, para que 13, 14 B y 15 salgan a la primera.

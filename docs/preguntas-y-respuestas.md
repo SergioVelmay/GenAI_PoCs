@@ -16,7 +16,7 @@ abierto lo dicen en la propia pregunta o en la respuesta.
 
 - [Cómo están construidas las respuestas](#como-responder) · [Chuleta Azure → AWS → GCP](#chuleta) · [Transversales: liderazgo y stakeholders](#transversales)
 - Siglas, términos y librerías: [glosario e inventario](glosario.md) · Diagramas por niveles: [arquitectura](arquitectura.md)
-- Fases: [0](#fase-0) · [1](#fase-1) · [2](#fase-2) · [3](#fase-3) · [4](#fase-4) · [5](#fase-5) · [6](#fase-6) · [7](#fase-7) · [8](#fase-8) · [checkpoint 8→9](#checkpoint-8-9) · [9](#fase-9) · [10](#fase-10) · [11](#fase-11) · [12](#fase-12) · [checkpoint 12→13](#checkpoint-12-13) · [checkpoint G→13](#checkpoint-g-13) · [checkpoint G→13 B](#checkpoint-g-13-b) · [checkpoint P→13](#checkpoint-p-13)
+- Fases: [0](#fase-0) · [1](#fase-1) · [2](#fase-2) · [3](#fase-3) · [4](#fase-4) · [5](#fase-5) · [6](#fase-6) · [7](#fase-7) · [8](#fase-8) · [checkpoint 8→9](#checkpoint-8-9) · [9](#fase-9) · [10](#fase-10) · [11](#fase-11) · [12](#fase-12) · [checkpoint 12→13](#checkpoint-12-13) · [checkpoint G→13](#checkpoint-g-13) · [checkpoint G→13 B](#checkpoint-g-13-b) · [checkpoint P→13](#checkpoint-p-13) · [14 A](#fase-14-a)
 
 <a id="como-responder"></a>
 
@@ -79,6 +79,9 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
 | Credenciales en local | `az login` | `aws sso login` + perfil | ADC de usuario + *impersonation* de una cuenta de servicio (sin claves JSON) |
 | CI sin secretos | Federated credentials de Entra ID | OIDC → `AssumeRoleWithWebIdentity` | Workload Identity Federation (pool + proveedor OIDC de GitHub) |
 | Secretos | Key Vault | Secrets Manager, KMS | Secret Manager, Cloud KMS |
+| Configuración del entorno (14 A.11) | App Configuration (claves con etiqueta, *feature flags*, referencias a Key Vault; Free: 1 por suscripción) | Parameter Store o AppConfig (perfiles y despliegue gradual), referencias a Secrets Manager | Parameter Manager con referencias a Secret Manager |
+| Coste real por recurso (14 A.9) | Cost Management (API de consultas, 8–24 h de retraso, cuota de `429` muy baja) | Cost Explorer, CUR | Billing reports, export a BigQuery |
+| Red de seguridad de costes (14 A.9) | Barrido propio (Function App) por etiquetas y sondeo del presupuesto (`currentSpend`) | Budgets actions + EventBridge Scheduler y Lambda | Presupuesto → Pub/Sub → función |
 | Observabilidad | Application Insights, Azure Monitor | CloudWatch, X-Ray (OpenTelemetry en ambos) | Cloud Monitoring, Logging y Trace (OpenTelemetry) |
 | Trazas distribuidas | Application Insights (*transaction search*, mapa de aplicación) | X-Ray (Transaction Search sobre OTLP) | Cloud Trace por la Telemetry API (OTLP en `telemetry.googleapis.com`; logs enlazados con `logging.googleapis.com/trace`) |
 | Logs centralizados | Log Analytics (KQL) | CloudWatch Logs (Logs Insights) | Cloud Logging (Log Analytics con SQL; sin tope diario: exclusiones) |
@@ -1938,3 +1941,74 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    nube es más cara. Se mide en bruto (sin descontar créditos) para que las alertas salten aunque
    la factura neta sea 0. A dirección se le cuenta igual que un presupuesto por proyecto: cada uno
    rinde cuentas de lo suyo.
+
+<a id="fase-14-a"></a>
+
+## Fase 14 A · Azure con créditos: recorrido de los pendientes ([doc](fase-14-a-azure-creditos.md))
+
+### Técnicas
+
+1. **Una suscripción nueva no puede desplegar el modelo con el que se construyó todo. ¿Qué
+   haces?** Tratarlo como una migración, no como un cambio de nombre. Los `gpt-4.1` estaban
+   *Deprecated* y una suscripción nueva ya no los despliega, así que se eligió la familia de
+   destino con tres datos: cuota de la suscripción, precio y una eval corta con la suite de
+   agentes (configuración A frente a B). Ganó `gpt-5.6` por invariantes (0), resolución (100 %) y
+   ciclo de vida (hasta 01-2028). Lo que cambió por debajo: API v1, `reasoning_effort` y la
+   escritura en caché, que se cobra y había que contar. En AWS es lo mismo con Bedrock: los
+   modelos tienen fecha de *legacy* y el perfil de inferencia se elige por región y cuota.
+2. **El mismo Terraform contra dos suscripciones: ¿cómo evitas que una borre lo de la otra?** Un
+   estado por destino (`terraform workspace` `creditos` con su `creditos.tfvars`) y una
+   precondición que para el `plan` si el fichero de variables no es del workspace. Y una regla de
+   proceso que salió de un incidente: un `apply` en bucle destruyó un servidor recién creado. Desde
+   entonces, un `apply` cada vez, en primer plano, desde el fichero del `plan` leído, y parar ante
+   cualquier `destroy` o reemplazo no aprobado. En AWS, un *backend* por cuenta y el perfil con
+   nombre.
+3. **¿Cómo lee la configuración una app que puede correr en local o contra la nube?** Con una
+   fuente de Pydantic Settings detrás de un puerto (`ConfigurationSource`): prioridad shell →
+   almacén → `.env`. El arranque (`APP_CONFIG__ENDPOINT`) solo se lee del shell, porque apuntar a la
+   nube es una decisión de cada ejecución. Terraform publica las claves de infraestructura; los
+   secretos que no pueden ser identidad, en Key Vault referenciado desde App Configuration. El fallo
+   que lo justificó: un grupo del almacén (`POSTGRES:AUTH=azure`) se mezclaba con la contraseña del
+   `.env` y la app no arrancaba. En AWS, Parameter Store con referencias a Secrets Manager.
+4. **El juez automático coincide un 0,80 con la persona. ¿Ya es un gate?** No, si ese 0,80 se
+   midió con las mismas muestras con las que se escribió su prompt y se revisaron las etiquetas:
+   es optimista. Se construyó un conjunto nuevo de 18 muestras, preetiquetado con las reglas ya
+   acordadas, y dio 0,73: pasa (≥ 0,6). Además, sus dos fallos en `acceptable` eran del lado
+   estricto, que en un gate cuesta una revisión de más y no una respuesta mala que se cuela.
+5. **Un A/B de prompt no cambia ningún caso. ¿Qué concluyes?** Que el candidato arreglaba fallos
+   que el modelo actual ya no tiene: se escribió con `gpt-4.1-mini` para el idioma y la memoria, y
+   `gpt-5.6-terra` ya no fallaba ahí. Antes de un A/B de prompt hay que repetir la línea base con
+   el modelo vigente. Y en el A/B de modelo, `luna` rompió un invariante (una escritura
+   inesperada): el dominio lo descarta sin mirar el p-valor, porque la seguridad no se negocia con
+   estadística.
+6. **¿Cómo diseñas una red de seguridad de costes que no borre lo que no debe?** Por etiquetas
+   (`layer` y `expires_on`) y por presupuesto: el barrido solo toca lo que lleva `layer`, borra lo
+   efímero caducado o todo lo efímero si el gasto pasa del 90 %, con un rol propio sin permisos
+   de autorización y un *feature flag* (`sweeper-apply`) que lo deja en simulacro sin redesplegar.
+   En AWS: EventBridge Scheduler con una Lambda, y Budgets actions como segunda capa.
+
+### Negocio y stakeholders
+
+1. **¿Cuánto cuesta tener el entorno de pruebas encendido sin usarlo?** Medido en Cost
+   Management: ~3,4 € al día, y el 93 % son tres recursos (AI Search 2,10 €, Event Hubs 0,62 € y
+   PostgreSQL 0,54 €). Sin ellos, ~0,13 € al día. La decisión para las fases con 10 € de tope es
+   directa: esos tres se crean y se borran en cada sesión, y el resto puede quedarse. Para un no
+   técnico: «pagamos sobre todo por tener las luces encendidas, no por usarlas».
+2. **¿Para qué gastar créditos en un laboratorio antes de desplegar de verdad?** Para que los
+   errores caros salgan donde no cuestan dinero propio: un `apply` que destruye, una Function App
+   que no indexa funciones, una API que da `400` a todo o una alerta que cuesta un 68 % más de lo
+   estimado. La 14 A gastó 24 € de créditos y dejó una tabla de costes, una política de limpieza
+   probada y 33 lecciones con las que la 13, la 14 B y la 15 deberían salir a la primera.
+3. **Dirección pregunta si puede usar el modelo barato para ahorrar.** Con datos: con el modelo
+   barato las respuestas aceptables bajan del 58 % al 42 % y una vez hizo una escritura que no
+   tocaba. El ahorro en tokens no compensa un riesgo sobre pedidos y reembolsos. Se usa el barato
+   donde no escribe (clasificar, resumir) y el potente donde actúa.
+4. **¿Cómo convences a un responsable de calidad de que el juez automático es fiable?** Con la
+   misma vara que a una persona nueva: comparado con un experto en casos que nunca vio, coincide
+   lo suficiente (kappa 0,73), detecta las 6 respuestas estropeadas a propósito y, cuando se
+   equivoca, es por exceso de celo. Y con un límite claro: decide «aceptable o no», no el grado
+   de resolución, donde todavía no es fiable (0,53).
+5. **¿Qué es lo que más sorprendió del coste real?** Que lo «gratis en reposo» no lo es: dos
+   alertas cada 5 minutos cuestan ~2,5 € al mes y el sondeo de Durable Functions ~1 € al mes sin
+   ningún caso. Son importes pequeños, pero en un presupuesto de 10 € por fase cuentan. La regla:
+   todo lo que se deja encendido se confirma en la factura a las 24 horas.

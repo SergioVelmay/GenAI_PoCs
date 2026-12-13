@@ -1316,7 +1316,7 @@ escala a 24 h para el pasivo):
 | Dos alertas de log cada 5 min | 0,084 €/día (0,042 por regla) | ~0,05 €/día | ⚠️ +68 %: ~2,5 € al mes solo por evaluar |
 | Storage de la Function App de Durable | 0,03 €/día | ~0 | ⚠️ Las transacciones del sondeo de Durable (`Class 2 Operations`) sin ningún caso: ~1 € al mes |
 | Barrido (Function App + Storage) | 0,007 €/día | ~0 | ✅ ~0,2 € al mes; algo de tiempo de ejecución fuera de la cuota gratuita |
-| Log Analytics (ingesta) | 0,004 €/día | 0 | ✅ Sin pruebas, casi nada; el día de las pruebas de la 14 A.8, 0,25 € |
+| Log Analytics (ingesta) | 0,004 €/día | 0 | ⚠️ Sin pruebas, casi nada; el día de las pruebas de la 14 A.8, 0,25 €: los 5 GB gratis al mes con los que contaba la 14 A.8 no se ven descontados |
 | Azure ML (Storage y Key Vault propios) | 0,001 €/día | ~0 | ✅ |
 | Function App de la revisión, App Configuration Free, Key Vault, Service Bus | < 0,001 €/día | 0 | ✅ |
 
@@ -1701,13 +1701,27 @@ solo por existir; **activo** = por operación.
   la clave de instrumentación y, aun así, sin spans de tools. Se queda Application Insights solo
   con Entra ID: las trazas propias del repo cubren el agente con tools incluidas. Si hiciera
   falta, un Application Insights aparte solo para Foundry, con claves, sin abrir el principal.
+- **El juez de agentes es gate (14 A.6, 12-12-2026):** `gpt-5.6-sol` con el prompt v3, kappa de
+  `acceptable` 0,73 en un conjunto que no se usó para ajustarlo. Sus fallos son del lado estricto
+  (revisión de más, no una respuesta mala que pasa). `resolution` (0,53) no se usa sola.
+- **Agente con `terra`, no con `luna` (A/B del 12-12-2026):** `luna` rompe un invariante de
+  seguridad (una escritura inesperada) y baja del 58 % al 42 % de respuestas aceptables. Sigue de
+  nivel barato del router para lo que no escribe. El prompt del agente se queda en la v1.
 
 ## 6. Pendiente con coste
 
-Los pendientes de Azure de cada fase están en [pendientes-cloud.md](pendientes-cloud.md); esta fase
-los va cerrando por subfase.
+Lo que queda de la fase está en [su sección de pendientes](pendientes-cloud.md#fase-14-a): borrar
+lo de pago y medir el RTO real (cuando Sergio lo diga, con la PR fusionada; respaldo: el barrido del
+31-12-2026), el coste pasivo después del borrado y la frecuencia de las alertas. Lo que se validó
+en Azure de las fases 2–12 y de la pasada P lleva «**Azure hecho** en la 14 A.x» en su casilla de
+[pendientes-cloud.md](pendientes-cloud.md); lo que necesita el sistema desplegado en HTTPS (APIM,
+OBO, A2A con Entra ID, KEDA, Azure Load Testing) es de la 14 B.
+
+**Cierre (13-12-2026):** ✅ Hecha*: las 11 subfases cerradas, 24,02 € gastados del 01 al 12-12
+(Cost Management), ~3,4 €/día de pasivo con todo encendido. Siguiente: la
+[fase 13](plan-fases.md#fase-13--despliegue-en-aws-nube-principal-de-genaipocs) (AWS, cuenta
+personal, 10 € como máximo), con la tabla de costes y la política de limpieza de esta fase.
 
 ## 7. Preguntas y respuestas
 
-[Fase 14 A en preguntas y respuestas](preguntas-y-respuestas.md#fase-14-a) (se añade al cerrar la
-fase).
+[Fase 14 A en preguntas y respuestas](preguntas-y-respuestas.md#fase-14-a).
