@@ -61,6 +61,8 @@ class QueryOutput(BaseModel):
     # El error de negocio va dentro de `output`: qué hace el plano de control de Agent Runtime
     # con un 4xx del contenedor no está documentado (se comprueba en la nube).
     error: Literal["thread_not_found"] | None = None
+    # AI Act, art. 50.1 (S.6): marca legible por máquina; el canal muestra `AI_DISCLOSURE`.
+    ai_generated: bool = True
 
 
 def create_runtime_app(agent: AgentRuntime) -> FastAPI:

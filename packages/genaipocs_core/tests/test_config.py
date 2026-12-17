@@ -269,8 +269,9 @@ def test_gcp_is_a_provider_like_the_other_two(monkeypatch: pytest.MonkeyPatch) -
     gemini = settings.gemini
     assert gemini.cheap_chat_model == "gemini-3.1-flash-lite"
     assert (gemini.thinking_level, gemini.cheap_thinking_level) == ("medium", "low")
-    # Agent Platform en el endpoint `global` por defecto; la clave solo para la Developer API.
-    assert (gemini.enterprise, gemini.location, gemini.api_key) == (True, "global", None)
+    # Agent Platform en la multirregión `eu` por defecto (S.6, residencia en la UE); la clave solo
+    # para la Developer API.
+    assert (gemini.enterprise, gemini.location, gemini.api_key) == (True, "eu", None)
     # El juez no puede ser el mismo modelo que genera (sesgo de autopreferencia).
     assert gemini.judge_model not in {gemini.chat_model, gemini.cheap_chat_model}
 

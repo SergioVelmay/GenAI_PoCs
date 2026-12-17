@@ -39,6 +39,7 @@ from genaipocs_core.application.agents.tracing import TracedAgent
 from genaipocs_core.application.llm import CompositeTracer
 from genaipocs_core.application.tools import ToolContext
 from genaipocs_core.config import Settings, get_settings
+from genaipocs_core.domain.transparency import AI_DISCLOSURE
 from harness import ApprovalError, ApprovalService
 from retrieval.bootstrap import build_runtime
 from retrieval.settings import RetrievalSettings
@@ -114,6 +115,7 @@ async def main() -> None:
                 name=spec.name,
             )
             questions = [args.question] if args.question else None
+            print(AI_DISCLOSURE["es"])  # AI Act, art. 50.1 (S.6): antes de la primera pregunta
             while True:
                 if questions:
                     question = questions.pop()

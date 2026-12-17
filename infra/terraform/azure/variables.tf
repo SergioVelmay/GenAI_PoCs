@@ -103,7 +103,9 @@ variable "foundry_enabled" {
 variable "foundry_deployment_sku" {
   description = "GlobalStandard (más cuota y modelos), DataZoneStandard (procesamiento dentro de la UE) o Standard (región)."
   type        = string
-  default     = "GlobalStandard"
+  # DataZoneStandard por defecto (S.6, RGPD cap. V): el procesamiento se queda en la UE. Es lo
+  # que se midió en la 14 A; GlobalStandard da más cuota y modelos, pero procesa en cualquier región.
+  default = "DataZoneStandard"
   validation {
     condition     = contains(["GlobalStandard", "DataZoneStandard", "Standard"], var.foundry_deployment_sku)
     error_message = "foundry_deployment_sku debe ser GlobalStandard, DataZoneStandard o Standard."

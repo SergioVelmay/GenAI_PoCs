@@ -166,8 +166,8 @@ explicables, y el LLM solo redactaría.
 
 | | Obligación | Lo que hay | Lo demuestra | Hueco y destino |
 |---|---|---|---|---|
-| ❌ | 50.1 Informar de que se habla con una IA (salvo que sea obvio) | Nada: el prompt dice «Eres el asistente de Genaipocs», pero el usuario no lo ve | — | Aviso en la primera respuesta y un campo en la respuesta de `/ask` (S.6) |
-| ❌ | 50.2 Marcar el contenido generado de forma legible por máquina | Las plantillas ponen prefijo, firma y pie del RGPD, pero sin marca de IA | `packages/harness/tests/test_harness_case_reply.py::test_template_adds_greeting_signature_reference_and_footer` | Cabecera o metadato «generado con IA y revisado por una persona» en el email y en la respuesta del caso (S.6, a valorar con el código de prácticas) |
+| ✅ | 50.1 Informar de que se habla con una IA (salvo que sea obvio) | Desde la S.6, `/ask` y los contenedores del agente devuelven `ai_generated`, el aviso (`AI_DISCLOSURE`) y una cabecera; la CLI lo muestra antes de la primera pregunta | `services/edge_api/tests/test_app.py::test_every_answer_says_it_comes_from_an_ai` | Que el canal (web, app) muestre el aviso al empezar: es del frontal |
+| ✅ | 50.2 Marcar el contenido generado de forma legible por máquina | Desde la S.6, los emails llevan la cabecera `X-Genaipocs-AI-Generated: true; reviewed-by=human` y una línea visible en el pie («lo ha redactado un asistente de IA y lo ha revisado una persona») | `packages/harness/tests/test_harness_case_reply.py::test_generated_reply_is_marked_for_people_and_machines` | El estándar de marcado de texto no está cerrado: revisar la cabecera con el código de buenas prácticas cuando se publique |
 | ✅ | 50.4 Texto publicado sobre asuntos de interés público | No aplica: no se publica nada de ese tipo, y todo lo que sale pasa por cuatro ojos | `packages/harness/tests/test_harness_approvals.py::test_partner_email_is_sent_only_after_four_eyes_approval` | — |
 | ⚠️ | Art. 4 Alfabetización | Docs didácticos, runbook y preguntas y respuestas por fase | `docs/runbook-incidentes.md` | Sin un plan de formación de quien aprueba |
 
@@ -198,7 +198,7 @@ scoring y muy probable sin él.
 |---|---|---|---|---|
 | ✅ | Minimización (arts. 5.1.c y 25) | PII redactada antes del modelo y del hilo; el especialista ve el traspaso, no el email; trazas sin contenido | `services/booking_agent/tests/test_harness_flavors.py::test_customer_pii_is_redacted_before_the_model_and_the_thread`<br>`services/orchestrator/tests/test_specialists.py::test_specialist_sees_the_handoff_not_the_email_or_the_identity`<br>`packages/genaipocs_core/tests/test_telemetry.py::test_json_logs_carry_trace_ids_and_no_pii` | PII codificada (5 de 20 técnicas): riesgo aceptado en la S.1 |
 | ✅ | Limitación de la finalidad | La caché semántica ni busca ni guarda preguntas personales | `packages/genaipocs_core/tests/test_semantic_cache.py::test_personal_questions_are_neither_looked_up_nor_stored` | — |
-| ⚠️ | Residencia y transferencias (cap. V) | AWS usa perfiles `eu.` en todos los modelos. Azure tiene `GlobalStandard` por defecto (el ejemplo usa `DataZoneStandard`, que es lo que se midió en la 14 A). Gemini usa la ubicación `global` por defecto | `infra/terraform/azure/variables.tf`<br>`infra/terraform/azure/terraform.tfvars.example`<br>`packages/genaipocs_core/src/genaipocs_core/config.py` | `GlobalStandard` puede procesar en cualquier región de Azure, y `global` de Gemini no garantiza la residencia: cambiar los valores por defecto (S.6, decisión: cuota y precio) |
+| ✅ | Residencia y transferencias (cap. V) | AWS usa perfiles `eu.` en todos los modelos. Desde la S.6, Azure usa `DataZoneStandard` por defecto (lo que se midió en la 14 A) y Gemini la multirregión `eu`, con su host abierto en el egress del agente de GCP | `infra/terraform/azure/variables.tf`<br>`infra/terraform/azure/terraform.tfvars.example`<br>`packages/genaipocs_core/src/genaipocs_core/config.py` | Elegir `GlobalStandard` o `global` sigue siendo posible, pero ya es una decisión explícita (más cuota o ~10 % menos de precio a cambio de la residencia); comprobar en la 15 que Gemini 4 responde en `eu` |
 | ⚠️ | Conservación limitada (art. 5.1.e) | Caché de 1 h; memoria de Foundry con TTL de 365 días; memoria de AgentCore y Memory Bank, 30 días; logs, 14–30 días | `packages/genaipocs_core/tests/test_semantic_cache.py::test_entries_expire`<br>`packages/genaipocs_core/tests/test_foundry_memory.py::test_store_definition_disables_extraction_and_sets_ttl` | Hilos, checkpoints, casos y aprobaciones sin plazo de conservación ([pendientes](pendientes-cloud.md#fase-s)) |
 | ⚠️ | Supresión (art. 17) | Solo en la memoria de Foundry (`forget_customer`) | `packages/genaipocs_core/tests/test_foundry_memory.py::test_forget_deletes_the_customer_scope` | Sin supresión de hilos, checkpoints, casos ni de las memorias de AWS y GCP ([pendientes](pendientes-cloud.md#fase-s)) |
 | ✅ | Sin decisiones solo automatizadas (art. 22) | El reembolso queda pendiente de una persona; un reembolso inventado por el LLM se escala | `services/orchestrator/tests/test_specialists.py::test_refunds_specialist_leaves_the_refund_pending_for_a_human`<br>`services/orchestrator/tests/test_specialists.py::test_refunds_specialist_escalates_a_hallucinated_refund` | — |
@@ -270,13 +270,15 @@ de clasificación de DORA.
 
 | Norma | ✅ | ⚠️ | ❌ |
 |---|---:|---:|---:|
-| AI Act hoy (art. 50 y art. 4) | 1 | 1 | 2 |
+| AI Act hoy (art. 50 y art. 4) | 3 | 1 | 0 |
 | AI Act con el scoring (alto riesgo) | 2 | 5 | 3 |
-| RGPD (EIPD ligera) | 3 | 5 | 0 |
+| RGPD (EIPD ligera) | 4 | 4 | 0 |
 | DORA (salida y resiliencia) | 5 | 1 | 1 |
 
 Lo más urgente, porque ya se aplica: el **aviso de IA (art. 50.1)** y el **marcado del contenido
-generado (art. 50.2)**. Los dos son baratos y se proponen para la S.6. Lo más caro llegaría con el
+generado (art. 50.2)**. Los dos eran baratos y se cerraron en la
+[S.6](#parte-3-cumplimiento-17-12-2026-coste-0), junto con la residencia en la UE por defecto
+(la tabla de arriba ya los cuenta). Lo más caro llegaría con el
 scoring: registros de 6 meses inmutables, pruebas de sesgo y la evaluación de impacto en derechos
 fundamentales.
 
@@ -824,6 +826,34 @@ la 14 A.8, que tiene forma de clave. Se revisó a mano y se ignora por su huella
 regla y línea), no por una regla general. El escaneo nativo de GitHub (secret scanning y push
 protection, gratuito en un repo público) está desactivado. Activarlo es un cambio en la
 configuración del repo y lo decide Sergio.
+
+#### Parte 3: cumplimiento (17-12-2026, coste 0)
+
+Lo que la S.2 dejó en ❌ y ya se aplica (art. 50 del AI Act, desde el 02-08-2026), más la decisión
+sobre la residencia en la UE. Los textos viven en el dominio
+(`packages/genaipocs_core/src/genaipocs_core/domain/transparency.py`), así que todos los canales
+dicen lo mismo.
+
+| Obligación | Antes | Ahora | Evidencia |
+|---|---|---|---|
+| 50.1 Saber que se habla con una IA | ❌ solo el prompt lo decía | ✅ `ai_generated`, el aviso y una cabecera en `/ask` y en los contenedores de AgentCore y Agent Runtime; la CLI lo muestra antes de empezar | `services/edge_api/tests/test_app.py::test_every_answer_says_it_comes_from_an_ai` |
+| 50.2 Contenido generado marcado | ❌ | ✅ emails con cabecera legible por máquina y línea visible en el pie, antes del texto del RGPD | `packages/harness/tests/test_harness_partner_email.py::test_valid_draft_is_rendered_with_the_mandatory_template` |
+| Residencia en Azure | ⚠️ `GlobalStandard` por defecto | ✅ `DataZoneStandard` (lo medido en la 14 A) | `infra/terraform/azure/variables.tf` |
+| Residencia en Gemini | ⚠️ `global` por defecto | ✅ `eu` y su host (`aiplatform.eu.rep.googleapis.com`) abierto en el egress del agente | `infra/terraform/gcp/agent_platform.tf` |
+
+**Decisiones.**
+
+- **El aviso no se mete en el texto de la respuesta.** Va en un campo y en una cabecera, y lo
+  muestra el canal al empezar. Meterlo en el texto rompería la caché semántica y el streaming, en
+  el que las piezas tienen que sumar la respuesta final.
+- **El marcado de texto no tiene estándar cerrado.** Para imágenes y audio existen C2PA y las marcas
+  de agua; para texto, el código de buenas prácticas del marcado aún no fija un formato. Se usa una
+  cabecera propia y estable, más la línea visible. Si el código fija un formato, se cambia en un
+  único sitio.
+- **Residencia antes que precio.** `eu` cuesta ~10 % más que `global` en Gemini, y
+  `DataZoneStandard` tiene menos cuota que `GlobalStandard`. Para datos de clientes europeos, por
+  defecto se elige la residencia; lo contrario pasa a ser una decisión explícita. El `.env` local
+  conserva el valor de cada uno. Que Gemini 4 responda en `eu` se comprueba en la 15.
 
 ## 2. Resultados
 

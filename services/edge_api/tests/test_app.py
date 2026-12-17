@@ -28,6 +28,17 @@ async def test_anonymous_question_is_answered_with_rate_limit_headers() -> None:
     assert assistant.callers[0].plan is ClientPlan.ANONYMOUS
 
 
+async def test_every_answer_says_it_comes_from_an_ai() -> None:
+    """AI Act, art. 50.1 (S.6): campo y cabecera legibles por máquina, y el aviso para el canal."""
+    async with client(FakeAssistant()) as http:
+        response = await http.post("/ask", json=ASK)
+
+    body = response.json()
+    assert body["ai_generated"] is True
+    assert body["ai_disclosure"].startswith("Estás hablando con el asistente de IA de Genaipocs")
+    assert response.headers["X-Genaipocs-AI-Generated"] == "true"
+
+
 async def test_user_over_the_limit_gets_429_and_others_are_unaffected() -> None:
     async with client(FakeAssistant()) as http:
         ana = bearer(token("ana"))

@@ -190,6 +190,7 @@ async def test_agentcore_runtime_app_follows_the_http_contract() -> None:
         invoker = HttpRuntimeInvoker(http)
         result = await invoker.invoke(session_id=session, user_id="cus_1", prompt="hola")
         assert (result.response, result.stop_reason) == ("hola", "answer")
+        assert result.ai_generated  # AI Act, art. 50.1 (S.6)
         # La misma sesión con otro usuario: el sabor del contenedor detecta el dueño ajeno.
         with pytest.raises(ThreadAccessError):
             await invoker.invoke(session_id=session, user_id="cus_2", prompt="me cuelo")
@@ -275,6 +276,7 @@ async def test_agent_runtime_app_follows_the_container_contract() -> None:
         client = HttpRuntimeClient(http)
         result = await client.query(user_id="cus_1", session_id=session, message="hola")
         assert (result.response, result.stop_reason) == ("hola", "answer")
+        assert result.ai_generated  # AI Act, art. 50.1 (S.6)
         # La misma sesión con otro usuario: el error viaja dentro de `output` y se tipa.
         with pytest.raises(ThreadAccessError):
             await client.query(user_id="cus_2", session_id=session, message="me cuelo")

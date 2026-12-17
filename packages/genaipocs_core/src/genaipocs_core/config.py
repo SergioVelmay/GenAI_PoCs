@@ -130,9 +130,10 @@ class GeminiSettings(BaseModel):
     # True = Gemini Enterprise Agent Platform (antes Vertex AI): el proyecto paga y manda IAM.
     # False = la Gemini Developer API con clave (solo desarrollo).
     enterprise: bool = True
-    # `global` sirve todos los modelos y es el más barato; `eu` (multirregión, ~+10 %) garantiza
-    # residencia de datos en la UE. Gemini 4 no se sirve en regiones sueltas como europe-west4.
-    location: str = "global"
+    # `eu` (multirregión, ~+10 %) garantiza residencia de datos en la UE y es el valor por
+    # defecto desde la S.6 (RGPD cap. V); `global` sirve todos los modelos y es el más barato.
+    # Gemini 4 no se sirve en regiones sueltas como europe-west4.
+    location: str = "eu"
     # Solo para la Gemini Developer API (enterprise=false); con Agent Platform se deja vacío.
     api_key: SecretStr | None = None
     # Modelo potente (por defecto) y modelo barato para el model routing (verificado 14-11-2026).

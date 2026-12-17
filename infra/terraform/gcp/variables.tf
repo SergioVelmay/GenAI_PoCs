@@ -133,6 +133,17 @@ variable "agent_search_enabled" {
   default     = false
 }
 
+variable "gemini_location" {
+  description = "GEMINI__LOCATION: ubicación de Gemini (eu por defecto desde la S.6: residencia en la UE; global, la más barata). Abre su host en el egress del agente."
+  type        = string
+  default     = "eu"
+
+  validation {
+    condition     = contains(["global", "eu", "us"], var.gemini_location)
+    error_message = "gemini_location debe ser global, eu o us (multirregiones de Gemini)."
+  }
+}
+
 variable "agent_search_location" {
   description = "GCP_AGENT_SEARCH__LOCATION: multirregión de Agent Search (global, us o eu)."
   type        = string

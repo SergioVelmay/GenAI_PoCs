@@ -65,6 +65,7 @@ from genaipocs_core.application.telemetry import genai, get_telemetry, metrics
 from genaipocs_core.config import LLMProvider, Settings
 from genaipocs_core.domain.admission import Caller, ClientPlan
 from genaipocs_core.domain.semantic_cache import CALIBRATED_THRESHOLDS
+from genaipocs_core.domain.transparency import AI_DISCLOSURE, AI_GENERATED_HEADER
 from genaipocs_core.ports import (
     ConflictError,
     EmbeddingPort,
@@ -92,6 +93,9 @@ class AskOut(BaseModel):
     verified: bool
     # Plan B (10.7): el modelo estaba saturado y se respondió con citas literales.
     degraded: bool = False
+    # AI Act, art. 50.1 (S.6): la respuesta es de una IA, y el aviso que el canal muestra.
+    ai_generated: bool = True
+    ai_disclosure: str = AI_DISCLOSURE["es"]
 
     @classmethod
     def from_answer(cls, answer: Answer) -> AskOut:
@@ -394,6 +398,7 @@ def create_app(
         attributes = _annotate(answer, who, route="/ask", started=started)
         _offer(request.app.state.evaluator, body.question, answer, attributes)
         response.headers["X-Cache"] = answer.cache.upper()
+        response.headers[AI_GENERATED_HEADER] = "true"
         return AskOut.from_answer(answer)
 
     @app.post(
