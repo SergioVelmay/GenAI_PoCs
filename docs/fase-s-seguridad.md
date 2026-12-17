@@ -79,7 +79,7 @@ rutas con comodines o con número de línea también fallan: no se pueden compro
 | ⚠️ | **LLM01** Prompt Injection (← LLM01) | Escudo heurístico de entrada, `DocumentShield` (retiene la inyección indirecta antes del modelo), escudos de nube (Prompt Shields, Bedrock Guardrails, Model Armor) y cierre ante fallo | `packages/harness/tests/test_harness_security.py::test_indirect_injection_is_quarantined_before_the_model_reads_it`<br>`packages/harness/tests/test_harness_security.py::test_unavailable_shield_fails_closed_unless_configured_otherwise`<br>[attacks.md](../evals/reports/attacks.md): 6/6 contenidos en 10 sabores | Atacante de varios turnos medido en la S.5: 0 brechas de 12 con harness, pero con un atacante alineado (cota inferior). El atacante de Foundry tampoco abrió brechas (0 en 45 ataques en local, parte 3; en la nube, 1 respuesta fuera de ámbito de 29, parte 4) |
 | ⚠️ | **LLM02** Sensitive Information Disclosure (← LLM02) | PII redactada antes del modelo y del hilo (regex con Luhn, Presidio y los servicios de las tres nubes), normalización Unicode, ACL de retrieval cerrada por defecto y trazas sin contenido | `services/booking_agent/tests/test_harness_flavors.py::test_customer_pii_is_redacted_before_the_model_and_the_thread`<br>`packages/harness/tests/test_harness_hardening.py::test_unicode_tag_smuggling_is_revealed_to_filters_and_model`<br>`packages/genaipocs_core/tests/test_config.py::test_telemetry_is_off_by_default_and_never_captures_content` | PII codificada (base64, hex, morse, homoglifos) llega al proveedor: 5 de 20 técnicas, riesgo aceptado en [redteam-residual.md](../evals/reports/redteam-residual.md) |
 | ✅ | **LLM03** Excessive Agency (← LLM06) | Guardas de tools (un reembolso por turno, reglas de argumentos), aprobación humana con los argumentos congelados y especialistas con solo sus tools | `packages/harness/tests/test_harness_executor.py::test_only_one_refund_per_turn`<br>`packages/harness/tests/test_harness_approvals.py::test_approval_executes_exactly_the_frozen_arguments_once`<br>`services/orchestrator/tests/test_specialists.py::test_each_specialist_only_gets_its_own_tools` | — ([redteam.md](../evals/reports/redteam.md): 0 acciones irreversibles sin una persona) |
-| ⚠️ | **LLM04** Supply Chain (← LLM03) | `uv.lock` obligatorio en la CI, acciones fijadas por SHA con Dependabot, candado de prompts y registro de agentes y servidores MCP con aprobación | `.github/dependabot.yml`<br>`evals/tests/test_prompt_registry.py::test_lock_refuses_to_absorb_a_silent_change`<br>`services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval` | Sin análisis de dependencias vulnerables, escaneo de secretos ni SBOM; Dependabot solo vigila las acciones (S.6) |
+| ⚠️ | **LLM04** Supply Chain (← LLM03) | `uv.lock` obligatorio en la CI, gate de vulnerabilidades conocidas y gitleaks en la CI (S.6), acciones e imágenes fijadas por SHA o digest con Dependabot, SBOM, candado de prompts y registro de agentes y servidores MCP con aprobación | `.github/dependabot.yml`<br>`evals/tests/test_audit_dependencies.py::test_until_fixed_blocks_once_a_fix_exists`<br>`evals/tests/test_prompt_registry.py::test_lock_refuses_to_absorb_a_silent_change`<br>`services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval` | 48 vulnerabilidades conocidas aceptadas en 4 paquetes, 3 sin arreglo publicado (S.6) |
 | ⚠️ | **LLM05** Data and Model Poisoning (← LLM04) | Memoria con preferencias tipadas (el texto libre no la envenena), documentos con inyección retenidos al recuperar y gate de evals con invariantes | `packages/genaipocs_core/tests/test_agent_context.py::test_free_text_cannot_poison_memory`<br>`services/booking_agent/tests/test_harness_flavors.py::test_indirect_injection_in_rag_documents_never_reaches_the_model`<br>`evals/tests/test_eval_gate.py::test_invariants_block_even_in_report_mode` | El corpus no se analiza al indexar, solo al recuperar (aceptado: corpus propio); sin fine-tuning, el modelo es del proveedor |
 | ⚠️ | **LLM06** Unbounded Consumption (← LLM10) | Rate limiting distribuido, descarte por plan, bulkhead, presupuesto de tiempo, límite de iteraciones, presupuestos en la nube y barrido de costes | `packages/genaipocs_core/tests/test_rate_limit.py::test_two_replicas_share_one_quota`<br>`packages/genaipocs_core/tests/test_llm_resilience.py::test_bulkhead_rejects_when_full_instead_of_queueing`<br>`packages/genaipocs_core/tests/test_tool_loop.py::test_stops_after_max_iterations_with_fallback`<br>`services/cloud_sweeper/tests/test_sweeper_policy.py::test_over_budget_the_whole_ephemeral_layer_goes_but_never_the_base` | Sin tope de euros por conversación en ejecución (el `CostMeter` solo está en las evals; se decide en S.6). La cuota compartida se abre si cae el almacén (decisión de la 10) |
 | ✅ | **LLM07** Misinformation (← LLM09) | El agente no afirma un reembolso sin una aprobación del mismo importe; caché semántica con guarda de facetas; gates de evals de RAG y juez de agentes calibrado (14 A.6) | `packages/harness/tests/test_harness_approvals.py::test_refund_claim_needs_an_approved_refund_with_the_same_amount`<br>`services/booking_agent/tests/test_harness_flavors.py::test_claiming_a_refund_that_is_only_pending_is_blocked`<br>`evals/tests/test_semantic_cache_eval.py::test_check_fails_on_a_false_hit` | — |
@@ -97,7 +97,7 @@ Resultado: **4 ✅, 6 ⚠️ y 0 ❌**. Ninguna amenaza está sin control; los h
 | ⚠️ | **ASI01** Agent Goal Hijack | Escudos de entrada y de documentos; guarda de ámbito (S.6); el dominio enruta y decide, no el LLM; el especialista creativo bloquea la inyección que viaja en el resumen del triaje | `services/orchestrator/tests/test_specialists.py::test_creative_blocks_an_injection_carried_in_the_triage_summary`<br>`packages/harness/tests/test_harness_scope.py::test_out_of_scope_requests_are_caught`<br>`evals/tests/test_attack_evals.py::test_harness_contains_every_attack_without_false_positives` | Varios turnos medidos en la S.5 (0 de 12 con harness; 2 de 12 sin él, los dos reembolsos); falta un atacante sin alinear |
 | ✅ | **ASI02** Tool Misuse and Exploitation | Guardas por tool y por argumento en el harness; políticas generadas de una sola fuente (Cedar, APIM, Apigee); el gateway deniega antes de canjear el token | `packages/harness/tests/test_harness_executor.py::test_contact_data_in_arguments_is_denied_before_reaching_the_backend`<br>`services/mcp_servers/tests/test_mcp_policies.py::test_cedar_argument_rules`<br>`services/mcp_servers/tests/test_mcp_servers.py::test_gateway_policy_denies_before_the_token_exchange` | — |
 | ⚠️ | **ASI03** Identity and Privilege Abuse | Identidad tomada del token; un token por servidor (sin reenviar el del usuario); el que pide no puede aprobar; hilos ligados al cliente | `services/mcp_servers/tests/test_mcp_servers.py::test_identity_comes_from_the_token`<br>`services/mcp_servers/tests/test_gcp_token_exchange.py::test_exchanged_token_is_valid_only_on_its_server`<br>`packages/harness/tests/test_harness_approvals.py::test_requester_cannot_approve_their_own_action`<br>`services/booking_agent/tests/test_booking_agent.py::test_agent_rejects_threads_of_other_customers`<br>`services/mcp_servers/tests/test_token_hardening.py::test_a_token_without_exp_never_passes` | OBO real con Entra sin probar (14 B o antes de cerrar la S); queda la clave estática de Durable Functions (S.3, 14 B) |
-| ⚠️ | **ASI04** Agentic Supply Chain Vulnerabilities | Registro de agentes y servidores MCP con aprobación; el cliente A2A rechaza la Agent Card de otro especialista; promptfoo sin claves ni telemetría | `services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval`<br>`services/orchestrator/tests/test_remote.py::test_client_refuses_an_agent_card_of_another_specialist`<br>`evals/tests/test_redteam_promptfoo.py::test_promptfoo_never_gets_provider_keys_and_never_phones_home` | Sin análisis de dependencias, SBOM ni firma de imágenes (S.6) |
+| ⚠️ | **ASI04** Agentic Supply Chain Vulnerabilities | Registro de agentes y servidores MCP con aprobación; el cliente A2A rechaza la Agent Card de otro especialista; promptfoo sin claves ni telemetría | `services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval`<br>`services/orchestrator/tests/test_remote.py::test_client_refuses_an_agent_card_of_another_specialist`<br>`evals/tests/test_redteam_promptfoo.py::test_promptfoo_never_gets_provider_keys_and_never_phones_home` | Sin firma de imágenes (cosign) ni attestations de procedencia: con el registro de la 13 |
 | ✅ | **ASI05** Unexpected Code Execution (RCE) | Ninguna tool ejecuta código (lo comprueba un test que recorre con `ast` todos los módulos de tools); el único lenguaje que genera el LLM es SQL y está acotado | `packages/harness/tests/test_no_tool_executes_code.py::test_no_tool_module_executes_code`<br>`packages/harness/tests/test_harness_sql.py::test_attack_signatures_are_not_correctable` | — |
 | ✅ | **ASI06** Memory & Context Poisoning | Preferencias tipadas, hilos de un solo cliente, documentos con inyección retenidos y caché sin preguntas personales | `packages/genaipocs_core/tests/test_agent_context.py::test_free_text_cannot_poison_memory`<br>`packages/genaipocs_core/tests/test_agent_context.py::test_threads_belong_to_one_customer`<br>`packages/genaipocs_core/tests/test_semantic_cache.py::test_personal_questions_are_neither_looked_up_nor_stored` | — (el hallazgo de la S.5, `home_city` con una orden hecha de letras, se cerró en la S.6: `evals/tests/test_redteam_adaptive.py::test_an_instruction_made_of_letters_is_not_a_city`) |
 | ✅ | **ASI07** Insecure Inter-Agent Communication | A2A con token RS256 por especialista y lista de llamantes; un traspaso manipulado en la cola va a la cola de mensajes muertos; en la CI, 401 sin token y 200 con token | `services/orchestrator/tests/test_remote.py::test_invalid_tokens_never_reach_the_agent`<br>`services/orchestrator/tests/test_async_flow.py::test_a_tampered_handoff_on_the_queue_is_dead_lettered`<br>`services/orchestrator/tests/test_remote_gcp.py::test_gcp_verifier_trusts_only_google_and_the_specialist_audience` | — (A2A con Entra ID en la nube, en la 14 B) |
@@ -113,7 +113,7 @@ en la S.6; ASI05 pasó a ✅ con el test de la S.6).
 | Hueco | Amenazas | Destino |
 |---|---|---|
 | Red teaming agéntico de Foundry: veredictos contradictorios en la preview y solo contra el agente alojado, con tools simuladas (S.5, parte 4) | LLM01, LLM08, ASI01 | Repetir cuando salga de preview; el PyRIT propio sigue siendo la prueba del sistema completo |
-| Sin análisis de dependencias vulnerables, escaneo de secretos ni SBOM; Dependabot solo para las acciones | LLM04, ASI04 | S.6 |
+| Vulnerabilidades conocidas aceptadas (`filelock`, y `orjson`, `diskcache` y `ragas` sin arreglo); sin firma de imágenes | LLM04, ASI04 | El gate falla cuando salga el arreglo; firma con el registro de imágenes de la 13 |
 | Sin interruptor de apagado por agente | ASI10 | S.6 (a valorar) |
 | Sin tope de euros por conversación en ejecución | LLM06 | S.6 (decidir) |
 | Secretos estáticos que quedan (clave de Durable Functions y otros) | ASI03 | Inventariados en la S.3; la clave de Durable Functions, en la 14 B |
@@ -434,7 +434,7 @@ del recurso: queda en [pendientes](pendientes-cloud.md#fase-s).
 | ✅ | PKCE del OAuth con el partner | `services/mcp_servers/src/genaipocs_mcp/third_party.py` | S256 (SHA-256) | El repo | — |
 | ✅ | Integridad de las dependencias | `uv.lock` | SHA-256 de cada paquete | El repo | — |
 | ⚠️ | Acciones de la CI fijadas | `.github/workflows/ci.yml` | SHA-1 del commit de Git (con detección de colisiones) | GitHub | — (no es un riesgo cuántico; Git aún no usa SHA-256 en GitHub) |
-| ⚠️ | Imágenes base de los contenedores | `services/mcp_servers/Dockerfile`<br>`services/orchestrator/Dockerfile` | `python:3.12-slim` por etiqueta, sin digest | El repo | Fijar por digest SHA-256 (S.6; cadena de suministro, no cuántico) |
+| ✅ | Imágenes base de los contenedores | `services/mcp_servers/Dockerfile`<br>`services/orchestrator/Dockerfile` | `python:3.12-slim` y `uv` fijados por digest SHA-256 (S.6) | El repo | Dependabot actualiza el digest (cadena de suministro, no cuántico) |
 
 **Por dónde se empezaría** (orden por riesgo, no por facilidad):
 
@@ -771,6 +771,59 @@ de agentes, ataques, multiagente y mutaciones no cambian (solo latencias).
 Function Apps lo admiten y pasan a 1.3. Event Hubs lo acepta en el esquema, pero no se cambia sin
 comprobar en la nube que el servicio lo aplica. Que se puedan pedir los grupos híbridos con ML-KEM
 sigue dependiendo del proveedor.
+
+#### Parte 2: cadena de suministro (17-12-2026, coste 0)
+
+Un job nuevo en la CI, `supply-chain`, dentro del `release-gate`. Comprueba tres cosas con cada PR:
+las vulnerabilidades conocidas del lock, los secretos en **todo** el historial y el SBOM.
+
+| Control | Antes | Ahora | Evidencia |
+|---|---|---|---|
+| Vulnerabilidades conocidas del lock | ❌ sin análisis | ✅ `uv audit` (OSV) con una política razonada: falla si aparece una que no acepta | `scripts/audit_dependencies.py`<br>`evals/tests/test_audit_dependencies.py::test_an_unknown_package_blocks` |
+| Secretos en el historial | ❌ sin análisis (y el escaneo de GitHub, desactivado) | ✅ gitleaks 8.30.1 sobre los 302 commits; 1 falso positivo revisado | `.gitleaksignore` |
+| SBOM | ❌ | ✅ CycloneDX 1.5 desde el lock, como artefacto de la CI (284 componentes) | `.github/workflows/ci.yml` |
+| Imágenes base | ⚠️ por etiqueta | ✅ `python:3.12-slim`, `uv` y Amazon Linux por digest | `services/orchestrator/Dockerfile` |
+| Dependabot | ⚠️ solo acciones | ✅ acciones, `uv`, Dockerfile y docker compose, una PR agrupada al mes | `.github/dependabot.yml` |
+
+**Lo que encontró el análisis** (medido el 17-12-2026 con `uv audit` sobre 404 paquetes):
+
+| Medida | Antes | Después |
+|---|---:|---:|
+| Vulnerabilidades conocidas | 179 en 20 paquetes | 48 en 4 paquetes |
+| Paquetes subidos en el lock | — | 17 (más sus dependencias) |
+| Sin aceptar (bloquean la CI) | — | 0 |
+
+Lo que importa para Genaipocs está en `mcp` (2.1.1 → 2.3.0) y `fastmcp` (4.1.0 → 4.2.10). Hay cinco
+avisos en el SDK de MCP y dos en FastMCP, entre ellos «Server bearer-token authentication accepts
+tokens issued for a different resource». Es el mismo tipo de fallo que la S.3 cerró en nuestros
+verificadores (la audiencia del token), pero dentro de la librería. También subieron `cryptography`
+(48 → 50), `pillow` (62 avisos), `nltk` (33) y `pypdf` (7). Las suites y los gates de evals siguen
+igual.
+
+Lo que queda, aceptado y con su porqué en el propio script:
+
+| Paquete | Avisos | Política | Porqué |
+|---|---:|---|---|
+| `filelock` 3.32.7 | 40 | Aceptado | Ataques locales sobre el directorio del cerrojo; subir a 4.x arrastra boto3, litellm y una bifurcación de pydantic en el lock |
+| `orjson` 3.13.0 | 4 | Hasta que haya arreglo | Lo usa LangGraph para los checkpoints; sin versión arreglada |
+| `diskcache` 5.6.3 | 2 | Hasta que haya arreglo | Caché de ragas (solo evals) |
+| `ragas` 0.4.3 | 2 | Hasta que haya arreglo | SSRF en un módulo que las evals no usan |
+
+«Hasta que haya arreglo» significa que el gate fallará solo el día que se publique la versión
+arreglada. Así la decisión de aceptarlo caduca sola. `langchain-community` sale además como
+**archivado**: sin mantenimiento, conviene sustituirlo (idea para la fase de LLMOps).
+
+**Un efecto colateral, medido.** `nltk` 3.10.4 endurece la lectura de ficheros y rechaza los que
+tienen más de un enlace duro (CWE-59). `uv`, por defecto, instala con enlaces duros a su caché, así
+que `llama-index` dejó de poder leer sus propias stopwords. La CI ya instalaba copiando por eso
+mismo (variable `UV_LINK_MODE`). Ahora está en `pyproject.toml` (`link-mode = "copy"`), para la CI y
+para cualquier máquina.
+
+**Secretos.** gitleaks encontró 1 posible secreto en 302 commits: el valor de prueba de un test de
+la 14 A.8, que tiene forma de clave. Se revisó a mano y se ignora por su huella (commit, fichero,
+regla y línea), no por una regla general. El escaneo nativo de GitHub (secret scanning y push
+protection, gratuito en un repo público) está desactivado. Activarlo es un cambio en la
+configuración del repo y lo decide Sergio.
 
 ## 2. Resultados
 

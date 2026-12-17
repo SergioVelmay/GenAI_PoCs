@@ -72,6 +72,7 @@ uv run python -m rag_evals.gate ; uv run python -m rag_evals.agents --check ; uv
 uv run python -m rag_evals.redteam.mutations --check ; uv run python -m rag_evals.llmops.prompts check ; uv run python -m rag_evals.llmops.drift --check   # fase 12 (coste 0)
 uv run python scripts/sync_agent_rules.py [--check]             # regenera .claude/rules desde .github/instructions
 uv run python scripts/validate_mermaid.py [doc.md]              # diagramas Mermaid (antes: npm ci --prefix tools/mermaid); nunca npx
+uv run python scripts/audit_dependencies.py                     # vulnerabilidades conocidas de uv.lock con la política aceptada (= CI, S.6)
 uv run python scripts/check_threat_model.py [doc.md]           # tablas de seguridad (fase S): ninguna fila apunta a un test o fichero que no existe
 uv run python -m cloud_sweeper [--apply]                         # inventario al cerrar la sesión (Azure, perfil aislado): qué borraría el barrido y por qué
 ```

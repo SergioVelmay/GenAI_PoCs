@@ -114,8 +114,8 @@ jobs:
         run: uv run python scripts/check_collector_gcp.py
 
   supply-chain:
-    # Cadena de suministro (fase S.6; LLM04 y ASI04): vulnerabilidades conocidas del lock y
-    # secretos en todo el historial. Las imágenes base van fijadas por digest y Dependabot
+    # Cadena de suministro (fase S.6; LLM04 y ASI04): vulnerabilidades conocidas del lock,
+    # secretos en todo el historial y SBOM. Las imágenes base van fijadas por digest y Dependabot
     # propone las subidas de acciones, uv, Dockerfile y docker compose.
     runs-on: ubuntu-26.04
     steps:
@@ -133,6 +133,15 @@ jobs:
           docker run --rm -v "$PWD:/repo" -w /repo
           ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           git . --redact --verbose --no-banner --exit-code 1
+
+      - name: SBOM de las dependencias de Python (CycloneDX, desde el lock)
+        run: uv export --all-packages --locked --format cyclonedx1.5 -o sbom.cdx.json
+
+      - name: Publicar el SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
 
   evals:
     # Evals deterministas (coste 0) contra el baseline versionado. Los jueces LLM no corren aquí.
