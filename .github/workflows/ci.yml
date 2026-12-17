@@ -12,9 +12,8 @@ permissions:
 # cadena de suministro. Dependabot (.github/dependabot.yml) propone las subidas.
 # Runner fijado (ubuntu-26.04) en lugar de ubuntu-latest: la imagen cambia solo cuando lo decidimos.
 
-env:
-  # NLTK (pathsec) rechaza ficheros con st_nlink > 1; uv en Linux instala con hardlinks a su caché.
-  UV_LINK_MODE: copy
+# uv instala copiando (`link-mode = "copy"` en pyproject.toml): NLTK (pathsec) rechaza ficheros con
+# st_nlink > 1, y uv, por defecto, instala con enlaces duros a su caché.
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -113,6 +112,27 @@ jobs:
       # falso, sin credenciales ni coste.
       - name: Nombres de las métricas en Managed Prometheus (collector de GCP)
         run: uv run python scripts/check_collector_gcp.py
+
+  supply-chain:
+    # Cadena de suministro (fase S.6; LLM04 y ASI04): vulnerabilidades conocidas del lock y
+    # secretos en todo el historial. Las imágenes base van fijadas por digest y Dependabot
+    # propone las subidas de acciones, uv, Dockerfile y docker compose.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks recorre todo el historial
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Vulnerabilidades conocidas en uv.lock (OSV, con la política aceptada)
+        run: uv run --no-project python scripts/audit_dependencies.py
+
+      - name: Secretos en el historial (gitleaks, imagen fijada por digest)
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git . --redact --no-banner --exit-code 1
 
   evals:
     # Evals deterministas (coste 0) contra el baseline versionado. Los jueces LLM no corren aquí.
@@ -413,7 +433,7 @@ jobs:
     # Gate obligatorio de despliegue (fase 12.1): un único check que resume todos los demás. Los
     # workflows de despliegue (fases 13 y 14) dependerán de él, no de cada job por separado.
     if: always()
-    needs: [quality, evals, mcp-image, agents-image, terraform, integration, aws-emulator]
+    needs: [quality, supply-chain, evals, mcp-image, agents-image, terraform, integration, aws-emulator]
     runs-on: ubuntu-26.04
     steps:
       - name: Todos los jobs en verde

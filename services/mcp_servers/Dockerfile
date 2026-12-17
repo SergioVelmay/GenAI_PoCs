@@ -1,15 +1,15 @@
 # Una imagen para los tres servidores MCP; cada contenedor elige el suyo con el CMD:
 #   docker build -f services/mcp_servers/Dockerfile -t genaipocs-mcp:local .
 #   docker run --rm -p 127.0.0.1:8101:8101 genaipocs-mcp:local catalog
-FROM python:3.12-slim AS build
-COPY --from=ghcr.io/astral-sh/uv:0.12.17 /uv /bin/uv
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
+COPY --from=ghcr.io/astral-sh/uv:0.12.17@sha256:10787c682e4184e4f290de1171fd4703dc63de99221f10fe1c99002ce7fa9acc /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 # El lock del monorepo necesita todos los miembros del workspace; .dockerignore deja fuera datos.
 COPY . .
 RUN uv sync --frozen --no-dev --no-editable --package mcp-servers
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 RUN useradd --create-home --uid 10001 mcp
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH \
