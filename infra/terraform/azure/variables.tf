@@ -431,6 +431,17 @@ variable "observability_daily_cap_gb" {
   default     = 0.5
 }
 
+variable "log_alert_evaluation_frequency" {
+  description = "Frecuencia de evaluación de las alertas de log (cobran por evaluación): PT15M = 0,46 €/mes por regla, PT5M = 1,37 € (precios de Azure en euros, 13-12-2026). Como mucho la ventana más corta (PT15M)."
+  type        = string
+  default     = "PT15M"
+
+  validation {
+    condition     = contains(["PT5M", "PT10M", "PT15M"], var.log_alert_evaluation_frequency)
+    error_message = "PT5M, PT10M o PT15M: la alerta de coste mira una ventana de 15 min."
+  }
+}
+
 variable "llm_daily_budget_eur" {
   description = "Presupuesto diario de modelos en euros (domain/slo.py COST_BUDGET): base de la alerta de coste."
   type        = number

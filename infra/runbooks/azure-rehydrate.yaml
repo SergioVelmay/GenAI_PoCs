@@ -15,6 +15,14 @@ steps:
       El apply publica en App Configuration las claves de lo que crea (14 A.11): no hay entorno
       que regenerar; el runner se lanza con APP_CONFIG__ENDPOINT y los comandos lo heredan.
 
+  # Primero las migraciones: con POSTGRES:* en App Configuration, todo el indexer (también el
+  # ledger que limpia provision_search_index.py) usa el PostgreSQL de Azure recién creado y vacío.
+  # Medido el 13-12-2026: con este paso detrás, el índice falló con
+  # `relation "ingestion_ledger" does not exist`.
+  - name: migraciones-postgresql
+    kind: run
+    run: uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
+
   - name: indice-ai-search
     kind: run
     run: uv run python scripts/provision_search_index.py --apply
@@ -46,10 +54,6 @@ steps:
       --source data/synthetic/knowledge-classified.jsonl --apply &&
       uv run python scripts/provision_foundry_iq.py --apply
 
-  - name: migraciones-postgresql
-    kind: run
-    run: uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
-
   - name: worker-pgvector
     kind: background
     run: >-
@@ -64,8 +68,10 @@ steps:
 
   - name: espera-pgvector
     kind: wait
+    # La cola vacía no basta: no cuenta lo que el worker tiene bloqueado (13-12-2026).
     until: >-
-      uv run python scripts/rehydrate_checks.py queue-empty --queue knowledge.documents
+      uv run python scripts/rehydrate_checks.py queue-empty --queue knowledge.documents &&
+      uv run python scripts/rehydrate_checks.py pgvector-count --min 131
     every_s: 15
     timeout_s: 1800
 
@@ -73,8 +79,10 @@ steps:
     kind: run
     run: uv run python scripts/provision_vector_index.py --index diskann --apply
 
+  # Los informes, en .tmp/: los de evals/reports/azure son la referencia de la 14 A y una prueba
+  # de humo con menos motores los pisaría (13-12-2026: perdió la fila de azure-semantic).
   - name: humo-retrieval
     kind: run
     run: >-
-      uv run python -m rag_evals.retrieval_eval --engine azure &&
-      uv run python -m rag_evals.retrieval_eval --engine azure-pgvector
+      uv run python -m rag_evals.retrieval_eval --engine azure --out .tmp/rehydrate &&
+      uv run python -m rag_evals.retrieval_eval --engine azure-pgvector --out .tmp/rehydrate

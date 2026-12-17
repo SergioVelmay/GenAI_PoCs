@@ -481,6 +481,22 @@ uv run python scripts/rehydrate.py infra/runbooks/azure-rehydrate.yaml --apply \
   --apply-log .tmp/apply-rehydrate.log --report .tmp/rehydrate.md
 ```
 
+#### Cierre: borrar, levantar y volver a borrar (13-12-2026)
+
+Orden aprobado por Sergio, con la PR de la 14 A fusionada. Cada `plan` y cada `apply`, revisados
+uno a uno (regla 7):
+
+| Paso | Cómo | Qué se mide |
+|---|---|---|
+| A. Borrado con el barrido | `apply` solo de etiquetas (`ephemeral_expires_on` a hoy); la siguiente ejecución horaria del barrido (flag `sweeper-apply` encendido) borra | Tiempo de la red de seguridad hasta borrar de verdad |
+| A'. Terraform al día | `plan` con `search/vector_db/event_log_enabled = false`: el *refresh* quita lo borrado y enseña lo huérfano | Lo que el barrido deja sin limpiar para Terraform |
+| Comprobación | `checkNameAvailability` y borrado suave de los tres servicios | Si los nombres vuelven a estar libres |
+| B. Levantar | `rehydrate.py --apply` con `APP_CONFIG__ENDPOINT` y sin `.env`; el `apply` es su paso manual | RTO por paso y por recurso |
+| C. Borrado con Terraform | `*_enabled = false` + `plan` + `apply`, y así se queda | Tiempo de borrado por recurso, frente al barrido |
+
+Después, las alertas de log pasan a 15 min (`apply` aparte) y el coste pasivo se confirma con el
+primer día UTC completo sin la capa efímera.
+
 ### 14 A.11 · Configuración y secretos del entorno (cambio del plan)
 
 Decisión de Sergio (12-12-2026): la gestión de configuración y secretos se planifica, prueba e
@@ -1331,7 +1347,8 @@ escala a 24 h para el pasivo):
   estos datos: el día de Cost Management es UTC y no todas las pruebas de ese día pasaron por un
   CLI con medidor.
 - **Pasivo total con todo encendido: ~3,4 €/día** (AI Search 2,10, Event Hubs 0,62, PostgreSQL
-  0,54, alertas 0,08, Durable 0,03). Sin la capa efímera (lo que el barrido borraría), ~0,13 €/día.
+  0,54, alertas 0,08, Durable 0,03). Sin la capa efímera (lo que el barrido borraría), ~0,13 €/día estimado; medido tras el
+  borrado, 0,073 €/día con las alertas a 15 min ([cierre](#14-a10-medido-el-13-12-2026)).
 - **Acumulado del 01 al 12-12: 24,02 €** (tokens 10,10; AI Search 8,84; Event Hubs 2,50;
   PostgreSQL 2,10; observabilidad 0,40; el resto, 0,08).
 
@@ -1344,6 +1361,158 @@ cuando Sergio decida (con la PR fusionada; respaldo: el barrido del 31-12).
 **Gasto de la subfase:** ~0 € (24 ejecuciones del barrido al día dentro de la cuota gratuita de
 Flex Consumption; una identidad gestionada de prueba, gratuita). El pasivo de la capa efímera
 sigue: ~3,3 €/día.
+
+### 14 A.10 (medido el 13-12-2026)
+
+Cierre de la 14 A en la rama `fase/14-a-cierre`, con el orden de
+[la sección de la 14 A.10](#cierre-borrar-levantar-y-volver-a-borrar-13-12-2026).
+
+**A. Borrado con el barrido** (`apply` de etiquetas: 0 altas, 6 en sitio, 0 bajas; flag
+`sweeper-apply` encendido):
+
+| Recurso | Fuera de ARM (UTC) | Resultado |
+|---|---|---|
+| Ejecución horaria del barrido | 10:00:00 → 10:00:12 (11,9 s) | ✅ `"apply_source": "flag"`, 3 caducados, 0 rechazados |
+| AI Search Basic | 10:00:22 | ✅ borrado |
+| Event Hubs Standard | 10:00:45 | ✅ borrado |
+| PostgreSQL B1ms | 10:01:07 | ✅ borrado |
+
+Conclusión: la red de seguridad borra la capa efímera en ~1 min desde que salta el temporizador
+(la función pide el borrado y ARM lo termina después). Los tiempos de ARM son de un sondeo cada
+~20 s.
+
+**A'. Lo que el barrido deja a Terraform** (`plan` con `*_enabled = false`):
+
+| Qué | Cuántos | Resultado |
+|---|---:|---|
+| Recursos quitados del estado por el *refresh* | 14 | ✅ servicios, hubs, base de datos, admin, firewall y roles con *scope* en lo borrado |
+| Roles huérfanos fuera del *scope* borrado | 2 | ⚠️ la identidad de AI Search sobre Foundry y sobre el Storage, con el principal ya borrado |
+| Claves de App Configuration a servicios borrados | 9 | ⚠️ `KAFKA:*` (4) y `POSTGRES:*` (5) |
+| `apply` de reconciliación | 55 s | ✅ 0 altas, 3 en sitio (los conocidos), 11 bajas |
+
+Conclusión: el barrido es una red de seguridad, no la forma de borrar. Deja configuración y roles
+huérfanos: en 13, 14 B y 15, después de un barrido, un `plan` con la capa efímera apagada y su
+`apply`.
+
+**Nombres globales y borrado suave** (`checkNameAvailability` de cada proveedor):
+
+| Servicio | Al borrar | Después | Resultado |
+|---|---|---|---|
+| AI Search | libre al momento | — | ✅ sin borrado suave |
+| Event Hubs | libre al momento | — | ✅ sin borrado suave |
+| PostgreSQL Flexible Server | `AlreadyExists` a los ~2 min | libre a las 11:30 UTC (< 90 min) | ⚠️ el nombre tarda en liberarse |
+
+**B. Levantar de nuevo** (`rehydrate.py` con `APP_CONFIG__ENDPOINT`; el `apply` cronometrado
+aparte):
+
+| Paso | Tiempo | Resultado |
+|---|---:|---|
+| `terraform plan` | 61 s | ✅ 25 altas, 3 en sitio, 0 bajas |
+| `terraform apply` | 10 min 21 s | ✅ AI Search 9 min 38 s, PostgreSQL 4 min 4 s, Event Hubs 58 s, roles 25 s |
+| Migraciones de PostgreSQL | 8 s | ✅ |
+| Índice de AI Search + carga + espera (131 fragmentos) | 61 s | ✅ |
+| Carril A y Foundry IQ | 47 s | ✅ |
+| Carga en pgvector + espera (131 fragmentos) + índice DiskANN | 59 s | ✅ (en el tercer intento, ver abajo) |
+| **RTO hasta tener los datos** | **14 min 17 s** | Sin contar la lectura del `plan` |
+| Prueba de humo de retrieval (AI Search y pgvector) | 4 min 32 s | ✅ mismas métricas que antes del borrado |
+
+| Motor | Recall@5 `vector` antes → ahora | nDCG@5 `hybrid` antes → ahora | Resultado |
+|---|---|---|---|
+| AI Search | 0,952 → 0,952 | 0,923 → 0,923 | ✅ idéntico |
+| pgvector (HNSW) | 0,952 → 0,952 | 0,937 → 0,937 | ✅ idéntico (en el tercer intento) |
+
+Qué pasó en los dos primeros intentos (lo que la prueba de verdad enseña y el simulacro no):
+
+| Intento | Qué falló | Causa | Arreglo |
+|---|---|---|---|
+| 1 | ❌ `relation "ingestion_ledger" does not exist` en el índice de AI Search | Con `POSTGRES:*` en App Configuration (14 A.11), el ledger del indexer vive en el PostgreSQL recién creado y vacío; las migraciones iban después | Migraciones justo detrás de la infraestructura (y un test del orden) |
+| 2 | ❌ pgvector con recall@5 0,158 (18 de 131 fragmentos) | `terminate()` paraba `bash` y no `uv` ni `python`: el worker de AI Search siguió vivo, se quedó 98 mensajes de la carga de pgvector y los marcó `unchanged` en su ledger; la espera solo miraba la cola vacía | `_stop` para el árbol entero (`taskkill /T` en Windows, grupo de procesos en POSIX) y la espera pide además `pgvector-count --min 131` |
+| 2 | ⚠️ `evals/reports/azure/retrieval.md` sin la fila `azure-semantic` | La prueba de humo escribía en los informes de referencia con menos motores | Informes de la prueba de humo en `.tmp/rehydrate` |
+
+**Sin `.env`** (desde una carpeta vacía, solo `APP_CONFIG__ENDPOINT`): `search-count` 131,
+`queue-empty` 0 y `pgvector-count` 131, ✅ las tres.
+
+**Coste de levantar:** embeddings de 3 cargas de 131 fragmentos y de las consultas de la prueba de
+humo (< 0,01 €, estimado con el precio de `text-embedding-3-small`) más el pasivo de la capa
+efímera mientras está levantada (~0,14 €/h). La cifra real, con Cost Management.
+
+**C. Borrado con Terraform** (`*_enabled = false`; `plan` de 0 altas, 3 en sitio y 25 bajas):
+
+| Recurso | Borrado | Resultado |
+|---|---:|---|
+| AI Search | 5 s | ✅ |
+| Event Hubs (2 hubs + namespace) | 8–13 s + 18 s | ✅ |
+| Roles (7) y claves de App Configuration (9) | 6–17 s | ✅ |
+| Base de datos y admin de Entra ID de PostgreSQL | 30 min | ❌ `apply` cortado por el timeout de azurerm |
+| Segundo `plan` y `apply`: admin + servidor | 12 s + 53 s | ✅ 0 altas, 3 en sitio, 2 bajas |
+
+Qué pasó (Activity Log): el borrado del admin falló en ARM a los 30 s con
+
+```text
+AadAuthPrincipalDropFailed: role "<admin>" cannot be dropped because some objects depend on it
+```
+
+El admin de Entra ID es dueño de las tablas (migraciones e indexer) y Terraform lo borró en
+paralelo con la base de datos. azurerm siguió sondeando 30 min una operación ya `Failed`; al
+agotarse, borró la base de datos y el segundo `apply` terminó en 1 min 26 s. Arreglo:
+`depends_on` de la base de datos al admin en `vector_db.tf` (se borra primero la base), con un
+test de contrato.
+
+| Forma de borrar | Hasta que no queda nada que cobre | Deja huérfanos | Resultado |
+|---|---|---|---|
+| Barrido (temporizador horario) | ~1 min desde el disparo (hasta 1 h de espera al temporizador) | ⚠️ 2 roles y 9 claves: hace falta un `apply` | ✅ red de seguridad |
+| Terraform | ~1 min con el orden bueno (30 min con el fallo de arriba) | ✅ nada | ✅ la forma normal de cerrar una sesión |
+
+Estado final: `creditos.tfvars` con la capa efímera a `false` (caducidad `2026-12-31` para la
+próxima vez), inventario del barrido con 29 recursos base, 3 sin etiqueta y ninguno efímero.
+
+**Alertas de log a 15 min** (variable `log_alert_evaluation_frequency`, `PT15M` por defecto;
+`apply` aparte de 0 altas, 5 en sitio y 0 bajas):
+
+| Frecuencia | Por regla (€/mes) | Dos reglas (€/día) | Aviso como mucho a |
+|---|---:|---:|---|
+| 5 min (hasta el 13-12) | 1,37 | 0,090 (medido: 0,084) | ~5 min + ingesta |
+| 10 min | 0,91 | 0,060 | ~10 min |
+| **15 min (desde el 13-12)** | **0,46** | **0,030** | ~15 min + ingesta |
+
+Precios de la API de precios de Azure en euros (`swedencentral`, 13-12-2026). Decisión para 13,
+14 B y 15: 15 min. La alerta de coste es la segunda red; la primera es `--budget-eur` del
+gateway, que corta en el momento. La cifra medida, abajo.
+
+**Coste pasivo después del borrado** (Cost Management por REST, `.tmp/cost_query.py`, medido el
+17-12-2026; el 14 y el 15 son los primeros días UTC completos sin la capa efímera y con las
+alertas a 15 min; el 16 aún llega incompleto):
+
+| Recurso | 14-12 (€) | 15-12 (€) | Antes (€/día) | Resultado |
+|---|---:|---:|---:|---|
+| Storage de la Function App de Durable (sondeo) | 0,033 | 0,033 | 0,03 | ⚠️ el mayor pasivo que queda |
+| Dos alertas de log (15 min) | 0,028 | 0,028 | 0,084 (5 min) | ✅ −67 %: 0,014 por regla, 0,42 € al mes |
+| Log Analytics (ingesta) | 0,005 | 0,005 | 0,004 | ✅ |
+| Barrido (Function App + Storage) | 0,006 | 0,006 | 0,007 | ✅ |
+| Service Bus, Cosmos DB, Storage de Azure ML | < 0,001 | < 0,001 | < 0,001 | ✅ |
+| App Configuration, Function App de la revisión, Foundry | 0 | 0 | 0 | ✅ |
+| **Total** | **0,073** | **0,072** | ~3,4 (todo encendido) | ✅ ~2,2 € al mes |
+
+Conclusión: sin la capa efímera, la suscripción cuesta ~0,07 €/día, por debajo de los ~0,08
+esperados; casi la mitad es el sondeo de Durable Functions, que en 13, 14 B y 15 se borra con la
+sesión.
+
+**El día del cierre (13-12):**
+
+| Recurso | Coste del día | Horas vivo | Resultado |
+|---|---:|---:|---|
+| AI Search | 0,96 € | ~10,5 h | ✅ cuadra con 2,10 €/día |
+| PostgreSQL | 0,42 € | ~19,4 h | ⚠️ 9,4 h de la segunda vida: el `destroy` cortado y la espera al segundo `apply` |
+| Event Hubs | 0,29 € | ~10,6 h | ✅ |
+| Embeddings de las 3 cargas y la prueba de humo | 0,001 € | — | ✅ menos de lo estimado (< 0,01 €) |
+
+Coste de levantar de nuevo para medir el RTO (horas de la segunda vida por el pasivo medido): AI
+Search y Event Hubs ~0,07 € (unos 38 min) y PostgreSQL ~0,21 € (12:20–21:41 UTC). Sin el `destroy`
+fallido, PostgreSQL habría costado ~0,01 €: el error de orden costó ~0,20 €, poco aquí, pero en una
+fase con 10 € como máximo, un `apply` largo se mira en el Activity Log y no se espera.
+
+**Acumulado del 01 al 16-12: 26,83 €** (AI Search 10,33; tokens de Foundry 10,10; Event Hubs
+2,91; PostgreSQL 2,66; observabilidad 0,60; el resto, 0,23).
 
 ### 14 A.11 (medido el 12-12-2026)
 
@@ -1568,7 +1737,7 @@ solo por existir; **activo** = por operación.
 | Function App Flex Consumption (Durable Functions) | 0 (medido: escala a cero, sin instancias siempre listas) | Por GB·s y ejecución, con cuota gratuita mensual | Medido en Cost Management (13-12) | Se puede dejar |
 | Storage de la Function App (paquete y *task hub* de Durable) | **0,03** (medido) | Transacciones: Durable sondea sus colas aunque no haya casos (`Class 2 Operations`) | Medido en Cost Management (13-12) | ~1 € al mes: se puede dejar en la 14 A; en 13, 14 B y 15 (10 € por fase), se borra con la sesión |
 | Log Analytics + Application Insights (tope 0,5 GB/día) | 0,004 (medido) | Por GB ingerido: 0,25 € el día de las pruebas de la 14 A.8 | Medido en Cost Management (13-12) | Desde la primera subfase de cómputo en 13, 14 B y 15 (cambio del plan del 11-12-2026) |
-| Dos alertas de log (cada 5 min) y grupo de acciones | **0,084** (medido; 0,042 por regla; ~0,05 estimado) | — | Medido en Cost Management (13-12) | Con la observabilidad; en 13, 14 B y 15, valorar 15 min de frecuencia (cobra por evaluación) |
+| Dos alertas de log y grupo de acciones | **0,028** cada 15 min (medido; 0,014 por regla); 0,084 cada 5 min | — | Medido en Cost Management (13-12 y 14–15-12) | Con la observabilidad, cada 15 min (`log_alert_evaluation_frequency`, cierre de la 14 A) |
 | Telemetría de la PoC en Application Insights | — | ~1,3 KB por span (~18 KB por caso asíncrono); métricas según el intervalo | Medido en la 14 A.8 (382 KB en 5 rondas) | Muestrear solo con tráfico real |
 | Azure ML Basic (workspace, Key Vault, Storage y su Application Insights) | 0,001 (medido) | Operaciones de Key Vault y Storage al registrar runs | Medido en Cost Management (13-12) | Se puede dejar; MLflow sin plugin |
 | Evaluación continua de Foundry (10 %, 60 por hora) | 0 | Tokens del juez por evaluación | Medido: 4 evaluaciones con 32 respuestas | Con tope de muestreo siempre |
@@ -1704,21 +1873,30 @@ solo por existir; **activo** = por operación.
 - **El juez de agentes es gate (14 A.6, 12-12-2026):** `gpt-5.6-sol` con el prompt v3, kappa de
   `acceptable` 0,73 en un conjunto que no se usó para ajustarlo. Sus fallos son del lado estricto
   (revisión de más, no una respuesta mala que pasa). `resolution` (0,53) no se usa sola.
+- **El barrido es la red, Terraform la forma de borrar (cierre de la 14 A, 13-12-2026):** los dos
+  dejan la nube sin coste en ~1 min, pero el barrido deja roles y claves de App Configuration
+  huérfanos y el estado de Terraform desfasado; tras un barrido, `plan` con la capa efímera
+  apagada y su `apply`.
+- **Alertas de log cada 15 min (cierre de la 14 A):** un tercio del coste (0,46 € al mes por regla
+  frente a 1,37 €) a cambio de avisar hasta 10 min más tarde; la alerta de coste no es la que
+  corta el gasto, lo hace `--budget-eur`.
 - **Agente con `terra`, no con `luna` (A/B del 12-12-2026):** `luna` rompe un invariante de
   seguridad (una escritura inesperada) y baja del 58 % al 42 % de respuestas aceptables. Sigue de
   nivel barato del router para lo que no escribe. El prompt del agente se queda en la v1.
 
 ## 6. Pendiente con coste
 
-Lo que queda de la fase está en [su sección de pendientes](pendientes-cloud.md#fase-14-a): borrar
-lo de pago y medir el RTO real (cuando Sergio lo diga, con la PR fusionada; respaldo: el barrido del
-31-12-2026), el coste pasivo después del borrado y la frecuencia de las alertas. Lo que se validó
+Lo de pago está borrado, el RTO medido (14 min 17 s), las alertas a 15 min y el coste pasivo
+confirmado (0,073 €/día del 14 al 15-12), en los [resultados de la 14 A.10](#14-a10-medido-el-13-12-2026).
+En [su sección de pendientes](pendientes-cloud.md#fase-14-a) queda solo el opcional de la variante
+`luna`. Lo que se validó
 en Azure de las fases 2–12 y de la pasada P lleva «**Azure hecho** en la 14 A.x» en su casilla de
 [pendientes-cloud.md](pendientes-cloud.md); lo que necesita el sistema desplegado en HTTPS (APIM,
 OBO, A2A con Entra ID, KEDA, Azure Load Testing) es de la 14 B.
 
 **Cierre (13-12-2026):** ✅ Hecha*: las 11 subfases cerradas, 24,02 € gastados del 01 al 12-12
-(Cost Management), ~3,4 €/día de pasivo con todo encendido. Siguiente: la
+(Cost Management), ~3,4 €/día de pasivo con todo encendido. **Cierre de lo pendiente
+(17-12-2026):** 26,83 € del 01 al 16-12 y 0,073 €/día de pasivo con la capa efímera borrada. Siguiente: la
 [fase 13](plan-fases.md#fase-13--despliegue-en-aws-nube-principal-de-genaipocs) (AWS, cuenta
 personal, 10 € como máximo), con la tabla de costes y la política de limpieza de esta fase.
 

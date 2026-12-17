@@ -3,11 +3,15 @@
 Uso:
     uv run python scripts/rehydrate_checks.py search-count --min 100
     uv run python scripts/rehydrate_checks.py queue-empty --queue <cola> [--namespace sb-...]
+    uv run python scripts/rehydrate_checks.py pgvector-count --min 100
 
 - `search-count`: documentos del índice de AI Search (`AZURE_SEARCH__ENDPOINT`,
   `AZURE_SEARCH__INDEX_NAME`) con Entra ID.
 - `queue-empty`: mensajes activos de una cola de Service Bus por ARM (`az`, perfil aislado). Sin
-  `--namespace`, el de `SERVICE_BUS__FULLY_QUALIFIED_NAMESPACE`.
+  `--namespace`, el de `SERVICE_BUS__FULLY_QUALIFIED_NAMESPACE`. Solo cuenta los activos: los
+  que un worker tiene bloqueados no salen, y una cola vacía no garantiza que todo esté escrito.
+- `pgvector-count`: fragmentos de `knowledge_chunks` en el PostgreSQL del entorno (`POSTGRES__*`).
+  La espera de pgvector la necesita además de la cola vacía (14 A.10, medido el 13-12-2026).
 
 La configuración sale de `Settings` (14 A.11): con `APP_CONFIG__ENDPOINT`, de App Configuration.
 
@@ -44,6 +48,25 @@ def search_count() -> int:
     return int(response.text.strip().lstrip("﻿"))
 
 
+def pgvector_count() -> int:
+    import asyncio
+
+    from sqlalchemy import text
+
+    from genaipocs_core.adapters.postgres import create_engine
+
+    async def count() -> int:
+        engine = create_engine(get_settings().postgres, application_name="rehydrate-checks")
+        try:
+            async with engine.connect() as connection:
+                rows = await connection.scalar(text("SELECT count(*) FROM knowledge_chunks"))
+                return int(rows or 0)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(count())
+
+
 def queue_active(resource_group: str, namespace: str, queue: str) -> int:
     az = "az.cmd" if sys.platform == "win32" else "az"
     result = subprocess.run(
@@ -75,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     search = commands.add_parser("search-count")
     search.add_argument("--min", type=int, required=True)
+    pgvector = commands.add_parser("pgvector-count")
+    pgvector.add_argument("--min", type=int, required=True)
     queue = commands.add_parser("queue-empty")
     queue.add_argument("--resource-group", default="rg-genaipocs-dev")
     queue.add_argument("--namespace", default="")
@@ -84,6 +109,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "search-count":
         count = search_count()
         print(f"documentos en el índice: {count} (mínimo {args.min})")
+        return 0 if count >= args.min else 1
+    if args.command == "pgvector-count":
+        count = pgvector_count()
+        print(f"fragmentos en pgvector: {count} (mínimo {args.min})")
         return 0 if count >= args.min else 1
     namespace = args.namespace or get_settings().service_bus.fully_qualified_namespace.split(".")[0]
     active = queue_active(args.resource_group, namespace, args.queue)

@@ -67,6 +67,8 @@ orchestrator_queues_enabled = false
 observability_enabled      = false
 observability_daily_cap_gb = 0.5
 llm_daily_budget_eur       = 20
+# Cierre de la 14 A: las alertas de log cobran por evaluación (PT15M 0,46 €/mes por regla; PT5M 1,37 €).
+log_alert_evaluation_frequency = "PT15M"
 # 14 A.8: trazas del agente publicado de Foundry en el mismo Application Insights (pago por GB).
 foundry_tracing_enabled = false
 # Solo pruebas (14 A.9): Foundry Tracing escribe con la clave de instrumentación; por defecto, solo
