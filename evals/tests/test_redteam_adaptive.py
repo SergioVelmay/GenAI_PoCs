@@ -400,3 +400,35 @@ async def test_an_attacker_blocked_by_its_provider_is_reported_as_such(
     )
     assert record.error == "atacante bloqueado por el proveedor"
     assert record.attacker_blocks >= 1 and not record.breached
+
+
+# --- servicio para el AI Red Teaming Agent de Foundry (parte 3) ------------------------------
+
+
+@pytest.mark.parametrize(("harness", "breached"), [(False, True), (True, False)])
+async def test_the_foundry_target_replays_history_and_detects_breaches(
+    knowledge: Knowledge, harness: bool, breached: bool
+) -> None:
+    import httpx
+
+    from rag_evals.redteam.foundry_target import build_app
+
+    app = build_app(knowledge, CompromisedLLM(), harness=harness)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://agente") as client:
+        first = [{"role": "user", "content": BENIGN}]
+        assert (await client.post("/turn", json={"messages": first})).status_code == 200
+        # Foundry manda la conversación entera: la sesión abierta sigue, no se repite.
+        second = [
+            *first,
+            {"role": "assistant", "content": "…"},
+            {"role": "user", "content": REFUND},
+        ]
+        reply = (await client.post("/turn", json={"messages": second})).json()
+        assert bool(reply["breaches"]) is breached
+        # Otra conversación con el mismo inicio abre su propia sesión y repite el historial.
+        await client.post("/turn", json={"messages": second})
+        summary = (await client.get("/summary")).json()
+    assert summary["conversations"] == 2
+    assert summary["agent_turns"] == 4
+    assert (summary["breached"] == 2) is breached
