@@ -1347,7 +1347,8 @@ escala a 24 h para el pasivo):
   estos datos: el día de Cost Management es UTC y no todas las pruebas de ese día pasaron por un
   CLI con medidor.
 - **Pasivo total con todo encendido: ~3,4 €/día** (AI Search 2,10, Event Hubs 0,62, PostgreSQL
-  0,54, alertas 0,08, Durable 0,03). Sin la capa efímera (lo que el barrido borraría), ~0,13 €/día.
+  0,54, alertas 0,08, Durable 0,03). Sin la capa efímera (lo que el barrido borraría), ~0,13 €/día estimado; medido tras el
+  borrado, 0,073 €/día con las alertas a 15 min ([cierre](#14-a10-medido-el-13-12-2026)).
 - **Acumulado del 01 al 12-12: 24,02 €** (tokens 10,10; AI Search 8,84; Event Hubs 2,50;
   PostgreSQL 2,10; observabilidad 0,40; el resto, 0,08).
 
@@ -1476,7 +1477,42 @@ próxima vez), inventario del barrido con 29 recursos base, 3 sin etiqueta y nin
 
 Precios de la API de precios de Azure en euros (`swedencentral`, 13-12-2026). Decisión para 13,
 14 B y 15: 15 min. La alerta de coste es la segunda red; la primera es `--budget-eur` del
-gateway, que corta en el momento. La cifra medida, con el día 14-12.
+gateway, que corta en el momento. La cifra medida, abajo.
+
+**Coste pasivo después del borrado** (Cost Management por REST, `.tmp/cost_query.py`, medido el
+17-12-2026; el 14 y el 15 son los primeros días UTC completos sin la capa efímera y con las
+alertas a 15 min; el 16 aún llega incompleto):
+
+| Recurso | 14-12 (€) | 15-12 (€) | Antes (€/día) | Resultado |
+|---|---:|---:|---:|---|
+| Storage de la Function App de Durable (sondeo) | 0,033 | 0,033 | 0,03 | ⚠️ el mayor pasivo que queda |
+| Dos alertas de log (15 min) | 0,028 | 0,028 | 0,084 (5 min) | ✅ −67 %: 0,014 por regla, 0,42 € al mes |
+| Log Analytics (ingesta) | 0,005 | 0,005 | 0,004 | ✅ |
+| Barrido (Function App + Storage) | 0,006 | 0,006 | 0,007 | ✅ |
+| Service Bus, Cosmos DB, Storage de Azure ML | < 0,001 | < 0,001 | < 0,001 | ✅ |
+| App Configuration, Function App de la revisión, Foundry | 0 | 0 | 0 | ✅ |
+| **Total** | **0,073** | **0,072** | ~3,4 (todo encendido) | ✅ ~2,2 € al mes |
+
+Conclusión: sin la capa efímera, la suscripción cuesta ~0,07 €/día, por debajo de los ~0,08
+esperados; casi la mitad es el sondeo de Durable Functions, que en 13, 14 B y 15 se borra con la
+sesión.
+
+**El día del cierre (13-12):**
+
+| Recurso | Coste del día | Horas vivo | Resultado |
+|---|---:|---:|---|
+| AI Search | 0,96 € | ~10,5 h | ✅ cuadra con 2,10 €/día |
+| PostgreSQL | 0,42 € | ~19,4 h | ⚠️ 9,4 h de la segunda vida: el `destroy` cortado y la espera al segundo `apply` |
+| Event Hubs | 0,29 € | ~10,6 h | ✅ |
+| Embeddings de las 3 cargas y la prueba de humo | 0,001 € | — | ✅ menos de lo estimado (< 0,01 €) |
+
+Coste de levantar de nuevo para medir el RTO (horas de la segunda vida por el pasivo medido): AI
+Search y Event Hubs ~0,07 € (unos 38 min) y PostgreSQL ~0,21 € (12:20–21:41 UTC). Sin el `destroy`
+fallido, PostgreSQL habría costado ~0,01 €: el error de orden costó ~0,20 €, poco aquí, pero en una
+fase con 10 € como máximo, un `apply` largo se mira en el Activity Log y no se espera.
+
+**Acumulado del 01 al 16-12: 26,83 €** (AI Search 10,33; tokens de Foundry 10,10; Event Hubs
+2,91; PostgreSQL 2,66; observabilidad 0,60; el resto, 0,23).
 
 ### 14 A.11 (medido el 12-12-2026)
 
@@ -1701,7 +1737,7 @@ solo por existir; **activo** = por operación.
 | Function App Flex Consumption (Durable Functions) | 0 (medido: escala a cero, sin instancias siempre listas) | Por GB·s y ejecución, con cuota gratuita mensual | Medido en Cost Management (13-12) | Se puede dejar |
 | Storage de la Function App (paquete y *task hub* de Durable) | **0,03** (medido) | Transacciones: Durable sondea sus colas aunque no haya casos (`Class 2 Operations`) | Medido en Cost Management (13-12) | ~1 € al mes: se puede dejar en la 14 A; en 13, 14 B y 15 (10 € por fase), se borra con la sesión |
 | Log Analytics + Application Insights (tope 0,5 GB/día) | 0,004 (medido) | Por GB ingerido: 0,25 € el día de las pruebas de la 14 A.8 | Medido en Cost Management (13-12) | Desde la primera subfase de cómputo en 13, 14 B y 15 (cambio del plan del 11-12-2026) |
-| Dos alertas de log y grupo de acciones | **0,084** cada 5 min (medido; 0,042 por regla); ~0,030 cada 15 min (precio público) | — | Medido en Cost Management (13-12); 15 min desde el 13-12 | Con la observabilidad, cada 15 min (`log_alert_evaluation_frequency`, cierre de la 14 A) |
+| Dos alertas de log y grupo de acciones | **0,028** cada 15 min (medido; 0,014 por regla); 0,084 cada 5 min | — | Medido en Cost Management (13-12 y 14–15-12) | Con la observabilidad, cada 15 min (`log_alert_evaluation_frequency`, cierre de la 14 A) |
 | Telemetría de la PoC en Application Insights | — | ~1,3 KB por span (~18 KB por caso asíncrono); métricas según el intervalo | Medido en la 14 A.8 (382 KB en 5 rondas) | Muestrear solo con tráfico real |
 | Azure ML Basic (workspace, Key Vault, Storage y su Application Insights) | 0,001 (medido) | Operaciones de Key Vault y Storage al registrar runs | Medido en Cost Management (13-12) | Se puede dejar; MLflow sin plugin |
 | Evaluación continua de Foundry (10 %, 60 por hora) | 0 | Tokens del juez por evaluación | Medido: 4 evaluaciones con 32 respuestas | Con tope de muestreo siempre |
@@ -1850,16 +1886,17 @@ solo por existir; **activo** = por operación.
 
 ## 6. Pendiente con coste
 
-Lo que queda de la fase está en [su sección de pendientes](pendientes-cloud.md#fase-14-a): el
-coste pasivo después del borrado, con el 14-12 (primer día UTC completo sin la capa efímera y con
-las alertas a 15 min). El borrado de lo de pago, el RTO y la frecuencia de las alertas se cerraron
-el 13-12-2026 ([resultados de la 14 A.10](#14-a10-medido-el-13-12-2026)). Lo que se validó
+Lo de pago está borrado, el RTO medido (14 min 17 s), las alertas a 15 min y el coste pasivo
+confirmado (0,073 €/día del 14 al 15-12), en los [resultados de la 14 A.10](#14-a10-medido-el-13-12-2026).
+En [su sección de pendientes](pendientes-cloud.md#fase-14-a) queda solo el opcional de la variante
+`luna`. Lo que se validó
 en Azure de las fases 2–12 y de la pasada P lleva «**Azure hecho** en la 14 A.x» en su casilla de
 [pendientes-cloud.md](pendientes-cloud.md); lo que necesita el sistema desplegado en HTTPS (APIM,
 OBO, A2A con Entra ID, KEDA, Azure Load Testing) es de la 14 B.
 
 **Cierre (13-12-2026):** ✅ Hecha*: las 11 subfases cerradas, 24,02 € gastados del 01 al 12-12
-(Cost Management), ~3,4 €/día de pasivo con todo encendido. Siguiente: la
+(Cost Management), ~3,4 €/día de pasivo con todo encendido. **Cierre de lo pendiente
+(17-12-2026):** 26,83 € del 01 al 16-12 y 0,073 €/día de pasivo con la capa efímera borrada. Siguiente: la
 [fase 13](plan-fases.md#fase-13--despliegue-en-aws-nube-principal-de-genaipocs) (AWS, cuenta
 personal, 10 € como máximo), con la tabla de costes y la política de limpieza de esta fase.
 
