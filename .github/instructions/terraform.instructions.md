@@ -29,6 +29,7 @@ description: "Terraform para AWS, Azure y GCP: validación sin coste y recursos 
   - Service Bus **Basic** (14 A.7): colas sí, temas y detección de duplicados no, y TTL de 14 días como máximo (`validate` no lo sabe: lo rechaza ARM en el `apply`). Cada tema que publique el código, con su cola en el Terraform: Service Bus no crea colas al publicar.
   - Antes del primer `plan` con modelos, comprobar versión y cuota en la región (`az cognitiveservices model list` / `usage list -l swedencentral`): `validate` no lo detecta.
   - Un 401/403 justo después de asignar roles suele ser propagación: esperar unos minutos y repetir.
+  - PostgreSQL Flexible Server con admin de Entra ID (cierre de la 14 A): la base de datos lleva `depends_on` al admin, para que el `destroy` la borre antes (el admin es dueño de las tablas y `DROP ROLE` falla con `AadAuthPrincipalDropFailed`). Si un `apply` se alarga, mirar el Activity Log: azurerm sigue sondeando operaciones que ARM ya dio por `Failed`.
   - El estado es **local** hasta la fase 14 (backend remoto): no borrar `terraform.tfstate`.
   - Tiers gratuitos: uno por tipo de servicio y suscripción (Sergio ya tiene un AI Search Free en otra carga; Content Safety F0 puede chocar igual). El presupuesto del grupo se suma a los de la suscripción: pueden llegar dos avisos por el mismo gasto.
   - Sergio agrupa en una sola sesión (normalmente de viernes a domingo) todo lo que necesita AI Search u otro recurso efímero, en lugar de encenderlo y apagarlo muchas veces.

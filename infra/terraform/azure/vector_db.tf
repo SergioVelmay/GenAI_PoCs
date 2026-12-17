@@ -77,6 +77,11 @@ resource "azurerm_postgresql_flexible_server_database" "genaipocs" {
   server_id = azurerm_postgresql_flexible_server.vector_db[0].id
   charset   = "UTF8"
   collation = "en_US.utf8"
+
+  # Al destruir, la base de datos antes que el administrador de Entra ID: es el dueño de las tablas
+  # (migraciones, indexer) y PostgreSQL no deja borrar un rol con objetos (cierre de la 14 A,
+  # 13-12-2026: `AadAuthPrincipalDropFailed` y 30 min de `apply` hasta el timeout de azurerm).
+  depends_on = [azurerm_postgresql_flexible_server_active_directory_administrator.me]
 }
 
 # La regla de firewall es un rango, no un CIDR: primera y última dirección.

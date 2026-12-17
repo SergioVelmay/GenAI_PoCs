@@ -352,8 +352,10 @@ despliegues.
 
   **Cerrada el 13-12-2026** (✅ Hecha*): además, el juez de agentes calibrado pasa a gate (kappa
   0,73 en un conjunto nuevo) y los A/B con modelo real deciden (prompt v1 y `terra`); 24,02 € de
-  Cost Management del 01 al 12-12. Queda el borrado de lo de pago y la medida real del RTO, cuando
-  Sergio lo diga con la PR fusionada ([pendientes](pendientes-cloud.md#fase-14-a)).
+  Cost Management del 01 al 12-12. **Cierre de lo pendiente** (13 al 17-12-2026, PR #32): lo de
+  pago borrado (con el barrido, levantado de nuevo con un RTO de 14 min 17 s y borrado con
+  Terraform), alertas de log cada 15 min y coste pasivo medido de 0,073 €/día; 26,83 € del 01 al
+  16-12 ([resultados](fase-14-a-azure-creditos.md#14-a10-medido-el-13-12-2026)).
 
   **La 14 A es el laboratorio** (decisión de Sergio del 12-12-2026): todo es DEV (13, 14 A, 14 B y
   15), pero se diseña como si pudiera haber más entornos (DEV, QAS, PRE, PRO). En la 14 A se puede
