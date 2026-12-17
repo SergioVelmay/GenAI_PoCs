@@ -17,6 +17,7 @@ from harness.rules.refunds import (
     refund_claims_grounded,
     refund_tool_guards,
 )
+from harness.scope import scope_guard
 from harness.security import (
     DocumentShield,
     HeuristicShield,
@@ -55,7 +56,8 @@ def guarded_agent(
     shield = shield or HeuristicShield()
     return GuardedRuntime(
         agent,
-        input_guards=[prompt_guard(shield, fail_open=fail_open)],
+        # Ámbito antes que el escudo: no gasta una llamada al escudo de la nube (S.6).
+        input_guards=[scope_guard(), prompt_guard(shield, fail_open=fail_open)],
         output_guards=[
             refund_claims_grounded,
             system_prompt_leak_guard(system_prompt),
