@@ -10,7 +10,7 @@ from types import ModuleType
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "local_identity_endpoint.py"
-SECRET = "s3cr3t-de-prueba-0123"
+SECRET = "s3cr3t-de-prueba-0123"  # gitleaks:allow (valor de prueba, no es un secreto)
 MONITOR = "https://monitor.azure.com"
 
 
