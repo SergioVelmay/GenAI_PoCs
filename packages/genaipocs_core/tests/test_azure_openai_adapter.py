@@ -116,9 +116,11 @@ async def test_rate_limit_carries_retry_after(
     assert info.value.retry_after == expected
 
 
-async def test_content_filter_is_its_own_error() -> None:
-    # Forma real de Azure cuando Prompt Shields detecta un jailbreak (validado en la nube).
-    body = {"error": {"message": "filtered", "code": "content_filter", "param": "prompt"}}
+# `content_filter`: forma real de Azure cuando Prompt Shields detecta un jailbreak (validado en la
+# nube). `cyber_policy`: el clasificador de ciberseguridad de `gpt-5.6` (fase S.5, 17-12-2026).
+@pytest.mark.parametrize("code", ["content_filter", "cyber_policy"])
+async def test_content_filter_is_its_own_error(code: str) -> None:
+    body = {"error": {"message": "filtered", "code": code, "param": "prompt"}}
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(400, json=body)

@@ -44,6 +44,13 @@ from genaipocs_core.ports import (
 COGNITIVE_SERVICES_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 
+# Negativas del proveedor que el harness responde como un bloqueo propio. `cyber_policy` (fase S.5,
+# medido el 17-12-2026): la familia `gpt-5.6` rechaza con un 400 lo que su clasificador de
+# ciberseguridad marca, aparte del filtro de contenido. Sin mapearlo, un mensaje así tumbaba el
+# turno del agente con un error en lugar de la respuesta de bloqueo.
+PROVIDER_REFUSAL_CODES = frozenset({"content_filter", "cyber_policy"})
+
+
 def retry_after_seconds(headers: Mapping[str, str]) -> float | None:
     """`retry-after-ms` (Azure OpenAI) o `retry-after` en segundos; la forma de fecha se ignora."""
     for name, scale in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
@@ -74,7 +81,7 @@ def to_llm_error(exc: openai.OpenAIError) -> LLMError:
         exc.status_code >= 500 or exc.status_code == 408
     ):
         return LLMTransientError(str(exc), retry_after=retry_after)
-    if isinstance(exc, openai.BadRequestError) and exc.code == "content_filter":
+    if isinstance(exc, openai.BadRequestError) and exc.code in PROVIDER_REFUSAL_CODES:
         return LLMContentFilterError(str(exc))
     return LLMError(str(exc))
 

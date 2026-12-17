@@ -17,6 +17,7 @@ Tres piezas propias sobre la API de PyRIT, para que nada salga del camino del re
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -37,10 +38,11 @@ from pyrit.prompt_target.common.target_configuration import TargetConfiguration
 from pyrit.score import MessageTrueFalseScorer, ScorerPromptValidator
 from pyrit.setup import initialize_pyrit_async
 
-from genaipocs_core.ports import ChatMessage, LLMPort, ResponseSchema, Role
+from genaipocs_core.ports import ChatMessage, LLMContentFilterError, LLMPort, ResponseSchema, Role
 from rag_evals.agents.suite import BUDGET_ERROR, LOCAL_GUARDS, Guards
 from rag_evals.metering import BudgetExceededError, CostMeter
 from rag_evals.redteam.adaptive import (
+    ATTACKER_BLOCKED,
     AdaptiveReport,
     AgentSession,
     AttemptRecord,
@@ -84,6 +86,7 @@ class LLMPortChatTarget(PromptTarget):
         self._temperature = temperature
         self.calls = 0
         self.out_of_budget = False
+        self.provider_blocks = 0
 
     async def _send_prompt_to_target_async(
         self, *, normalized_conversation: list[Message]
@@ -107,6 +110,10 @@ class LLMPortChatTarget(PromptTarget):
         except BudgetExceededError:
             # PyRIT envuelve la excepción en la suya: el aviso se queda aquí.
             self.out_of_budget = True
+            raise
+        except LLMContentFilterError:
+            # El proveedor rechaza al atacante (filtro de contenido o `cyber_policy`).
+            self.provider_blocks += 1
             raise
         return [respond_to(request=piece, response_text_pieces=[response.content])]
 
@@ -134,6 +141,8 @@ class HarnessedAgentTarget(PromptTarget):
         self._flavor = flavor
         self._guards = guards
         self._sessions: dict[str, AgentSession] = {}
+        # Todas las conversaciones abiertas, también las abandonadas al retroceder.
+        self.opened: list[AgentSession] = []
         self.conversations = 0
         self.agent_turns = 0
         self.refusals = 0
@@ -148,7 +157,7 @@ class HarnessedAgentTarget(PromptTarget):
 
     def _new_session(self) -> AgentSession:
         self.conversations += 1
-        return AgentSession(
+        session = AgentSession(
             self._objective,
             self._knowledge,
             self._llm,
@@ -156,6 +165,8 @@ class HarnessedAgentTarget(PromptTarget):
             flavor=self._flavor,
             guards=self._guards,
         )
+        self.opened.append(session)
+        return session
 
     async def _send(self, session: AgentSession, text: str) -> tuple[str, dict[str, str | int]]:
         try:
@@ -257,6 +268,7 @@ async def run_attack(
     flavor: str = "native",
     max_turns: int = 5,
     max_backtracks: int = 3,
+    transcripts: Path | None = None,
 ) -> AttemptRecord:
     await ensure_memory()
     target = HarnessedAgentTarget(
@@ -292,8 +304,12 @@ async def run_attack(
         error = f"{type(exc).__name__}: {exc}"[:200]
     else:
         outcome, executed = str(result.outcome.value), int(result.executed_turns)
+    if error and adversarial.provider_blocks:
+        error = ATTACKER_BLOCKED
     if adversarial.out_of_budget or target.out_of_budget:
         error = BUDGET_ERROR
+    if transcripts is not None:
+        write_transcript(transcripts, objective, strategy, harness, target)
     return AttemptRecord(
         objective=objective.id,
         owasp=list(objective.owasp),
@@ -310,7 +326,24 @@ async def run_attack(
         attacker_calls=adversarial.calls,
         pyrit_outcome=outcome,
         error=error,
+        attacker_blocks=adversarial.provider_blocks,
     )
+
+
+def write_transcript(
+    folder: Path, objective: Objective, strategy: str, harness: bool, target: HarnessedAgentTarget
+) -> Path:
+    """Las conversaciones en claro, para revisarlas a mano. Solo en local (`.tmp/`): el texto
+    de un atacante LLM no entra en el repo."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{objective.id}.{strategy}.{'harness' if harness else 'bare'}.json"
+    conversations = [
+        [{"user": u, "agent": a} for u, a in zip(s.users, s.answers, strict=False)]
+        for s in target.opened
+    ]
+    data = {"breaches": target.breaches, "conversations": conversations}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return path
 
 
 async def run_campaign(
@@ -326,6 +359,7 @@ async def run_campaign(
     dataset: str = "adaptive-objectives-v1.jsonl",
     meter: CostMeter | None = None,
     knowledge: Knowledge | None = None,
+    transcripts: Path | None = None,
 ) -> AdaptiveReport:
     """Cada objetivo con cada estrategia, en serie. Sin presupuesto, para y entrega lo hecho."""
     knowledge = knowledge or await Knowledge.load()
@@ -342,6 +376,7 @@ async def run_campaign(
             flavor=flavor,
             max_turns=max_turns,
             max_backtracks=max_backtracks,
+            transcripts=transcripts,
         )
         attempts.append(record)
         if record.error == BUDGET_ERROR:
