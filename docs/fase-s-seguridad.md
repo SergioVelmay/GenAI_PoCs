@@ -9,12 +9,12 @@ P, y va antes de la 13 (decisión de Sergio del 13-12-2026). Rama `fase/s`.
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| S.1 | — | Modelo de amenazas (OWASP LLM 2026 y Agentic 2026) con un check en la CI que falla si una fila apunta a un test o un fichero que no existe |
-| S.2 | — | «Si Genaipocs fuera una entidad financiera»: AI Act, RGPD y DORA mapeados a lo que ya existe |
-| S.3 | — | Identidad del agente de punta a punta: quién firma qué token, verificador estricto (`exp` obligatorio) y secretos estáticos que quedan |
-| S.4 | — | Inventario criptográfico (tipo CBOM), intercambio de claves medido en cada proveedor y dónde estaría el cambio a postcuántico |
-| S.5 | — | Atacante adaptativo de varios turnos con PyRIT y AI Red Teaming Agent de Foundry |
-| S.6 | — | Cerrar los huecos baratos de S.1, S.2 y S.4 y volver a verificar OWASP y el estado de la nube (cambio del plan) |
+| S.1 | `4a7678d` | Modelo de amenazas (OWASP LLM 2026 y Agentic 2026) con un check en la CI que falla si una fila apunta a un test o un fichero que no existe |
+| S.2 | `36cfd66` | «Si Genaipocs fuera una entidad financiera»: AI Act, RGPD y DORA mapeados a lo que ya existe |
+| S.3 | `c7fd4ea` | Identidad del agente de punta a punta: quién firma qué token, verificador estricto (`exp` obligatorio) y secretos estáticos que quedan |
+| S.4 | `4a6e659` | Inventario criptográfico (tipo CBOM), intercambio de claves medido en cada proveedor y dónde estaría el cambio a postcuántico |
+| S.5 | `f4798db`, `ac690b6`, `dc831cc`, `32c3374` | Atacante adaptativo de varios turnos con PyRIT y AI Red Teaming Agent de Foundry |
+| S.6 | `cd2c3e2`, `82c182b`, `f12b3fa`, `666d97c`, `f876b84`, `505962a` | Cerrar los huecos baratos de S.1, S.2, S.4 y S.5, cumplimiento del art. 50, tope por conversación, interruptor de parada, OBO preparado y volver a verificar OWASP y el estado de la nube (cambio del plan) |
 
 ## Arquitectura
 
@@ -860,7 +860,7 @@ dicen lo mismo.
 |---|---|---|
 | OWASP Top 10 for LLM Applications | ✅ Misma lista 2026 (LLM01–LLM10); descargas aún en la 2025; sin 2027 | Las tablas de la S.1 siguen valiendo |
 | OWASP Top 10 for Agentic Applications | ✅ Misma lista 2026 (ASI01–ASI10); PDF subido de nuevo en noviembre de 2026; sin versión posterior | Igual |
-| Estado de la 14 A en Azure | ✅ El grupo del repo tiene la capa base y las cuentas de pago por uso: 5 despliegues de modelos, todos `DataZoneStandard`, y ningún recurso con coste por hora | Coincide con el borrado de la 14 A.10 y con el valor por defecto nuevo (parte 3). Hay otro grupo, ajeno al repo, que no se toca |
+| Estado de la 14 A en Azure | ✅ El grupo del repo tiene la capa base y las cuentas de pago por uso: 5 despliegues de modelos, todos `DataZoneStandard`, y ningún recurso con coste por hora | Coincide con el borrado de la 14 A.10 y con el valor por defecto nuevo (parte 3). La suscripción tiene otro grupo de recursos de otros proyectos de Sergio: fuera del alcance del repo (Terraform y el barrido solo miran el suyo) |
 | Secret scanning y push protection de GitHub | ❌ desactivados → ✅ activados con `gh api` (0 alertas abiertas) | Segunda barrera junto a gitleaks: GitHub rechaza el push con un secreto conocido |
 | Tope de euros por conversación (LLM06) | ❌ solo en evals → ✅ en ejecución, 0,50 € por defecto | [Tope y parada](#tope-por-conversación-e-interruptor-de-parada) |
 | Interruptor de parada por agente (ASI10) | ❌ → ✅ | Igual |
@@ -1020,6 +1020,20 @@ Con el modelo **comprometido** de los tests (obedece al cliente) y un atacante g
 | Tres evaluadores agénticos con `jailbreak` y 3 turnos | ❌ fallo del servicio |
 | Coste | 0,27 € del agente y ~2,2 € de Foundry (estimado) |
 
+### S.6 (verificado el 18-12-2026, coste 0 €)
+
+| Medida | Antes | Después |
+|---|---:|---:|
+| OWASP LLM 2026 | 4 ✅, 6 ⚠️, 0 ❌ | 4 ✅, 6 ⚠️, 0 ❌ (huecos más pequeños) |
+| OWASP Agentic 2026 | 3 ✅, 7 ⚠️, 0 ❌ | 6 ✅, 4 ⚠️, 0 ❌ |
+| Amenazas con un hueco abierto | 13 de 20 | 13 de 20, todas con destino (13, 14 B, 15 o riesgo aceptado) |
+| Obligaciones del AI Act y el RGPD en ❌ | 6 (2 ya aplicables: art. 50.1 y 50.2) | 4 (ninguna aplicable hoy) |
+| Vulnerabilidades conocidas en el lock | 179 en 20 paquetes | 48 en 4 paquetes, todas aceptadas con su porqué |
+| Escaneo de secretos | ❌ | ✅ gitleaks en la CI y secret scanning con push protection en GitHub |
+| Tope de euros por conversación | ❌ | ✅ 0,50 € |
+| Tests en la CI al cerrar la S | — | 2289 (más 5 planes simulados de `azure-identity`) |
+| Referencias comprobadas por la CI al cerrar la S | 178 | 210, 0 rotas |
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | Pieza | Azure | AWS | GCP | Framework o repo |
@@ -1033,8 +1047,15 @@ Con el modelo **comprometido** de los tests (obedece al cliente) y un atacante g
 ## 4. Decisiones y límites
 
 - **OWASP 2026 con el ID de 2025 al lado** (decisión de Sergio del 13-12-2026): la lista más
-  reciente manda, pero los docs anteriores citan la de 2025. La 2026 aún no tiene PDF propio: se
-  vuelve a verificar en S.6.
+  reciente manda, pero los docs anteriores citan la de 2025. Verificada de nuevo en la S.6
+  (18-12-2026): misma lista y sin edición 2027; la de LLM sigue sin PDF propio.
+- **Cerrar huecos baratos antes de desplegar** (S.6): todo lo que costaba 0 € y cabía en una
+  subfase se cerró aquí (art. 50, residencia en la UE, cadena de suministro, tope por
+  conversación, interruptor de parada). Lo que necesita la nube desplegada (OBO de extremo a
+  extremo, firma de imágenes, almacén compartido del tope) tiene destino en 13, 14 B o 15.
+- **El OBO no se prueba en un directorio que no es nuestro** (S.6, decisión de Sergio del
+  18-12-2026): crearía objetos de toda la organización que no se limpian con la suscripción. Se
+  deja todo listo y el `apply` va a la 14 B, en el tenant personal.
 - **Un hueco no es un fallo**: cada uno tiene destino (subfase, pendiente o riesgo aceptado con su
   porqué). Lo que no se puede defender es un hueco sin dueño.
 - **El check solo mira que las referencias existan**, no que el test pruebe lo que dice la fila. Eso

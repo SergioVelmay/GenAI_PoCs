@@ -410,6 +410,13 @@ fecha y su fuente, como en la 14 A (para los posts).
      IA del art. 50.1 y el marcado del contenido generado del 50.2, y decidir los valores por
      defecto con residencia en la UE: `DataZoneStandard` en Azure y `eu` en Gemini), volver a
      verificar la lista de OWASP (2026 o posterior) y el estado de la sesión de la 14 A en Azure.
+- **Al cerrar** (18-12-2026, `✅ Hecha*`): todo lo previsto, más tres cambios decididos en la S.6:
+  tope de euros por conversación (LLM06), interruptor de parada por agente (ASI10) y secret
+  scanning con push protection de GitHub. El **OBO real** se iba a adelantar, pero la suscripción
+  de la 14 A no está en el tenant personal: queda preparado (`infra/terraform/azure-identity`,
+  `MCP__EXCHANGER=entra`, mapeo de `oid` a cliente) y la prueba de extremo a extremo va a la 14 B.
+  Resultados en el [doc](fase-s-seguridad.md#2-resultados); pendientes en
+  [pendientes-cloud.md](pendientes-cloud.md#fase-s).
 
 <a id="fase-13--despliegue-en-aws-producción-principal"></a>
 
