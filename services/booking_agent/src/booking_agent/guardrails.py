@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Collection
 from contextlib import asynccontextmanager
 
 from booking_agent.runtime import AgentRuntime, JournaledExecutor
@@ -11,6 +11,7 @@ from genaipocs_core.config import Settings
 from genaipocs_core.ports.approvals import ApprovalStore
 from genaipocs_core.ports.guardrails import ContentShieldPort
 from harness import GuardedExecutor, GuardedRuntime
+from harness.budget import ConversationBudget
 from harness.pii import PiiDetector, RegexPiiDetector, WithPatternFloor, pii_filter
 from harness.rules.refunds import (
     refund_approval_gate,
@@ -51,6 +52,9 @@ def guarded_agent(
     shield: ContentShieldPort | None = None,
     pii: PiiDetector | None = None,
     fail_open: bool = False,
+    name: str = "",
+    disabled: Callable[[], Collection[str]] | None = None,
+    budget: ConversationBudget | None = None,
 ) -> GuardedRuntime:
     """`system_prompt` es obligatorio: sin él no hay guarda de fuga de instrucciones (12.4)."""
     shield = shield or HeuristicShield()
@@ -67,7 +71,17 @@ def guarded_agent(
         # para no borrar por error títulos de eventos que un NER confunda con personas.
         input_filters=[pii_filter(pii or RegexPiiDetector())],
         output_filters=[pii_filter(RegexPiiDetector())],
+        # Interruptor de parada y tope por conversación (S.6), antes que cualquier guarda.
+        name=name,
+        disabled=disabled,
+        budget=budget,
     )
+
+
+def build_budget(settings: Settings) -> ConversationBudget | None:
+    """Tope por conversación (S.6). Va en el tracer del gateway y en `guarded_agent`."""
+    limit = settings.guardrails.conversation_budget_eur
+    return None if limit is None else ConversationBudget(limit, settings.costs.exchange_rate())
 
 
 def build_pii_detector(settings: Settings) -> PiiDetector:

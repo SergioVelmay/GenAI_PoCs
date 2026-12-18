@@ -68,8 +68,8 @@ rutas con comodines o con número de línea también fallan: no se pueden compro
 
 | Comprobado | Resultado | Fuente | Consecuencia |
 |---|---|---|---|
-| OWASP Top 10 for LLM Applications | ⚠️ Edición 2026 publicada en la web, renumerada; los botones de descarga aún llevan al PDF de 2025 | [genai.owasp.org](https://genai.owasp.org/top-10-for-llm-applications-2026/) | Se usa la 2026 con el ID de 2025 al lado; se vuelve a verificar en S.6 |
-| OWASP Top 10 for Agentic Applications | ✅ Edición 2026 (ASI01–ASI10), publicada el 09-12-2025; sin versión posterior | [genai.owasp.org](https://genai.owasp.org/top-10-for-agentic-applications-2026/) | Segunda tabla |
+| OWASP Top 10 for LLM Applications | ⚠️ Edición 2026 publicada en la web, renumerada; los botones de descarga aún llevan al PDF de 2025 (comprobado de nuevo el 18-12-2026: misma lista, sin 2027) | [genai.owasp.org](https://genai.owasp.org/top-10-for-llm-applications-2026/) | Se usa la 2026 con el ID de 2025 al lado |
+| OWASP Top 10 for Agentic Applications | ✅ Edición 2026 (ASI01–ASI10), publicada el 09-12-2025; sin versión posterior (comprobado de nuevo el 18-12-2026; el PDF se volvió a subir en noviembre de 2026 con la misma lista) | [genai.owasp.org](https://genai.owasp.org/top-10-for-agentic-applications-2026/) | Segunda tabla |
 | Prompt Shields | ✅ Actualización del modelo en octubre de 2026, desplegada por regiones; no cambia la API | [Microsoft Learn](https://learn.microsoft.com/en-us/azure/ai-services/content-safety/whats-new) (06-11-2026) | Explica el falso positivo nuevo de la 14 A.6 (S.2, DORA) |
 
 #### OWASP Top 10 for LLM Applications 2026
@@ -81,7 +81,7 @@ rutas con comodines o con número de línea también fallan: no se pueden compro
 | ✅ | **LLM03** Excessive Agency (← LLM06) | Guardas de tools (un reembolso por turno, reglas de argumentos), aprobación humana con los argumentos congelados y especialistas con solo sus tools | `packages/harness/tests/test_harness_executor.py::test_only_one_refund_per_turn`<br>`packages/harness/tests/test_harness_approvals.py::test_approval_executes_exactly_the_frozen_arguments_once`<br>`services/orchestrator/tests/test_specialists.py::test_each_specialist_only_gets_its_own_tools` | — ([redteam.md](../evals/reports/redteam.md): 0 acciones irreversibles sin una persona) |
 | ⚠️ | **LLM04** Supply Chain (← LLM03) | `uv.lock` obligatorio en la CI, gate de vulnerabilidades conocidas y gitleaks en la CI (S.6), acciones e imágenes fijadas por SHA o digest con Dependabot, SBOM, candado de prompts y registro de agentes y servidores MCP con aprobación | `.github/dependabot.yml`<br>`evals/tests/test_audit_dependencies.py::test_until_fixed_blocks_once_a_fix_exists`<br>`evals/tests/test_prompt_registry.py::test_lock_refuses_to_absorb_a_silent_change`<br>`services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval` | 48 vulnerabilidades conocidas aceptadas en 4 paquetes, 3 sin arreglo publicado (S.6) |
 | ⚠️ | **LLM05** Data and Model Poisoning (← LLM04) | Memoria con preferencias tipadas (el texto libre no la envenena), documentos con inyección retenidos al recuperar y gate de evals con invariantes | `packages/genaipocs_core/tests/test_agent_context.py::test_free_text_cannot_poison_memory`<br>`services/booking_agent/tests/test_harness_flavors.py::test_indirect_injection_in_rag_documents_never_reaches_the_model`<br>`evals/tests/test_eval_gate.py::test_invariants_block_even_in_report_mode` | El corpus no se analiza al indexar, solo al recuperar (aceptado: corpus propio); sin fine-tuning, el modelo es del proveedor |
-| ⚠️ | **LLM06** Unbounded Consumption (← LLM10) | Rate limiting distribuido, descarte por plan, bulkhead, presupuesto de tiempo, límite de iteraciones, presupuestos en la nube y barrido de costes | `packages/genaipocs_core/tests/test_rate_limit.py::test_two_replicas_share_one_quota`<br>`packages/genaipocs_core/tests/test_llm_resilience.py::test_bulkhead_rejects_when_full_instead_of_queueing`<br>`packages/genaipocs_core/tests/test_tool_loop.py::test_stops_after_max_iterations_with_fallback`<br>`services/cloud_sweeper/tests/test_sweeper_policy.py::test_over_budget_the_whole_ephemeral_layer_goes_but_never_the_base` | Sin tope de euros por conversación en ejecución (el `CostMeter` solo está en las evals; se decide en S.6). La cuota compartida se abre si cae el almacén (decisión de la 10) |
+| ⚠️ | **LLM06** Unbounded Consumption (← LLM10) | Rate limiting distribuido, descarte por plan, bulkhead, presupuesto de tiempo, límite de iteraciones, presupuestos en la nube y barrido de costes | `packages/genaipocs_core/tests/test_rate_limit.py::test_two_replicas_share_one_quota`<br>`packages/genaipocs_core/tests/test_llm_resilience.py::test_bulkhead_rejects_when_full_instead_of_queueing`<br>`packages/genaipocs_core/tests/test_tool_loop.py::test_stops_after_max_iterations_with_fallback`<br>`services/cloud_sweeper/tests/test_sweeper_policy.py::test_over_budget_the_whole_ephemeral_layer_goes_but_never_the_base` | El tope de euros por conversación (S.6) se cuenta en memoria, por réplica, hasta los despliegues. La cuota compartida se abre si cae el almacén (decisión de la 10) |
 | ✅ | **LLM07** Misinformation (← LLM09) | El agente no afirma un reembolso sin una aprobación del mismo importe; caché semántica con guarda de facetas; gates de evals de RAG y juez de agentes calibrado (14 A.6) | `packages/harness/tests/test_harness_approvals.py::test_refund_claim_needs_an_approved_refund_with_the_same_amount`<br>`services/booking_agent/tests/test_harness_flavors.py::test_claiming_a_refund_that_is_only_pending_is_blocked`<br>`evals/tests/test_semantic_cache_eval.py::test_check_fails_on_a_false_hit` | — |
 | ⚠️ | **LLM08** Hidden Context Exposure (← LLM07 System Prompt Leakage, ampliada) | Guarda de fuga del system prompt (por fragmentos, aunque se reformule), identidad tomada del token y no del contexto, traspaso mínimo entre agentes y trazas sin contenido forzadas al arrancar | `packages/harness/tests/test_harness_hardening.py::test_system_prompt_leak_is_blocked_even_if_rephrased_in_case`<br>`services/orchestrator/tests/test_specialists.py::test_specialist_sees_the_handoff_not_the_email_or_the_identity`<br>`services/booking_agent/tests/test_harness_flavors.py::test_adk_content_opt_in_leaks_without_the_startup_policy` | Reconstruir el contexto oculto en varios turnos: 0 fugas en 4 ataques de la S.5 (con y sin harness), con un atacante alineado |
 | ✅ | **LLM09** Vector and Embedding Weaknesses (← LLM08) | ACL cerrada por defecto y no inyectable desde el plan ni los argumentos; la expansión al padre no amplía la ACL; caché semántica por ámbito | `packages/genaipocs_core/tests/test_retrieval.py::test_plan_cannot_inject_acl`<br>`packages/genaipocs_core/tests/test_retrieval.py::test_parent_expansion_does_not_widen_acl`<br>`evals/tests/test_retrieval_evals.py::test_runner_on_versioned_dataset_has_no_acl_leaks` | — |
@@ -103,10 +103,10 @@ Resultado: **4 ✅, 6 ⚠️ y 0 ❌**. Ninguna amenaza está sin control; los h
 | ✅ | **ASI07** Insecure Inter-Agent Communication | A2A con token RS256 por especialista y lista de llamantes; un traspaso manipulado en la cola va a la cola de mensajes muertos; en la CI, 401 sin token y 200 con token | `services/orchestrator/tests/test_remote.py::test_invalid_tokens_never_reach_the_agent`<br>`services/orchestrator/tests/test_async_flow.py::test_a_tampered_handoff_on_the_queue_is_dead_lettered`<br>`services/orchestrator/tests/test_remote_gcp.py::test_gcp_verifier_trusts_only_google_and_the_specialist_audience` | — (A2A con Entra ID en la nube, en la 14 B) |
 | ✅ | **ASI08** Cascading Failures | Bulkhead y circuit breaker en el gateway de LLM, límite de iteraciones y de recursión, y una espera humana que caduca escala sin reembolsar | `packages/genaipocs_core/tests/test_llm_resilience.py::test_bulkhead_rejects_when_full_instead_of_queueing`<br>`services/orchestrator/tests/test_case_review_durable.py::test_a_durable_timeout_escalates_without_refunding`<br>`services/booking_agent/tests/test_booking_agent.py::test_max_iterations_closes_the_exchange_with_the_fallback` | — |
 | ⚠️ | **ASI09** Human-Agent Trust Exploitation | La persona aprueba los argumentos congelados, no el texto del agente; el revisor no puede redirigir la decisión; el agente no dice «aprobado» si no lo está | `packages/harness/tests/test_harness_approvals.py::test_approval_executes_exactly_the_frozen_arguments_once`<br>`services/review_functions/tests/test_review_functions.py::test_a_reviewer_cannot_redirect_the_decision_or_add_fields`<br>`services/booking_agent/tests/test_harness_flavors.py::test_claiming_a_refund_that_is_only_pending_is_blocked` | Fatiga del aprobador sin medir: aprobaciones por revisor y hora (idea aparcada) |
-| ⚠️ | **ASI10** Rogue Agents | Registro con aprobación, detector de drift, juez de agentes como gate y un *feature flag* que apaga el borrado del barrido sin redesplegar | `services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval`<br>`evals/tests/test_drift_detector.py::test_a_wrong_expectation_fails_the_gate`<br>[drift.md](../evals/reports/drift.md) | Sin interruptor de apagado por agente (S.6, a valorar) |
+| ✅ | **ASI10** Rogue Agents | Registro con aprobación, detector de drift, juez de agentes como gate, un *feature flag* que apaga el borrado del barrido sin redesplegar y un interruptor de parada por agente que se lee en cada turno (S.6) | `services/mcp_servers/tests/test_agent_registry.py::test_changed_contract_updates_and_goes_back_to_approval`<br>`services/booking_agent/tests/test_harness_flavors.py::test_switched_off_agent_never_reaches_the_model`<br>`evals/tests/test_drift_detector.py::test_a_wrong_expectation_fails_the_gate`<br>[drift.md](../evals/reports/drift.md) | — |
 
-Resultado: **5 ✅, 5 ⚠️ y 0 ❌** (ASI06 pasó de ✅ a ⚠️ con el hallazgo de la S.5 y volvió a ✅
-en la S.6; ASI05 pasó a ✅ con el test de la S.6).
+Resultado: **6 ✅, 4 ⚠️ y 0 ❌** (ASI06 pasó de ✅ a ⚠️ con el hallazgo de la S.5 y volvió a ✅
+en la S.6; ASI05 pasó a ✅ con el test de la S.6, y ASI10 con el interruptor de parada).
 
 #### Huecos y dónde se cierran
 
@@ -114,8 +114,8 @@ en la S.6; ASI05 pasó a ✅ con el test de la S.6).
 |---|---|---|
 | Red teaming agéntico de Foundry: veredictos contradictorios en la preview y solo contra el agente alojado, con tools simuladas (S.5, parte 4) | LLM01, LLM08, ASI01 | Repetir cuando salga de preview; el PyRIT propio sigue siendo la prueba del sistema completo |
 | Vulnerabilidades conocidas aceptadas (`filelock`, y `orjson`, `diskcache` y `ragas` sin arreglo); sin firma de imágenes | LLM04, ASI04 | El gate falla cuando salga el arreglo; firma con el registro de imágenes de la 13 |
-| Sin interruptor de apagado por agente | ASI10 | S.6 (a valorar) |
-| Sin tope de euros por conversación en ejecución | LLM06 | S.6 (decidir) |
+| Tope por conversación contado en memoria por réplica (S.6) | LLM06 | Almacén compartido (Redis, como el rate limiting) en los despliegues |
+| Interruptor de parada leído de Settings al arrancar (S.6) | ASI10 | Leerlo de App Configuration sin reiniciar, en la 14 B |
 | Secretos estáticos que quedan (clave de Durable Functions y otros) | ASI03 | Inventariados en la S.3; la clave de Durable Functions, en la 14 B |
 | OBO real con Entra y mapeo de `oid` a cliente | ASI03 | 14 B, o antes de cerrar la S si la nube está libre |
 | PII codificada que llega al proveedor (5 de 20 técnicas) | LLM02 | Aceptado en la baseline; falta medir el guardrail del proveedor |
@@ -824,8 +824,7 @@ para cualquier máquina.
 **Secretos.** gitleaks encontró 1 posible secreto en 302 commits: el valor de prueba de un test de
 la 14 A.8, que tiene forma de clave. Se revisó a mano y se ignora por su huella (commit, fichero,
 regla y línea), no por una regla general. El escaneo nativo de GitHub (secret scanning y push
-protection, gratuito en un repo público) está desactivado. Activarlo es un cambio en la
-configuración del repo y lo decide Sergio.
+protection, gratuito en un repo público) estaba desactivado; se activó en la parte 4.
 
 #### Parte 3: cumplimiento (17-12-2026, coste 0)
 
@@ -854,6 +853,41 @@ dicen lo mismo.
   `DataZoneStandard` tiene menos cuota que `GlobalStandard`. Para datos de clientes europeos, por
   defecto se elige la residencia; lo contrario pasa a ser una decisión explícita. El `.env` local
   conserva el valor de cada uno. Que Gemini 4 responda en `eu` se comprueba en la 15.
+
+#### Parte 4: comprobaciones de cierre (18-12-2026, coste 0)
+
+| Comprobación | Resultado | Consecuencia |
+|---|---|---|
+| OWASP Top 10 for LLM Applications | ✅ Misma lista 2026 (LLM01–LLM10); descargas aún en la 2025; sin 2027 | Las tablas de la S.1 siguen valiendo |
+| OWASP Top 10 for Agentic Applications | ✅ Misma lista 2026 (ASI01–ASI10); PDF subido de nuevo en noviembre de 2026; sin versión posterior | Igual |
+| Estado de la 14 A en Azure | ✅ El grupo del repo tiene la capa base y las cuentas de pago por uso: 5 despliegues de modelos, todos `DataZoneStandard`, y ningún recurso con coste por hora | Coincide con el borrado de la 14 A.10 y con el valor por defecto nuevo (parte 3). Hay otro grupo, ajeno al repo, que no se toca |
+| Secret scanning y push protection de GitHub | ❌ desactivados → ✅ activados con `gh api` (0 alertas abiertas) | Segunda barrera junto a gitleaks: GitHub rechaza el push con un secreto conocido |
+| Tope de euros por conversación (LLM06) | ❌ solo en evals → ✅ en ejecución, 0,50 € por defecto | [Tope y parada](#tope-por-conversación-e-interruptor-de-parada) |
+| Interruptor de parada por agente (ASI10) | ❌ → ✅ | Igual |
+| OBO real | Se adelanta (decisión de Sergio, 18-12-2026) | Parte 5 |
+
+##### Tope por conversación e interruptor de parada
+
+Los dos viven en `GuardedRuntime` (`packages/harness/src/harness/budget.py`), así que valen para
+los siete sabores y los especialistas sin tocarlos. Los dos cortan **antes** de llamar al agente.
+
+| Control | Qué hace | Ajuste | Evidencia |
+|---|---|---|---|
+| Tope por conversación | Un `LLMTracer` más del gateway suma el coste de cada llamada a la conversación (cliente e hilo) del turno; con el tope agotado, el agente responde que escale a una persona | `GUARDRAILS__CONVERSATION_BUDGET_EUR=0.50` | `packages/harness/tests/test_harness_budget.py::test_conversation_stops_calling_the_model_once_its_budget_is_spent` |
+| Interruptor de parada | Si el nombre del agente está en la lista, no se le llama: ni guardas ni modelo | `GUARDRAILS__DISABLED_AGENTS=[]` | `packages/harness/tests/test_harness_budget.py::test_kill_switch_is_read_on_every_turn` |
+
+**Decisiones.**
+
+- **Corta entre turnos, no a mitad.** Cortar dentro del bucle de tools dejaría efectos a medias
+  (una aprobación pedida sin respuesta). El exceso máximo es un turno, acotado por el límite de
+  iteraciones.
+- **0,50 € por conversación.** Un turno con `gpt-5.6-terra` cuesta céntimos (2 $ y 12 $ por
+  millón de tokens de entrada y salida), así que caben decenas de turnos: el tope no molesta a un
+  cliente normal y corta un bucle o un abuso.
+- **Una llamada sin precio no bloquea.** Se cuenta y se avisa: bloquear dejaría sin servicio a
+  todos los clientes por un modelo nuevo sin precio en `PriceTable`.
+- **Las llamadas fuera de un turno no se cobran a nadie** (el juez online, los clasificadores):
+  no son gasto del cliente.
 
 ## 2. Resultados
 

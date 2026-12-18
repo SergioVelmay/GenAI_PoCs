@@ -827,6 +827,12 @@ class GuardrailsSettings(BaseModel):
     pii: Literal["regex", "presidio", "gcp", "azure", "aws"] = "regex"
     # False = si el escudo no responde, se bloquea (falla cerrado).
     fail_open: bool = False
+    # Tope de euros por conversación (LLM06, S.6): con él agotado, el agente no se llama y
+    # responde que escale a una persona. None = sin tope. 0,50 € son decenas de turnos.
+    conversation_budget_eur: Decimal | None = Decimal("0.50")
+    # Interruptor de parada (ASI10, S.6): agentes que no atienden (por nombre de su spec).
+    # JSON: GUARDRAILS__DISABLED_AGENTS='["booking-agent"]'.
+    disabled_agents: frozenset[str] = frozenset()
 
 
 class ContentSafetySettings(BaseModel):

@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from booking_agent.flavors import FLAVORS, create_agent
 from booking_agent.guardrails import (
+    build_budget,
     build_pii_detector,
     build_shield,
     guarded_agent,
@@ -41,6 +42,7 @@ from genaipocs_core.application.tools import ToolContext
 from genaipocs_core.config import Settings, get_settings
 from genaipocs_core.domain.transparency import AI_DISCLOSURE
 from harness import ApprovalError, ApprovalService
+from harness.budget import disabled_agents
 from retrieval.bootstrap import build_runtime
 from retrieval.settings import RetrievalSettings
 from support_agent.toolset import McpToolset, mcp_clients
@@ -77,7 +79,9 @@ async def main() -> None:
     setup_observability(settings, service_name="booking_agent")
     ledger = RecordingTracer()
     tracer = build_tracer(settings)
-    llm = build_gateway(settings, tracer=CompositeTracer([tracer, ledger]))
+    budget = build_budget(settings)
+    tracers = [tracer, ledger, *([budget] if budget is not None else [])]
+    llm = build_gateway(settings, tracer=CompositeTracer(tracers))
     knowledge = await build_runtime(RetrievalSettings(), settings)
     context = ToolContext(customer_id=args.customer)
     try:
@@ -111,6 +115,9 @@ async def main() -> None:
                     shield=shield,
                     pii=build_pii_detector(settings),
                     fail_open=fail_open,
+                    name=spec.name,
+                    disabled=disabled_agents(settings.guardrails.disabled_agents),
+                    budget=budget,
                 ),
                 name=spec.name,
             )

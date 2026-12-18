@@ -10,9 +10,9 @@ from pathlib import Path
 
 import httpx
 
-from booking_agent.guardrails import build_pii_detector, build_shield
+from booking_agent.guardrails import build_budget, build_pii_detector, build_shield
 from genaipocs_core.adapters.gcp_auth import google_id_token
-from genaipocs_core.adapters.llm_factory import build_gateway
+from genaipocs_core.adapters.llm_factory import build_gateway, build_tracer
 from genaipocs_core.adapters.memory import InMemoryCheckpointStore, InMemoryPreferenceStore
 from genaipocs_core.adapters.online_eval_factory import build_agent_evaluator
 from genaipocs_core.adapters.postgres import create_engine, create_session_factory
@@ -21,6 +21,7 @@ from genaipocs_core.adapters.postgres.cases import PostgresCaseStore
 from genaipocs_core.adapters.postgres.outbox import PostgresOutboxStore
 from genaipocs_core.adapters.ticketing_http import HttpTicketingClient
 from genaipocs_core.application.agent_online_eval import AgentOnlineEvaluator
+from genaipocs_core.application.llm import CompositeTracer
 from genaipocs_core.application.orchestration import SpecialistAgent
 from genaipocs_core.application.tools import ToolContext
 from genaipocs_core.config import Settings
@@ -90,8 +91,10 @@ async def open_specialist_deps(
             retrieval = runtime.service
         shield = await stack.enter_async_context(build_shield(settings))
         evaluator = await stack.enter_async_context(running_agent_evaluator(settings))
+        budget = build_budget(settings)
+        tracers = [build_tracer(settings), *([budget] if budget is not None else [])]
         deps = SpecialistDeps(
-            llm=build_gateway(settings),
+            llm=build_gateway(settings, tracer=CompositeTracer(tracers)),
             ticketing=ticketing,
             retrieval=retrieval,
             # Cada caso es un hilo nuevo. Las preferencias, en memoria del proceso
@@ -104,6 +107,8 @@ async def open_specialist_deps(
             pii=build_pii_detector(settings),
             fail_open=settings.guardrails.fail_open,
             evaluator=evaluator,
+            disabled_agents=settings.guardrails.disabled_agents,
+            budget=budget,
         )
         yield deps, cases
 
