@@ -166,7 +166,7 @@ resource "azurerm_function_app_flex_consumption" "sweeper" {
   )
 
   site_config {
-    minimum_tls_version                    = "1.2"
+    minimum_tls_version                    = "1.3" # S.6: el máximo que admite el proveedor
     application_insights_connection_string = var.observability_enabled ? azurerm_application_insights.main[0].connection_string : null
   }
 

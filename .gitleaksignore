@@ -1,0 +1,3 @@
+# Falsos positivos de gitleaks revisados a mano (fase S.6). Formato: commit:fichero:regla:línea.
+# Valor de prueba del test de la identidad gestionada emulada (14 A.8), no un secreto.
+8acd3ba981a46e0f3ce92d6e595e5e49d65336a7:packages/genaipocs_core/tests/test_local_identity_endpoint.py:generic-api-key:13

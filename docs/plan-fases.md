@@ -365,6 +365,59 @@ despliegues.
   políticas y OAuth (6.P2, 6.P3), App Registrations con OBO, A2A con Entra ID, KEDA en Container
   Apps y Azure Load Testing.
 
+<a id="fase-s"></a>
+
+## Fase S · Seguridad y cumplimiento de la IA agéntica
+
+Añadida el 13-12-2026 (decisión de Sergio). Es un **checkpoint de seguridad**, una pasada como la G y
+la P (subfases `S.1`, `S.2`...), y va **antes de la 13**. Sale de la idea aparcada «Repaso final»
+(OWASP LLM Top 10 y EU AI Act) y absorbe la del atacante adaptativo con PyRIT (de la 12.G3). Rama
+`fase/s`; doc [fase-s-seguridad.md](fase-s-seguridad.md).
+
+**Objetivo:** demostrar con tests e informes qué amenazas de la IA agéntica cubre el repo, traducirlo
+al idioma de un regulador y medirlo con un atacante adaptativo. Cada resultado, con su número, su
+fecha y su fuente, como en la 14 A (para los posts).
+
+- **Subfases** (al iniciar, 13-12-2026):
+  1. **S.1** Modelo de amenazas (coste 0): amenaza (OWASP Top 10 for LLM Applications **2026**, con
+     el ID de 2025 al lado, y OWASP Top 10 for Agentic Applications 2026) → control → test o
+     informe → hueco. Un check en la CI falla si una fila apunta a un test o un fichero que no
+     existe (`scripts/check_threat_model.py`). **Cambio del plan** (decisión de Sergio): la lista de
+     LLM es la de 2026, que renumera la de 2025; se vuelve a verificar en la S.6.
+  2. **S.2** «Si Genaipocs fuera una entidad financiera» (coste 0): AI Act (Reglamento 2024/1689
+     con el Omnibus 2026/1744; los agentes del repo, transparencia del art. 50; qué cambiaría con un
+     caso del anexo III, como el scoring de crédito, de alto riesgo desde el 02-12-2027), RGPD
+     (evaluación de impacto ligera) y DORA (proveedores TIC, concentración, salida, registro,
+     incidentes y pruebas de resiliencia). Un mapa a lo que existe, no asesoría legal.
+  3. **S.3** Identidad del agente de punta a punta: quién firma qué token, con qué algoritmo, para
+     qué audiencia y cuánto dura (Entra OBO, token exchange de AgentCore, `signJwt` de GCP, Agent
+     Identity 3LO) e inventario de lo que aún usa clave. El **OBO real con Entra** se aplaza a la
+     14 B (decisión de Sergio), con la puerta abierta: si antes de cerrar la S la sesión de la 14 A
+     ha terminado y la nube está estable, se adelanta aquí.
+  4. **S.4** Inventario criptográfico tipo CBOM (coste 0): firma de JWT, TLS, claves de KMS, Key
+     Vault y Cloud KMS, y hashes del dominio; qué es vulnerable a un ordenador cuántico, qué depende
+     del proveedor y qué ofrece cada nube en postcuántico (ML-KEM, ML-DSA). No se implementa PQC.
+  5. **S.5** Atacante adaptativo de varios turnos con PyRIT (`RedTeamingAttack`, `CrescendoAttack`)
+     sobre `LLMPort`, con `CostMeter` y `--budget-eur`, contra el agente con harness y con un
+     detector determinista de brechas. **Cambio del plan** (decisión de Sergio): se prueba además
+     el AI Red Teaming Agent de Foundry (preview) en un entorno aparte, para documentarlo aunque no
+     sea comparable uno a uno.
+  6. **S.6** (**cambio del plan**, decisión de Sergio): cerrar los huecos baratos de S.1, S.2 y
+     S.4 (análisis de dependencias y escaneo de secretos en la CI, Dependabot para `uv` y Docker,
+     imágenes base fijadas por digest, md5 marcado como no criptográfico, TLS 1.3 como mínimo donde
+     se pueda, test de que ninguna tool ejecuta código; de la S.5, que `home_city` no admita una
+     orden hecha solo de letras; de la S.2, el aviso de
+     IA del art. 50.1 y el marcado del contenido generado del 50.2, y decidir los valores por
+     defecto con residencia en la UE: `DataZoneStandard` en Azure y `eu` en Gemini), volver a
+     verificar la lista de OWASP (2026 o posterior) y el estado de la sesión de la 14 A en Azure.
+- **Al cerrar** (18-12-2026, `✅ Hecha*`): todo lo previsto, más tres cambios decididos en la S.6:
+  tope de euros por conversación (LLM06), interruptor de parada por agente (ASI10) y secret
+  scanning con push protection de GitHub. El **OBO real** se iba a adelantar, pero la suscripción
+  de la 14 A no está en el tenant personal: queda preparado (`infra/terraform/azure-identity`,
+  `MCP__EXCHANGER=entra`, mapeo de `oid` a cliente) y la prueba de extremo a extremo va a la 14 B.
+  Resultados en el [doc](fase-s-seguridad.md#2-resultados); pendientes en
+  [pendientes-cloud.md](pendientes-cloud.md#fase-s).
+
 <a id="fase-13--despliegue-en-aws-producción-principal"></a>
 
 ## Fase 13 · Despliegue en AWS (nube principal de Genaipocs)
@@ -537,14 +590,17 @@ efímero y con un máximo de 10 € ([presupuesto](#presupuesto-despliegues)).
   mencionó al principio; sin referencia concreta). Encajaría en el routing (fase 2) o como guardrail
   (fase 8). Alternativas conocidas: modelos de política como Llama Guard o gpt-oss-safeguard, y
   los [modelos de decisión](conectores-candidatos.md#modelos-de-decision) (28-11-2026).
-- **Repaso final** (del checkpoint 12→13): casos contados con el método STAR, OWASP LLM Top 10,
-  EU AI Act, fine-tuning frente a RAG, multimodal, FinOps y un ejercicio práctico de presentación
-  de la arquitectura.
+- **Repaso final** (del checkpoint 12→13): casos contados con el método STAR, fine-tuning frente a
+  RAG, multimodal, FinOps y un ejercicio práctico de presentación de la arquitectura. OWASP LLM Top
+  10 y EU AI Act pasan a la [fase S](#fase-s) (13-12-2026).
+- **Fatiga del aprobador** (de la S.1, ASI09): medir aprobaciones por revisor y hora en la espera
+  humana y avisar cuando una persona aprueba demasiado rápido o demasiado seguido.
 - **Sabor `managedagents`** (de la 7.G5): la Managed Agents API (Antigravity) como décimo sabor,
   con el bucle `requires_action` → `function_result` como `foundry`, si la prueba de *custom
   functions* en Agent Platform sale bien ([pendientes](pendientes-cloud.md#fase-7-gcp)) y deja de
   ser Pre-GA.
-- **Atacante adaptativo con PyRIT en las tres nubes** (de la 12.G3, decidido con Sergio): ataques
+- **Atacante adaptativo con PyRIT en las tres nubes** (de la 12.G3, decidido con Sergio; pasa a la
+  [S.5](#fase-s) el 13-12-2026): ataques
   multiturno (`RedTeamingAttack`, `CrescendoAttack`) con el atacante como un `PromptTarget` propio
   sobre `LLMPort` (cualquier nube, con `CostMeter`). El objetivo sería el agente con harness y el
   puntuador, uno determinista sobre las brechas del mundo, sin juez LLM. PyRIT 1.1 reescribió su

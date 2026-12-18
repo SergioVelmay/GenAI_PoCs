@@ -3,7 +3,9 @@ applyTo: "infra/terraform/**"
 description: "Terraform para AWS, Azure y GCP: validación sin coste y recursos desactivados por defecto."
 ---
 
-# Terraform (`infra/terraform/{aws,azure,gcp}`)
+# Terraform (`infra/terraform/{aws,azure,azure-identity,gcp}`)
+
+- `azure-identity` (S.6): registros de aplicación de Entra para el OBO del MCP Gateway. Son objetos del **tenant**, gratis y duraderos: van aparte para que la 14 B pueda destruir `azure` en cada sesión sin perder el consentimiento. Solo se aplica en el tenant personal (el de la 14 A no lo es).
 
 - Estado local; `terraform.tfvars` ignorado por Git (`*.tfvars`); se versiona la plantilla `terraform.tfvars.example`.
 - Todo recurso con coste nuevo va detrás de una variable `*_enabled = false` por defecto (como `foundry_enabled`, `agentcore_enabled`, `mcp_gateway_enabled`, `apim_enabled`, `content_safety_enabled`, `bedrock_guardrail_enabled`, `language_enabled`, `comprehend_pii_enabled`, `model_armor_enabled`, `a2a_enabled`, `case_review_workflow_enabled`, `case_review_enabled`, `memorystore_enabled`, `queue_workers_enabled`, `edge_armor_enabled`, `load_test_enabled`, `observability_enabled`, `bedrock_evals_enabled`, `llmops_enabled`, `online_eval_enabled`, `document_parsing_enabled`, `document_events_enabled`, `event_log_enabled`, `vector_db_enabled`, `cosmos_enabled`) y con su coste estimado en un comentario.

@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-from fastmcp.server.auth.providers.jwt import JWTVerifier, RSAKeyPair
+from fastmcp.server.auth.providers.jwt import RSAKeyPair
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
 
@@ -34,6 +34,7 @@ from genaipocs_core.application.admission import AdmissionController, plan_rules
 from genaipocs_core.application.online_eval import OnlineEvaluator
 from genaipocs_core.application.semantic_cache import SemanticCache
 from genaipocs_core.domain.admission import Caller, ClientPlan
+from genaipocs_mcp.auth import StrictJWTVerifier
 
 ISSUER, AUDIENCE = "https://auth.genaipocs.local", "api://genaipocs-edge"
 KEYS = RSAKeyPair.generate()
@@ -107,7 +108,7 @@ def client(
         rules=plan_rules({ClientPlan.ANONYMOUS: 2, ClientPlan.PUBLIC: 3, ClientPlan.INTERNAL: 50}),
         capacity=capacity,
     )
-    verifier = JWTVerifier(
+    verifier = StrictJWTVerifier(
         public_key=KEYS.public_key, issuer=ISSUER, audience=AUDIENCE, algorithm="RS256"
     )
     app = create_app(

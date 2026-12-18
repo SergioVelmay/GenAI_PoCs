@@ -213,6 +213,34 @@ async def test_identity_comes_from_the_token(
     assert foreign.is_error
 
 
+async def test_entra_user_is_mapped_to_its_customer_by_oid(
+    ticketing: UnitOfWorkTicketing, issuer: DevTokenIssuer, tmp_path: Path
+) -> None:
+    """S.6 (OBO real): el token de Entra trae `oid`, no el cliente; el servidor lo busca."""
+    settings = McpSettings(
+        auth="jwt", issuer="https://auth.test", public_key_file=str(tmp_path / "key.pub")
+    )
+    server = create_server(
+        "ticketing",
+        ticketing,
+        identity=token_identity("oid", {"oid-ana": "cus_1"}),
+        auth=jwt_auth(settings, "ticketing", public_url="http://127.0.0.1"),
+    )
+    ana = _token(issuer, "ticketing", subject="pairwise-1", claims={"oid": "oid-ana"})
+    stranger = _token(issuer, "ticketing", subject="pairwise-2", claims={"oid": "oid-otro"})
+
+    async with asgi_server(server) as running:
+        async with running.client(auth=ana) as client:
+            mine = await client.call_tool("list_my_orders", {"limit": 5})
+        async with running.client(auth=stranger) as client:
+            refused = await client.call_tool("list_my_orders", {"limit": 5}, raise_on_error=False)
+
+    assert mine.structured_content is not None
+    assert [o["id"] for o in mine.structured_content["items"]] == ["ord_1"]
+    # Un usuario válido del tenant sin cliente asociado no ve los pedidos de nadie.
+    assert refused.is_error
+
+
 @pytest.mark.parametrize(
     ("case", "status"),
     [

@@ -10,3 +10,41 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "ci"
+
+  # Dependencias de Python del lock de uv (S.6): una PR agrupada al mes; las de seguridad salen
+  # aparte en cuanto se publican. El gate `scripts/audit_dependencies.py` las exige en la CI.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore"
+
+  # Imágenes base de los Dockerfile, fijadas por digest (S.6): Dependabot actualiza el digest.
+  - package-ecosystem: docker
+    directories:
+      - /services/mcp_servers
+      - /services/orchestrator
+      - /loadtests
+      - /infra/local/aws-emulator
+    schedule:
+      interval: monthly
+    groups:
+      docker:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore"
+
+  # Imágenes de docker compose (infraestructura local y emuladores).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      docker-compose:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore"

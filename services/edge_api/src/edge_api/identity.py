@@ -20,7 +20,7 @@ from fastmcp.server.auth.providers.jwt import JWTVerifier
 from edge_api.settings import EdgeSettings
 from genaipocs_core.config import get_settings
 from genaipocs_core.domain.admission import Caller, ClientPlan
-from genaipocs_mcp.auth import DevTokenIssuer
+from genaipocs_mcp.auth import DevTokenIssuer, StrictJWTVerifier
 
 type CallerResolver = Callable[[Request], Awaitable[Caller]]
 
@@ -71,7 +71,7 @@ def build_verifier(settings: EdgeSettings) -> JWTVerifier:
         public_key = DevTokenIssuer.load_or_create(
             Path(settings.dev_private_key_file), issuer=settings.issuer
         ).public_key
-    return JWTVerifier(
+    return StrictJWTVerifier(
         public_key=public_key,
         jwks_uri=settings.jwks_uri or None,
         issuer=settings.issuer,

@@ -31,7 +31,7 @@ from fastmcp.server.auth.providers.jwt import JWTVerifier
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from genaipocs_core.config import A2ASettings
-from genaipocs_mcp.auth import DevTokenIssuer
+from genaipocs_mcp.auth import DevTokenIssuer, StrictJWTVerifier
 
 PUBLIC_PATHS = frozenset({"/.well-known/agent-card.json", "/health"})
 # Emisor y claves públicas de los ID tokens de Google (las dos formas del `iss` son válidas).
@@ -73,7 +73,7 @@ def caller_policy(settings: A2ASettings) -> CallerPolicy:
 
 def build_verifier(settings: A2ASettings, specialist: str) -> JWTVerifier:
     if settings.identity == "gcp":
-        return JWTVerifier(
+        return StrictJWTVerifier(
             jwks_uri=GOOGLE_JWKS_URI,
             issuer=GOOGLE_ISSUERS,
             audience=settings.audience(specialist),
@@ -86,7 +86,7 @@ def build_verifier(settings: A2ASettings, specialist: str) -> JWTVerifier:
         if settings.public_key_file
         else None
     )
-    return JWTVerifier(
+    return StrictJWTVerifier(
         public_key=public_key,
         jwks_uri=settings.jwks_uri or None,
         issuer=settings.issuer,

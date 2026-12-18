@@ -61,7 +61,9 @@ def object_metadata(document: KnowledgeDocument) -> dict[str, str]:
 
 def content_md5(document: KnowledgeDocument) -> str:
     """MD5 en base64, el formato en que Cloud Storage lo guarda (`Blob.md5_hash`)."""
-    return base64.b64encode(hashlib.md5(document.content.encode()).digest()).decode()
+    return base64.b64encode(
+        hashlib.md5(document.content.encode(), usedforsecurity=False).digest()
+    ).decode()
 
 
 def needs_upload(

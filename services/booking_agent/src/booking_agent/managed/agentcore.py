@@ -47,6 +47,8 @@ class InvocationResponse(BaseModel):
     status: Literal["success"] = "success"
     stop_reason: StopReason
     compacted: bool
+    # AI Act, art. 50.1 (S.6): marca legible por máquina; el canal muestra `AI_DISCLOSURE`.
+    ai_generated: bool = True
 
 
 def create_runtime_app(agent: AgentRuntime) -> FastAPI:

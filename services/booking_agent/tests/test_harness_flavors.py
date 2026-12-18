@@ -39,6 +39,7 @@ from genaipocs_core.ports import Role, ToolCall
 from genaipocs_core.ports.approvals import ApprovalStatus
 from genaipocs_core.ports.vector_store import VectorRecord
 from harness import APPROVAL_REQUIRED, POLICY_DENIED, ApprovalService, GuardedRuntime, Violation
+from harness.budget import AGENT_DISABLED, disabled_agents
 from harness.security import QUARANTINE_MARK
 
 NOW = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
@@ -453,3 +454,23 @@ async def test_startup_policy_redacts_strands_events(global_spans: InMemorySpanE
     spans = global_spans.get_finished_spans()
     assert _scope(spans, "strands.telemetry.tracer")
     assert _leaks(spans) == []
+
+
+@ALL_FLAVORS
+async def test_switched_off_agent_never_reaches_the_model(flavor: str) -> None:
+    """ASI10 (S.6): el interruptor de parada corta antes de las guardas y del modelo."""
+    spec = _spec()
+    llm = FakeLLM(["hola"])
+    executor = guarded_executor(spec, InMemoryApprovalStore())
+    deps = AgentDeps(spec, llm, executor, InMemoryCheckpointStore(), InMemoryPreferenceStore())
+    agent = guarded_agent(
+        create_agent(flavor, deps),
+        system_prompt=spec.system_prompt,
+        name=spec.name,
+        disabled=disabled_agents({spec.name}),
+    )
+
+    turn = await agent.respond("t1", "¿Qué conciertos hay?", ANA)
+
+    assert (turn.stop_reason, turn.guardrails) == ("guardrail", (AGENT_DISABLED,))
+    assert llm.calls == []

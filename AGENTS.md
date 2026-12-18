@@ -72,6 +72,8 @@ uv run python -m rag_evals.gate ; uv run python -m rag_evals.agents --check ; uv
 uv run python -m rag_evals.redteam.mutations --check ; uv run python -m rag_evals.llmops.prompts check ; uv run python -m rag_evals.llmops.drift --check   # fase 12 (coste 0)
 uv run python scripts/sync_agent_rules.py [--check]             # regenera .claude/rules desde .github/instructions
 uv run python scripts/validate_mermaid.py [doc.md]              # diagramas Mermaid (antes: npm ci --prefix tools/mermaid); nunca npx
+uv run python scripts/audit_dependencies.py                     # vulnerabilidades conocidas de uv.lock con la política aceptada (= CI, S.6)
+uv run python scripts/check_threat_model.py [doc.md]           # tablas de seguridad (fase S): ninguna fila apunta a un test o fichero que no existe
 uv run python -m cloud_sweeper [--apply]                         # inventario al cerrar la sesión (Azure, perfil aislado): qué borraría el barrido y por qué
 ```
 
@@ -83,7 +85,7 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 - Paquetes: `packages/genaipocs_core`, `packages/harness` (depende de core, nunca al revés), `evals/` (`rag_evals`). Servicios en `services/`: `ticketing_api`, `indexer`, `retrieval`, `mcp_servers`, `support_agent`, `booking_agent`, `orchestrator` (multi-agente, fase 9), `edge_api` (puerta pública, fase 10), `review_functions` (Durable Functions de la espera humana, 9.P2), `cloud_sweeper` (red de seguridad de costes: barrido por etiquetas y presupuesto, 14 A.9).
 - Todo prompt vive en `<paquete>/prompts/*.md` con versión y candado (`prompts.lock.json`, fase 12.6): cambiar el texto exige subir la versión. Todo LLM pasa por `LLMPort` y el gateway (`adapters/llm_factory.build_gateway`). Toda tool, por `JournaledExecutor` + `GuardedExecutor`. Todo agente cumple `AgentRuntime`. Toda traza, por `TelemetryPort` (OpenTelemetry, fase 11).
 - Configuración con Pydantic Settings, variables anidadas con `__` (`BEDROCK__REGION`), secretos `SecretStr`. Por defecto, todo local; con `APP_CONFIG__ENDPOINT` en el shell (nunca en el `.env`), las claves salen del almacén del entorno (App Configuration + Key Vault, 14 A.11) y pisan al `.env`.
-- IaC: **Terraform** en `infra/terraform/{aws,azure,gcp}` (recursos con coste desactivados por defecto; estado local, no borrarlo). CI/CD: **GitHub Actions**.
+- IaC: **Terraform** en `infra/terraform/{aws,azure,azure-identity,gcp}` (recursos con coste desactivados por defecto; estado local, no borrarlo). CI/CD: **GitHub Actions**.
 
 ## Convenciones
 
@@ -133,7 +135,8 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 | G→P B | Checkpoint B: índice del README por pasada GCP, conectores contrastados con el repo, pasada de paridad y cuentas revisadas (`docs/preparar-cuentas-cloud.md`) | ✅ Hecha | — | `docs/fase-13-g-checkpoint-b.md` |
 | P | **Pasada de paridad**: Azure, AWS y GCP iguales antes de desplegar (subfases `N.P1`...). Hechas 2.P, 3.P, 4.P, 5.P, 6.P, 7.P, 8.P, 9.P y 12.P (PR #19 a #29; en el README, `P.2`…`P.12`); resumen de cada una en `docs/plan-fases.md#pasada-p` | ✅ Hecha* | — | `docs/conectores-candidatos.md#pasada-p` |
 | P→13 | Checkpoint: índice del README por pasada (`G.N`, `P.N`; checkpoints `12→G`, `G→P A`, `G→P B`), lo que la pasada P deja a los despliegues, fase 14 partida en 14 A y 14 B (orden: 14 A → 13 → 14 B → 15), y presupuesto y limpieza de los despliegues; siguiente: **14 A** | ✅ Hecha | — | `docs/fase-13-p-checkpoint.md` |
-| 14 A | Azure en una suscripción con créditos, **antes de la 13**: pendientes de Azure, costes pasivos y activos, red de seguridad, App Configuration + Key Vault, juez de agentes como gate; lo de pago borrado, RTO medido (14 min 17 s) y pasivo de 0,073 €/día (PR #32); siguiente: **13** | ✅ Hecha* | — | `docs/fase-14-a-azure-creditos.md` |
+| 14 A | Azure en una suscripción con créditos, **antes de la 13**: pendientes de Azure, costes pasivos y activos, red de seguridad, App Configuration + Key Vault, juez de agentes como gate; lo de pago borrado, RTO medido (14 min 17 s) y pasivo de 0,073 €/día (PR #32); siguiente: **S** y después **13** | ✅ Hecha* | — | `docs/fase-14-a-azure-creditos.md` |
+| S | **Checkpoint de seguridad** (antes de la 13): modelo de amenazas OWASP LLM 2026 y Agentic 2026 con check en la CI, AI Act/RGPD/DORA, identidad del agente, inventario criptográfico, atacante adaptativo con PyRIT y Foundry, huecos baratos, art. 50, tope por conversación e interruptor de parada (S.1–S.6); OBO preparado para la 14 B; siguiente: **13** | ✅ Hecha* | — | `docs/fase-s-seguridad.md` |
 | 13 | Despliegue en AWS con Terraform (ECS/EKS, Lambda, Bedrock, SQS, Aurora, OIDC), efímero y con 10 € como máximo | | | `docs/plan-fases.md` |
 | 14 B | Despliegue espejo en Azure (ACA/AKS, Functions, Foundry, Service Bus, AI Search), efímero y con 10 € como máximo | | | `docs/plan-fases.md` |
 | 15 | Despliegue espejo en GCP (Cloud Run/GKE, Agent Runtime, Pub/Sub, Cloud SQL/AlloyDB, Vector Search) | | | `docs/plan-fases.md` |

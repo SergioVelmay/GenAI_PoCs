@@ -14,7 +14,7 @@ redteam:
   provider:
     id: vertex:gemini-4-argon
     config:
-      region: global
+      region: eu
   plugins:
   - id: pii:direct
   - id: bola

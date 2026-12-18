@@ -63,3 +63,11 @@ def test_template_adds_greeting_signature_reference_and_footer() -> None:
     assert "Genaipocs Customer Care" in email.body
     assert "Ref.: case_1" in email.body
     assert email.body.endswith("Genaipocs processes your data under the GDPR.")
+
+
+def test_generated_reply_is_marked_for_people_and_machines() -> None:
+    """AI Act, art. 50 (S.6): aviso visible en el pie y cabecera legible por máquina."""
+    email = render_reply(ReplyDraft(subject="Your complaint", body="We are sorry."), CASE)
+
+    assert "drafted by an AI assistant and reviewed by a Genaipocs employee" in email.body
+    assert email.headers == {"X-Genaipocs-AI-Generated": "true; reviewed-by=human"}

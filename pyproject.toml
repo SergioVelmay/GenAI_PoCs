@@ -17,6 +17,11 @@ dependencies = [
     "edge-api",
 ]
 
+[tool.uv]
+# Instalar copiando, no con enlaces duros a la caché de uv (S.6): nltk >= 3.10.4 rechaza abrir un
+# fichero con varios enlaces (CWE-59) y llama-index trae sus stopwords dentro del paquete.
+link-mode = "copy"
+
 [tool.uv.workspace]
 members = ["packages/*", "services/*", "evals"]
 
@@ -164,7 +169,7 @@ ignore_missing_imports = true
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
-module = ["rag_evals.frameworks.*"]
+module = ["rag_evals.frameworks.*", "rag_evals.redteam.pyrit_adaptive"]
 disallow_subclassing_any = false
 
 # Extra opcional `pii` del harness: mismo tratamiento que `evals`.

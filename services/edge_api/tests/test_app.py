@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
+from fastmcp.server.auth.providers.jwt import RSAKeyPair
 
+from edge_api.identity import build_verifier
+from edge_api.settings import EdgeSettings
 from edge_api.testing import ASK, FakeAssistant, bearer, client, token
 from genaipocs_core.domain.admission import ClientPlan
 from genaipocs_core.ports import LLMDeadlineExceededError, LLMOverloadedError
+from genaipocs_mcp.auth import StrictJWTVerifier
 
 
 async def test_anonymous_question_is_answered_with_rate_limit_headers() -> None:
@@ -21,6 +26,17 @@ async def test_anonymous_question_is_answered_with_rate_limit_headers() -> None:
     assert response.headers["RateLimit-Limit"] == "2"
     assert response.headers["RateLimit-Remaining"] == "1"
     assert assistant.callers[0].plan is ClientPlan.ANONYMOUS
+
+
+async def test_every_answer_says_it_comes_from_an_ai() -> None:
+    """AI Act, art. 50.1 (S.6): campo y cabecera legibles por máquina, y el aviso para el canal."""
+    async with client(FakeAssistant()) as http:
+        response = await http.post("/ask", json=ASK)
+
+    body = response.json()
+    assert body["ai_generated"] is True
+    assert body["ai_disclosure"].startswith("Estás hablando con el asistente de IA de Genaipocs")
+    assert response.headers["X-Genaipocs-AI-Generated"] == "true"
 
 
 async def test_user_over_the_limit_gets_429_and_others_are_unaffected() -> None:
@@ -128,3 +144,14 @@ async def test_question_is_validated_before_spending_quota() -> None:
 
     assert response.status_code == 422
     assert ok.headers["RateLimit-Remaining"] == "1"  # El 422 no gastó cuota.
+
+
+def test_the_edge_verifier_is_strict_and_pinned_to_rs256(tmp_path: Path) -> None:
+    """Fase S.3: la puerta pública exige `exp` y solo acepta RS256."""
+    public_key = tmp_path / "edge.pub"
+    public_key.write_text(RSAKeyPair.generate().public_key, encoding="utf-8")
+    settings = EdgeSettings(_env_file=None, public_key_file=str(public_key))
+    verifier = build_verifier(settings)
+    assert isinstance(verifier, StrictJWTVerifier)
+    assert verifier.algorithm == "RS256"
+    assert verifier.audience == settings.audience

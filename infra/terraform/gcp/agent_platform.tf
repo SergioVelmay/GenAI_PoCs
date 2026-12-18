@@ -194,10 +194,12 @@ locals {
   agent_allowed_tools = {
     for server, tools in local.contract_tools : server => lookup(var.agent_platform_mcp_tools, server, tools)
   }
-  # Hosts sin registrar a los que sale el agente: Gemini (global), Sessions y Memory Bank
-  # (regional) y la telemetría. Todo lo demás se deniega.
+  # Hosts sin registrar a los que sale el agente: Gemini (global, o su multirregión con
+  # `google-genai`: aiplatform.eu.rep.googleapis.com), Sessions y Memory Bank (regional) y la
+  # telemetría. Todo lo demás se deniega.
+  gemini_host = var.gemini_location == "global" ? "aiplatform.googleapis.com" : "aiplatform.${var.gemini_location}.rep.googleapis.com"
   agent_egress_hosts = distinct(concat(
-    ["aiplatform.googleapis.com", "${var.region}-aiplatform.googleapis.com", "telemetry.googleapis.com"],
+    ["aiplatform.googleapis.com", local.gemini_host, "${var.region}-aiplatform.googleapis.com", "telemetry.googleapis.com"],
     var.agent_platform_egress_hosts,
   ))
 }

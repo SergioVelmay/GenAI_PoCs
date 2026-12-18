@@ -17,6 +17,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from genaipocs_core.application.tools import Tool, ToolContext, ToolRegistry
+from genaipocs_core.domain.transparency import AI_DRAFTED_NOTICE
 from genaipocs_core.ports import ChatMessage, LLMPort, Role
 from genaipocs_core.ports.approvals import ApprovalRequest
 from harness.approvals import ApprovalService
@@ -181,6 +182,7 @@ def render_reply(draft: ReplyDraft, case: ReplyCase) -> RenderedEmail:
         SIGNATURES[case.audience][language],
         f"Ref.: {case.reference}",
         "---",
+        AI_DRAFTED_NOTICE[language],  # aviso visible del contenido generado (art. 50; S.6)
         FOOTERS[case.audience][language],
     ]
     return RenderedEmail(

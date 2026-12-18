@@ -130,9 +130,10 @@ class GeminiSettings(BaseModel):
     # True = Gemini Enterprise Agent Platform (antes Vertex AI): el proyecto paga y manda IAM.
     # False = la Gemini Developer API con clave (solo desarrollo).
     enterprise: bool = True
-    # `global` sirve todos los modelos y es el más barato; `eu` (multirregión, ~+10 %) garantiza
-    # residencia de datos en la UE. Gemini 4 no se sirve en regiones sueltas como europe-west4.
-    location: str = "global"
+    # `eu` (multirregión, ~+10 %) garantiza residencia de datos en la UE y es el valor por
+    # defecto desde la S.6 (RGPD cap. V); `global` sirve todos los modelos y es el más barato.
+    # Gemini 4 no se sirve en regiones sueltas como europe-west4.
+    location: str = "eu"
     # Solo para la Gemini Developer API (enterprise=false); con Agent Platform se deja vacío.
     api_key: SecretStr | None = None
     # Modelo potente (por defecto) y modelo barato para el model routing (verificado 14-11-2026).
@@ -739,6 +740,16 @@ class McpPartnerSettings(BaseModel):
         return f"{self.public_url.rstrip('/')}/oauth/partner/callback"
 
 
+class McpEntraSettings(BaseModel):
+    """OBO de Entra ID en el gateway (S.6, parte 5): valores de `infra/terraform/azure-identity`."""
+
+    tenant_id: str = ""
+    client_id: str = ""
+    # Solo para la prueba de extremo a extremo desde local (secreto de horas). En Container Apps,
+    # credencial federada con la identidad gestionada (14 B).
+    client_secret: SecretStr = SecretStr("")
+
+
 class McpSettings(BaseModel):
     """Servidores MCP (fase 6) como resource servers OAuth 2.1 y URLs que usa el agente."""
 
@@ -766,9 +777,16 @@ class McpSettings(BaseModel):
         "refunds": "http://127.0.0.1:8103/mcp",
     }
     gateway_url: str = "http://127.0.0.1:8100/mcp"
-    # Token por servidor en el gateway: "dev" (emisor local, solo ENVIRONMENT=local) o "gcp"
-    # (`signJwt` con la cuenta de servicio `signer_service_account`, fase 6.G2).
-    exchanger: Literal["dev", "gcp"] = "dev"
+    # Token por servidor en el gateway: "dev" (emisor local, solo ENVIRONMENT=local), "gcp"
+    # (`signJwt` con la cuenta de servicio `signer_service_account`, fase 6.G2) o "entra" (OBO,
+    # S.6 parte 5).
+    exchanger: Literal["dev", "gcp", "entra"] = "dev"
+    entra: McpEntraSettings = McpEntraSettings()
+    # Del usuario del IdP al cliente de Genaipocs (S.6, parte 5). Entra no lleva el
+    # `customer_id` en el token: con `customer_claim=oid`, el servidor lo busca aquí y, si el
+    # usuario no está, rechaza la llamada. Vacío = el claim ya es el cliente (local, Cognito y
+    # GCP). JSON: MCP__IDENTITY_LINKS='{"<oid>": "cus_1"}'.
+    identity_links: dict[str, str] = {}
     signer_service_account: str = ""
     # Vida del token por servidor: corta, se pide uno nuevo en cada conexión del gateway.
     exchange_ttl_s: int = Field(default=300, ge=60, le=3600)
@@ -826,6 +844,12 @@ class GuardrailsSettings(BaseModel):
     pii: Literal["regex", "presidio", "gcp", "azure", "aws"] = "regex"
     # False = si el escudo no responde, se bloquea (falla cerrado).
     fail_open: bool = False
+    # Tope de euros por conversación (LLM06, S.6): con él agotado, el agente no se llama y
+    # responde que escale a una persona. None = sin tope. 0,50 € son decenas de turnos.
+    conversation_budget_eur: Decimal | None = Decimal("0.50")
+    # Interruptor de parada (ASI10, S.6): agentes que no atienden (por nombre de su spec).
+    # JSON: GUARDRAILS__DISABLED_AGENTS='["booking-agent"]'.
+    disabled_agents: frozenset[str] = frozenset()
 
 
 class ContentSafetySettings(BaseModel):

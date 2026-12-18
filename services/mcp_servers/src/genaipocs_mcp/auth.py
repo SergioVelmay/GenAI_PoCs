@@ -3,7 +3,8 @@
 - El authorization server es externo: Entra ID (Azure) o Cognito (AWS). En GCP, el gateway firma
   el token de cada servidor con su cuenta de servicio (`genaipocs_mcp.gcp`, fase 6.G2). En local,
   `DevTokenIssuer` firma tokens con una clave RSA de desarrollo (nunca en la nube).
-- Se valida firma, `iss`, `exp`, `aud` (uno por servidor: sin *token passthrough*) y scopes.
+- Se valida firma, `iss`, `exp`, `aud` (uno por servidor: sin *token passthrough*) y scopes, con
+  `StrictJWTVerifier`: `exp` obligatorio y `nbf` respetado (fase S.3).
 - La identidad del cliente sale de un claim del token, nunca de los argumentos de la tool.
 - Los metadatos RFC 9728 (`/.well-known/oauth-protected-resource/mcp`) dicen a los clientes
   qué authorization server y qué scopes necesitan.
@@ -12,9 +13,11 @@
 from __future__ import annotations
 
 import argparse
+import time
+from collections.abc import Mapping
 from pathlib import Path
 
-from fastmcp.server.auth import AuthProvider, RemoteAuthProvider
+from fastmcp.server.auth import AccessToken, AuthProvider, RemoteAuthProvider
 from fastmcp.server.auth.providers.jwt import JWTVerifier, RSAKeyPair
 from fastmcp.server.dependencies import get_access_token
 from pydantic import AnyHttpUrl, SecretStr
@@ -32,15 +35,51 @@ SERVER_SCOPES: dict[str, list[str]] = {
 GATEWAY_SCOPES: list[str] = sorted({s for scopes in SERVER_SCOPES.values() for s in scopes})
 
 
-def token_identity(claim: str = "sub") -> IdentityResolver:
+def token_identity(claim: str = "sub", links: Mapping[str, str] | None = None) -> IdentityResolver:
+    """El cliente sale del token. Con `links` (Entra, S.6), el claim es el usuario del IdP
+    (`oid`) y el cliente se busca en el mapeo: un usuario sin cliente no llega a ninguna tool."""
+
     def resolve() -> ToolContext:
         token = get_access_token()
-        customer = token.claims.get(claim) if token is not None else None
-        if not isinstance(customer, str) or not customer:
+        subject = token.claims.get(claim) if token is not None else None
+        if not isinstance(subject, str) or not subject:
             raise ToolError("Petición no autenticada.", kind="unauthenticated")
+        if not links:
+            return ToolContext(customer_id=subject)
+        customer = links.get(subject)
+        if customer is None:
+            raise ToolError("Usuario sin cliente de Genaipocs asociado.", kind="forbidden")
         return ToolContext(customer_id=customer)
 
     return resolve
+
+
+# Margen para relojes desincronizados al comprobar `nbf` (RFC 7519 lo permite: "some small leeway").
+NBF_LEEWAY_S = 60
+
+
+class StrictJWTVerifier(JWTVerifier):
+    """`JWTVerifier` que además exige `exp` y respeta `nbf` (fase S.3).
+
+    FastMCP 4.1 solo comprueba `exp` si el token lo trae y no mira `nbf`: un token del emisor
+    correcto sin `exp` valdría para siempre. Entra ID, Cognito y `signJwt` siempre ponen `exp`;
+    aquí pasa a ser una invariante de todos los verificadores del repo (MCP, gateway, A2A y la
+    puerta pública), no una suposición sobre el emisor. El algoritmo ya va fijado por instancia
+    (`algorithm="RS256"`): un token con `alg` HS256 o `none` no se acepta.
+    """
+
+    async def load_access_token(self, token: str) -> AccessToken | None:
+        access = await super().load_access_token(token)
+        if access is None:
+            return None
+        if access.expires_at is None:
+            self.logger.warning("Bearer token rechazado: sin `exp`")
+            return None
+        nbf = access.claims.get("nbf")
+        if isinstance(nbf, int | float) and nbf > time.time() + NBF_LEEWAY_S:
+            self.logger.warning("Bearer token rechazado: `nbf` en el futuro")
+            return None
+        return access
 
 
 def jwt_auth(
@@ -53,7 +92,7 @@ def jwt_auth(
         if settings.public_key_file
         else None
     )
-    verifier = JWTVerifier(
+    verifier = StrictJWTVerifier(
         public_key=public_key,
         jwks_uri=settings.jwks_uri or None,
         issuer=settings.issuer,
@@ -81,7 +120,7 @@ def gateway_auth(settings: McpSettings, *, public_url: str) -> AuthProvider:
         if inbound.audience:
             raise ValueError("MCP__GATEWAY_AUTH__AUDIENCE solo con un IdP de entrada propio.")
         return jwt_auth(settings, "gateway", public_url=public_url, scopes=scopes)
-    verifier = JWTVerifier(
+    verifier = StrictJWTVerifier(
         jwks_uri=inbound.jwks_uri,
         issuer=inbound.issuer,
         audience=inbound.audience or settings.audience("gateway"),

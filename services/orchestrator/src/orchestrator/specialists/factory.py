@@ -26,6 +26,7 @@ from genaipocs_core.ports.approvals import ApprovalStore
 from genaipocs_core.ports.guardrails import ContentShieldPort
 from genaipocs_core.ports.memory import CheckpointStore, PreferenceStore
 from harness.approvals import ApprovalService
+from harness.budget import ConversationBudget, disabled_agents
 from harness.pii import PiiDetector, RegexPiiDetector, pii_filter
 from harness.rules.case_reply import ReplySender, build_case_reply_tools
 from harness.security import HeuristicShield
@@ -52,6 +53,10 @@ class SpecialistDeps:
     fail_open: bool = False
     # Juez online de los turnos de Reembolsos y Conocimiento (fase 12.3); None = apagado.
     evaluator: AgentOnlineEvaluator | None = None
+    # Interruptor de parada y tope por conversación (S.6). El tope también va en el tracer del
+    # gateway (`llm`), que es quien le suma el coste.
+    disabled_agents: frozenset[str] = frozenset()
+    budget: ConversationBudget | None = None
 
 
 def approval_registry_for(ticketing: TicketingPort, send_reply: ReplySender) -> ToolRegistry:
@@ -80,6 +85,9 @@ def _agent_factory(spec: AgentSpec, deps: SpecialistDeps) -> Callable[[], AgentR
             shield=shield,
             pii=deps.pii,
             fail_open=deps.fail_open,
+            name=spec.name,
+            disabled=disabled_agents(deps.disabled_agents),
+            budget=deps.budget,
         )
         if deps.evaluator is not None:
             # Dentro de TracedAgent: el span del juez cuelga del `invoke_agent` del turno.

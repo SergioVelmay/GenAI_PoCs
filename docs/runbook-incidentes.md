@@ -130,3 +130,49 @@ desde los SLO del dominio (`domain/slo.py`) con `scripts/build_observability.py`
 - **Mirar**: qué categoría se mueve (`sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[1d]))` frente a la semana); si coincide con un despliegue (prompt, modelo, router) o con algo de fuera (una ola de cancelaciones, una campaña, un partner nuevo).
 - **Interpretar**: el drift **no es un error**, es una pregunta. Si cambian las intenciones y no la resolución, el sistema aguanta el cambio; si cambia la resolución o las tools sin cambiar las intenciones, algo se ha roto por dentro (modelo del proveedor, prompt, índice).
 - **Mitigar**: si es interno, volver a la versión anterior del prompt o del modelo (fase 12.6) y pasar el gate offline. Si es externo y dura, ampliar los datasets de evals con los casos nuevos (`evals/datasets/`) y recalibrar el juez: la referencia de "normal" ha cambiado.
+
+<a id="cambio-proveedor"></a>
+### Cambio de comportamiento de un proveedor · el servicio gestionado cambia solo
+
+Sin alerta propia: se detecta con un conjunto de regresión o porque sube un falso positivo (fase
+S.2, el caso de Prompt Shields: de 0/12 a 1/12 falsos positivos entre octubre y diciembre de 2026,
+sin cambios en el repo).
+
+- **Mirar**: la página de novedades del servicio y repetir su conjunto etiquetado (`uv run python -m rag_evals.shields --shield azure|bedrock|gcp`, `evals/datasets/shield-cases-v1.jsonl`; para modelos, los gates de evals).
+- **Mitigar**: si el cambio rompe un flujo legítimo, combinar o desactivar el escudo gestionado y quedarse con el del harness (cierra ante fallo; ver fase 8), o pasar a otro proveedor con el gateway (`LLM_GATEWAY__FALLBACK_PROVIDERS`).
+- **Cerrar**: anotar el antes y el después con fecha en el doc de la fase y, en una entidad financiera, registrarlo como incidente del proveedor (DORA, art. 30.3.b: aviso previo de cambios).
+
+<a id="notificacion-reguladores"></a>
+## Notificación a reguladores (si Genaipocs fuera una entidad financiera)
+
+Añadido en la fase S.2 ([mapa completo](fase-s-seguridad.md#s2--si-genaipocs-fuera-una-entidad-financiera)).
+Un mismo incidente puede activar tres relojes a la vez; cada uno empieza en un momento distinto.
+No es asesoría legal: el responsable de cumplimiento decide si se notifica.
+
+| Norma | Cuándo aplica | Plazo | A quién |
+|---|---|---|---|
+| DORA (Reglamento Delegado 2025/301) | Incidente TIC clasificado como grave | Inicial: 4 h desde la clasificación y 24 h como mucho desde que se conoce · intermedia: 72 h · final: 1 mes | Autoridad financiera competente |
+| RGPD (art. 33) | Brecha de datos personales con riesgo para las personas | 72 h desde que se conoce | Autoridad de protección de datos (en España, la AEPD) |
+| AI Act (art. 73) | Incidente grave de un sistema de alto riesgo (solo con un caso del anexo III, como el scoring) | 15 días; 2 si es generalizado o afecta a infraestructura crítica; 10 si hay una muerte | Autoridad de vigilancia del mercado |
+
+**Cuándo un incidente TIC es grave según DORA** (Reglamento Delegado 2024/1772, art. 8): afecta a
+servicios críticos **y** hay un acceso malicioso con posible pérdida de datos, **o** se superan dos
+umbrales de esta tabla.
+
+| Criterio | Umbral |
+|---|---|
+| Clientes afectados | > 10 % de los del servicio o > 100 000 |
+| Duración | > 24 h, o > 2 h caído un servicio que sostiene funciones críticas |
+| Extensión geográfica | 2 o más Estados miembros |
+| Pérdida de datos | Afecta a la disponibilidad, autenticidad, integridad o confidencialidad |
+| Impacto económico | > 100 000 € |
+| Recurrencia | 2 o más incidentes en 6 meses con la misma causa raíz |
+
+Ejemplos con el asistente de Genaipocs (300 M de usuarios):
+
+- **El proveedor de modelos cae 3 h.** El asistente degrada a citas literales (fase 10), así que el
+  servicio no llega a caerse y no se pierden datos. Como mucho se cruza el umbral de clientes, así
+  que no es grave para DORA. El fallback del gateway, si está activo, acorta el incidente.
+- **La PII de los hilos llega a un tercero.** Se cumplen la pérdida de datos y el umbral de clientes
+  (más de 100 000), así que es grave para DORA si el servicio es crítico. Además es una brecha del
+  RGPD: dos relojes a la vez, 4/24 h y 72 h.

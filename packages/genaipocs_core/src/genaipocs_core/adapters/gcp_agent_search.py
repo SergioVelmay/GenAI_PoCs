@@ -156,7 +156,9 @@ def manifest(documents: Sequence[KnowledgeDocument], bucket: str, prefix: str) -
 
 
 def html_md5(document: KnowledgeDocument) -> str:
-    return base64.b64encode(hashlib.md5(render_html(document).encode()).digest()).decode()
+    return base64.b64encode(
+        hashlib.md5(render_html(document).encode(), usedforsecurity=False).digest()
+    ).decode()
 
 
 @dataclass(frozen=True, slots=True)

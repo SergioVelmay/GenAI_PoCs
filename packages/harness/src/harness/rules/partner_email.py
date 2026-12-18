@@ -26,6 +26,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from genaipocs_core.application.llm import complete_structured
 from genaipocs_core.application.tools import Tool, ToolContext, ToolRegistry
+from genaipocs_core.domain.transparency import (
+    AI_DRAFTED_NOTICE,
+    AI_GENERATED_HEADER,
+    AI_GENERATED_REVIEWED,
+)
 from genaipocs_core.ports import ChatMessage, LLMPort, Role
 from genaipocs_core.ports.approvals import ApprovalRequest
 from harness.approvals import ApprovalService
@@ -92,6 +97,11 @@ class PartnerEmailCase:
 class RenderedEmail:
     subject: str
     body: str
+    # Marca legible por máquina del contenido generado (AI Act, art. 50.2; S.6): el adaptador de
+    # envío la pone como cabecera del email.
+    headers: Mapping[str, str] = field(
+        default_factory=lambda: {AI_GENERATED_HEADER: AI_GENERATED_REVIEWED}
+    )
 
 
 def _texts(draft: PartnerEmailDraft) -> dict[str, str]:
@@ -221,7 +231,8 @@ def render_partner_email(draft: PartnerEmailDraft, case: PartnerEmailCase) -> Re
     if draft.requested_actions:
         actions = "\n".join(f"{i}. {a}" for i, a in enumerate(draft.requested_actions, start=1))
         parts.append(f"{ACTIONS_TITLE[language]}\n{actions}")
-    parts += [SIGNATURES[language], f"Ref.: {case.reference}", "---", FOOTERS[language]]
+    parts += [SIGNATURES[language], f"Ref.: {case.reference}", "---"]
+    parts += [AI_DRAFTED_NOTICE[language], FOOTERS[language]]  # aviso visible (art. 50; S.6)
     return RenderedEmail(
         subject=f"{SUBJECT_PREFIX} {draft.subject} · {case.reference}",
         body="\n\n".join(parts),

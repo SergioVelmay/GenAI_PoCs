@@ -24,7 +24,7 @@ uv run ruff check . ; uv run ruff format --check . ; uv run mypy ; uv run pytest
 
 Además, según lo que se haya tocado:
 
-- Terraform: `terraform fmt -check -recursive`, `init -backend=false`, `validate` en cada módulo de `infra/terraform/` (`aws`, `azure` y `gcp`).
+- Terraform: `terraform fmt -check -recursive`, `init -backend=false`, `validate` en cada módulo de `infra/terraform/` (`aws`, `azure`, `azure-identity` y `gcp`).
 - Evals o agentes: `uv run python -m rag_evals.gate --mode report` y `uv run python -m rag_evals.attacks --check`.
 - SQL o migraciones: `uv run pytest -m integration` (requiere `docker compose up -d`).
 - Contratos MCP: `uv run python -m genaipocs_mcp.contracts`.

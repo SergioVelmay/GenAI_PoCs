@@ -77,7 +77,7 @@ def test_router_config_chains_the_three_clouds() -> None:
     assert params["gcp-strong"] == {
         "model": "vertex_ai/gemini-4-hydrogen",
         "vertex_project": "genaipocs-dev",
-        "vertex_location": "global",
+        "vertex_location": "eu",
         "reasoning_effort": "low",
         "rpm": 30,
         "tpm": 50_000,

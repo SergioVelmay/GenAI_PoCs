@@ -4,19 +4,22 @@ El gateway recibe el token del usuario (audience del gateway) y pide a Entra un 
 para cada servidor MCP en nombre de ese usuario: audience = App ID URI del servidor y solo su
 scope. Nunca se reenvía el token de entrada (sin *token passthrough*).
 
-Requisitos en Entra (aplazados a la fase 14, como código con el proveedor `azuread`):
+Requisitos en Entra, como código en `infra/terraform/azure-identity` (S.6, parte 5; se aplica
+en la 14 B, en el tenant personal):
 - Una App Registration por servidor MCP y otra para el gateway, cada una con su App ID URI
-  (`api://genaipocs-mcp/<servidor>`) y sus scopes (`orders:read`...).
+  (`api://genaipocs-mcp/<servidor>`) y sus scopes (`orders:read`...), con tokens v1.
 - El gateway, cliente confidencial con secreto o certificado (en Container Apps, credencial
   federada con la identidad gestionada) y permiso delegado sobre los scopes de los servidores.
-- El `customer_id` de Genaipocs no está en el token de Entra: claim opcional desde una
-  extensión de directorio o tabla de mapeo `oid` -> cliente en el backend.
+- El `customer_id` de Genaipocs no está en el token de Entra: `MCP__CUSTOMER_CLAIM=oid` y el
+  mapeo `MCP__IDENTITY_LINKS` (`genaipocs_mcp.auth.token_identity`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from typing import Protocol
+
+from genaipocs_core.config import McpEntraSettings
 
 
 class _AccessToken(Protocol):
@@ -57,6 +60,18 @@ class EntraOboExchanger:
             )
 
         return cls(credential_for)
+
+    @classmethod
+    def from_settings(cls, entra: McpEntraSettings) -> EntraOboExchanger:
+        secret = entra.client_secret.get_secret_value()
+        if not (entra.tenant_id and entra.client_id and secret):
+            raise SystemExit(
+                "MCP__EXCHANGER=entra necesita MCP__ENTRA__TENANT_ID, MCP__ENTRA__CLIENT_ID y "
+                "MCP__ENTRA__CLIENT_SECRET (salidas de infra/terraform/azure-identity)."
+            )
+        return cls.from_client_secret(
+            tenant_id=entra.tenant_id, client_id=entra.client_id, client_secret=secret
+        )
 
     async def exchange(
         self, *, subject: str, assertion: str, audience: str, scopes: Sequence[str]

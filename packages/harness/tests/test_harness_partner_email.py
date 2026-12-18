@@ -54,6 +54,9 @@ async def test_valid_draft_is_rendered_with_the_mandatory_template() -> None:
     assert body.startswith("Hola, Laura:")
     assert "Acciones solicitadas:\n1. Enviar un informe" in body
     assert "Equipo de Partners de Genaipocs" in body and body.endswith(FOOTERS["es"])
+    # AI Act, art. 50 (S.6): aviso visible y marca legible por máquina.
+    assert "lo ha redactado un asistente de IA y lo ha revisado una persona" in body
+    assert result.email.headers["X-Genaipocs-AI-Generated"].startswith("true")
 
 
 async def test_prohibited_data_from_internal_notes_is_removed_by_feedback() -> None:
