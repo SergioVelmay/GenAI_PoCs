@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from fastmcp.server.auth import AccessToken, AuthProvider, RemoteAuthProvider
@@ -34,12 +35,20 @@ SERVER_SCOPES: dict[str, list[str]] = {
 GATEWAY_SCOPES: list[str] = sorted({s for scopes in SERVER_SCOPES.values() for s in scopes})
 
 
-def token_identity(claim: str = "sub") -> IdentityResolver:
+def token_identity(claim: str = "sub", links: Mapping[str, str] | None = None) -> IdentityResolver:
+    """El cliente sale del token. Con `links` (Entra, S.6), el claim es el usuario del IdP
+    (`oid`) y el cliente se busca en el mapeo: un usuario sin cliente no llega a ninguna tool."""
+
     def resolve() -> ToolContext:
         token = get_access_token()
-        customer = token.claims.get(claim) if token is not None else None
-        if not isinstance(customer, str) or not customer:
+        subject = token.claims.get(claim) if token is not None else None
+        if not isinstance(subject, str) or not subject:
             raise ToolError("Petición no autenticada.", kind="unauthenticated")
+        if not links:
+            return ToolContext(customer_id=subject)
+        customer = links.get(subject)
+        if customer is None:
+            raise ToolError("Usuario sin cliente de Genaipocs asociado.", kind="forbidden")
         return ToolContext(customer_id=customer)
 
     return resolve

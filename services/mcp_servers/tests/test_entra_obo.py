@@ -60,3 +60,15 @@ def test_real_credential_is_built_lazily_without_network() -> None:
         tenant_id="00000000-0000-0000-0000-000000000000", client_id="c", client_secret="s"
     )
     assert isinstance(exchanger, EntraOboExchanger)
+
+
+def test_entra_exchanger_needs_its_three_settings() -> None:
+    """S.6: sin tenant, cliente o secreto, el gateway no arranca (no falla en el primer OBO)."""
+    from pydantic import SecretStr
+
+    from genaipocs_core.config import McpEntraSettings
+
+    with pytest.raises(SystemExit, match="MCP__ENTRA__CLIENT_SECRET"):
+        EntraOboExchanger.from_settings(McpEntraSettings(tenant_id="t", client_id="c"))
+    complete = McpEntraSettings(tenant_id="t", client_id="c", client_secret=SecretStr("s"))
+    assert isinstance(EntraOboExchanger.from_settings(complete), EntraOboExchanger)

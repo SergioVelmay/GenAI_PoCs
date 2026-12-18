@@ -49,6 +49,10 @@ def _exchanger(settings: Settings) -> TokenExchanger:
         from genaipocs_mcp.gcp import GcpTokenExchanger
 
         return GcpTokenExchanger.from_settings(settings.mcp, settings.gcp)
+    if settings.mcp.exchanger == "entra":
+        from genaipocs_mcp.entra import EntraOboExchanger
+
+        return EntraOboExchanger.from_settings(settings.mcp.entra)
     if settings.environment != "local":
         raise SystemExit("El STS de desarrollo solo existe en local (en GCP, MCP__EXCHANGER=gcp).")
     issuer = DevTokenIssuer.load_or_create(
@@ -108,7 +112,9 @@ def main() -> None:
     personal_data = args.server != "catalog"
     if settings.mcp.auth == "jwt":
         auth = jwt_auth(settings.mcp, args.server, public_url=public_url)
-        identity = token_identity(settings.mcp.customer_claim) if personal_data else anonymous
+        mcp = settings.mcp
+        by_token = token_identity(mcp.customer_claim, mcp.identity_links)
+        identity = by_token if personal_data else anonymous
     elif settings.environment == "local":
         auth = None
         identity = fixed_identity(settings.mcp.dev_customer_id) if personal_data else anonymous

@@ -117,7 +117,7 @@ en la S.6; ASI05 pasó a ✅ con el test de la S.6, y ASI10 con el interruptor d
 | Tope por conversación contado en memoria por réplica (S.6) | LLM06 | Almacén compartido (Redis, como el rate limiting) en los despliegues |
 | Interruptor de parada leído de Settings al arrancar (S.6) | ASI10 | Leerlo de App Configuration sin reiniciar, en la 14 B |
 | Secretos estáticos que quedan (clave de Durable Functions y otros) | ASI03 | Inventariados en la S.3; la clave de Durable Functions, en la 14 B |
-| OBO real con Entra y mapeo de `oid` a cliente | ASI03 | 14 B, o antes de cerrar la S si la nube está libre |
+| OBO real con Entra, de extremo a extremo | ASI03 | 14 B, en el tenant personal: código, mapeo de `oid` y Terraform listos desde la S.6 |
 | PII codificada que llega al proveedor (5 de 20 técnicas) | LLM02 | Aceptado en la baseline; falta medir el guardrail del proveedor |
 | Cuota compartida abierta si cae el almacén | LLM06 | Aceptado (fase 10: disponibilidad antes que cuota; el bulkhead local sigue) |
 | Corpus sin analizar al indexar | LLM05 | Aceptado: corpus propio, y se retiene al recuperar |
@@ -864,7 +864,7 @@ dicen lo mismo.
 | Secret scanning y push protection de GitHub | ❌ desactivados → ✅ activados con `gh api` (0 alertas abiertas) | Segunda barrera junto a gitleaks: GitHub rechaza el push con un secreto conocido |
 | Tope de euros por conversación (LLM06) | ❌ solo en evals → ✅ en ejecución, 0,50 € por defecto | [Tope y parada](#tope-por-conversación-e-interruptor-de-parada) |
 | Interruptor de parada por agente (ASI10) | ❌ → ✅ | Igual |
-| OBO real | Se adelanta (decisión de Sergio, 18-12-2026) | Parte 5 |
+| OBO real | Se iba a adelantar, pero la suscripción de la 14 A no está en el tenant personal: vuelve a la 14 B, en el tenant personal (decisión de Sergio, 18-12-2026) | [Parte 5](#parte-5-obo-real-preparado-18-12-2026-coste-0): todo listo menos el `apply` |
 
 ##### Tope por conversación e interruptor de parada
 
@@ -888,6 +888,37 @@ los siete sabores y los especialistas sin tocarlos. Los dos cortan **antes** de 
   todos los clientes por un modelo nuevo sin precio en `PriceTable`.
 - **Las llamadas fuera de un turno no se cobran a nadie** (el juez online, los clasificadores):
   no son gasto del cliente.
+
+#### Parte 5: OBO real, preparado (18-12-2026, coste 0)
+
+Sergio decidió adelantar el OBO a la S. Antes de crear nada se comprobó el directorio de la
+suscripción de la 14 A: **no es el tenant personal**. El OBO crearía en él
+registros de aplicación, un secreto y un consentimiento de administrador: objetos de toda la
+organización que no se limpian con la suscripción. Eso choca con la decisión del 18-10-2026, así
+que el `apply` vuelve a la 14 B, en el tenant personal. Todo lo que no toca la nube queda hecho:
+
+| Pieza | Antes | Ahora | Evidencia |
+|---|---|---|---|
+| Registros de aplicación | ❌ solo descritos en un docstring | ✅ módulo `infra/terraform/azure-identity`: 3 servidores con su App ID URI y un scope, el gateway con los tres, consentimiento solo de cada scope y un secreto de horas para la prueba | `infra/terraform/azure-identity/tests/obo.tftest.hcl` (5 planes simulados en la CI) |
+| Gateway con OBO | ⚠️ `EntraOboExchanger` sin cablear | ✅ `MCP__EXCHANGER=entra`; sin tenant, cliente o secreto no arranca | `services/mcp_servers/tests/test_entra_obo.py::test_entra_exchanger_needs_its_three_settings` |
+| Del usuario de Entra al cliente | ❌ | ✅ `MCP__CUSTOMER_CLAIM=oid` y `MCP__IDENTITY_LINKS`; un usuario sin cliente no ve nada | `services/mcp_servers/tests/test_mcp_servers.py::test_entra_user_is_mapped_to_its_customer_by_oid` |
+| Prueba de extremo a extremo | ❌ | ⏳ procedimiento en [pendientes](pendientes-cloud.md) | — |
+
+**Decisiones.**
+
+- **Un módulo de Terraform aparte.** Los registros de aplicación son del tenant, gratis y
+  duraderos. La 14 B destruye `azure` al final de cada sesión; si estuvieran ahí, cada sesión
+  repetiría el consentimiento de administrador.
+- **Tokens v1.** Con v1, `aud` es el App ID URI (`api://genaipocs-mcp/ticketing`), que es lo que
+  ya esperan `MCP__AUDIENCE_TEMPLATE` y el verificador. Con v2 sería el `client_id` de cada
+  aplicación, y habría que configurar un GUID por servidor.
+- **`oid`, no `sub`.** En Entra, `sub` es distinto para cada aplicación (*pairwise*): el mismo
+  usuario tiene un `sub` en el gateway y otro en cada servidor. `oid` es el mismo en todas.
+- **El mapeo, en configuración de momento.** Para la prueba basta un usuario. En producción, el
+  cliente iría en el token como claim de una extensión de directorio (Entra External ID), sin
+  tabla que mantener.
+- **El secreto, solo para la prueba.** Dura entre 1 hora y 7 días (validado en Terraform) y no
+  existe por defecto. En Container Apps, credencial federada con la identidad gestionada.
 
 ## 2. Resultados
 

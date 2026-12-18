@@ -1,0 +1,74 @@
+# S.6, parte 5: plan simulado (sin credenciales, sin red, sin coste) de la identidad del OBO.
+#
+#   terraform test   (en infra/terraform/azure-identity; lo ejecuta la CI)
+
+mock_provider "azuread" {
+  mock_data "azuread_client_config" {
+    defaults = {
+      tenant_id = "00000000-0000-0000-0000-000000000001"
+      object_id = "00000000-0000-0000-0000-000000000002"
+    }
+  }
+}
+
+run "servers_get_their_own_audience_and_one_scope" {
+  command = plan
+
+  assert {
+    condition     = toset(flatten([for a in azuread_application.server : a.identifier_uris])) == toset(["api://genaipocs-mcp/catalog", "api://genaipocs-mcp/ticketing", "api://genaipocs-mcp/refunds"])
+    error_message = "Cada servidor tiene que tener el App ID URI que espera MCP__AUDIENCE_TEMPLATE."
+  }
+
+  assert {
+    condition     = alltrue([for a in azuread_application.server : length(a.api[0].oauth2_permission_scope) == 1])
+    error_message = "Cada servidor expone un único scope (sin token passthrough entre servidores)."
+  }
+
+  assert {
+    condition     = alltrue([for a in azuread_application.server : a.api[0].requested_access_token_version == 1])
+    error_message = "Tokens v1: el aud es el App ID URI; con v2 sería el client_id."
+  }
+}
+
+run "obo_grant_covers_exactly_the_server_scopes" {
+  command = plan
+
+  assert {
+    condition     = { for k, g in azuread_service_principal_delegated_permission_grant.gateway_to_server : k => g.claim_values } == { catalog = toset(["catalog:read"]), ticketing = toset(["orders:read"]), refunds = toset(["refunds:write"]) }
+    error_message = "El consentimiento del gateway tiene que dar a cada servidor solo su scope."
+  }
+}
+
+run "no_secret_or_test_client_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(azuread_application_password.gateway) == 0 && length(azuread_application_pre_authorized.test_client) == 0
+    error_message = "El secreto y los clientes de prueba solo existen cuando se pide la prueba E2E."
+  }
+}
+
+run "short_lived_secret_for_the_e2e_test" {
+  command = plan
+
+  variables {
+    gateway_secret_enabled = true
+    gateway_secret_hours   = 8
+  }
+
+  assert {
+    condition     = length(azuread_application_password.gateway) == 1
+    error_message = "Con gateway_secret_enabled hay un secreto (y solo uno)."
+  }
+}
+
+run "secret_cannot_live_more_than_a_week" {
+  command = plan
+
+  variables {
+    gateway_secret_enabled = true
+    gateway_secret_hours   = 720
+  }
+
+  expect_failures = [var.gateway_secret_hours]
+}

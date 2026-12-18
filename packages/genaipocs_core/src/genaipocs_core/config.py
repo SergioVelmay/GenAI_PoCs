@@ -740,6 +740,16 @@ class McpPartnerSettings(BaseModel):
         return f"{self.public_url.rstrip('/')}/oauth/partner/callback"
 
 
+class McpEntraSettings(BaseModel):
+    """OBO de Entra ID en el gateway (S.6, parte 5): valores de `infra/terraform/azure-identity`."""
+
+    tenant_id: str = ""
+    client_id: str = ""
+    # Solo para la prueba de extremo a extremo desde local (secreto de horas). En Container Apps,
+    # credencial federada con la identidad gestionada (14 B).
+    client_secret: SecretStr = SecretStr("")
+
+
 class McpSettings(BaseModel):
     """Servidores MCP (fase 6) como resource servers OAuth 2.1 y URLs que usa el agente."""
 
@@ -767,9 +777,16 @@ class McpSettings(BaseModel):
         "refunds": "http://127.0.0.1:8103/mcp",
     }
     gateway_url: str = "http://127.0.0.1:8100/mcp"
-    # Token por servidor en el gateway: "dev" (emisor local, solo ENVIRONMENT=local) o "gcp"
-    # (`signJwt` con la cuenta de servicio `signer_service_account`, fase 6.G2).
-    exchanger: Literal["dev", "gcp"] = "dev"
+    # Token por servidor en el gateway: "dev" (emisor local, solo ENVIRONMENT=local), "gcp"
+    # (`signJwt` con la cuenta de servicio `signer_service_account`, fase 6.G2) o "entra" (OBO,
+    # S.6 parte 5).
+    exchanger: Literal["dev", "gcp", "entra"] = "dev"
+    entra: McpEntraSettings = McpEntraSettings()
+    # Del usuario del IdP al cliente de Genaipocs (S.6, parte 5). Entra no lleva el
+    # `customer_id` en el token: con `customer_claim=oid`, el servidor lo busca aquí y, si el
+    # usuario no está, rechaza la llamada. Vacío = el claim ya es el cliente (local, Cognito y
+    # GCP). JSON: MCP__IDENTITY_LINKS='{"<oid>": "cus_1"}'.
+    identity_links: dict[str, str] = {}
     signer_service_account: str = ""
     # Vida del token por servidor: corta, se pide uno nuevo en cada conexión del gateway.
     exchange_ttl_s: int = Field(default=300, ge=60, le=3600)
