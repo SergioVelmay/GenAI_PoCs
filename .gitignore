@@ -34,6 +34,9 @@ data/benchmarks/
 # Valores personales (suscripción, email): se versiona solo la plantilla.
 *.tfvars
 !*.tfvars.example
+# Fase 14 B.1: backend local para arrancar azure-state y para el estado de la 14 A (workspace
+# creditos), que no pasa al backend remoto.
+backend_override.tf
 
 # AWS Emulator (checkpoint G→13.2): claves SigV4 y certificado de cada arranque.
 .aws-emulator/

@@ -68,7 +68,7 @@ run "blob_events_reach_the_indexer_queue_as_cloudevents_without_keys" {
 
   assert {
     condition = (
-      azurerm_eventgrid_system_topic_event_subscription.document_published[0].service_bus_queue_endpoint_id == azurerm_servicebus_queue.knowledge.id
+      azurerm_eventgrid_system_topic_event_subscription.document_published[0].service_bus_queue_id == azurerm_servicebus_queue.knowledge.id
       && azurerm_eventgrid_system_topic_event_subscription.document_published[0].event_delivery_schema == "CloudEventSchemaV1_0"
       && toset(azurerm_eventgrid_system_topic_event_subscription.document_published[0].included_event_types) == toset(["Microsoft.Storage.BlobCreated", "Microsoft.Storage.BlobDeleted"])
     )

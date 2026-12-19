@@ -186,6 +186,18 @@ variable "budget_limit_eur" {
   default     = 100
 }
 
+variable "base_budget_limit_eur" {
+  # Fase 14 B.1: tope de la capa sin coste persistente (checkpoint S→13: 1 € por nube y periodo).
+  # 0 = sin este presupuesto (la 14 A no lo tiene).
+  description = "Presupuesto mensual de lo etiquetado layer=base en la suscripción (0 = no se crea)."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.base_budget_limit_eur >= 0
+    error_message = "base_budget_limit_eur no puede ser negativo."
+  }
+}
+
 variable "budget_alert_thresholds" {
   description = "Porcentajes de gasto real que envían alerta (además de la previsión al 100 %)."
   type        = list(number)
