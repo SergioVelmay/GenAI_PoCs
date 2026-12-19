@@ -49,6 +49,7 @@ resource "azurerm_key_vault" "azureml" {
   resource_group_name        = azurerm_resource_group.main.name
   tenant_id                  = data.azurerm_client_config.current.tenant_id
   sku_name                   = "standard"
+  rbac_authorization_enabled = false # Access policies; en azurerm 5.x hay que decirlo
   purge_protection_enabled   = false
   soft_delete_retention_days = 7
   tags                       = local.tags
