@@ -10,7 +10,8 @@ sesiones. Sin código ni recursos creados. Rama `fase/13-14b-15-coordinacion` (1
 |---|---|---|
 | S→13.1 | `5fcb492` | Accesos comprobados, **cambio del plan** (capa sin coste persistente y crédito de AWS para lo efímero), candidatos por nube, actividades de crédito de AWS y coordinación de sesiones |
 | S→13.2 | `357bf77` | Azure en pago por uso y facturación de GCP reabierta: las tres nubes desbloqueadas |
-| S→13.3 | (este commit) | Lo que deja la 13.1: región `eu-north-1`, actividades que cuentan con Terraform y tope de AWS recalculado a 31 € al mes |
+| S→13.3 | `e09d85f` | Lo que deja la 13.1: región `eu-north-1`, actividades que cuentan con Terraform y tope de AWS recalculado a 31 € al mes |
+| S→13.4 | (este commit) | Lo que deja la 15.1: proyecto de GCP, capa base de coste 0, presupuestos con barrido por Pub/Sub, imágenes en GHCR y dos lecciones de Terraform en GCP |
 
 ## 1. Cómo se reparte el trabajo
 
@@ -185,7 +186,13 @@ como máximo (80 $)**.
    acepta la sesión de `aws login` sin más; estado en S3 (bucket creado por
    `infra/terraform/aws-bootstrap`, cuyo propio estado es local en el worktree); presupuestos en
    bruto de 1 € (capa base) y mensual.
-3. Igual para la 14 B y la 15 cuando su nube esté desbloqueada.
+3. Igual para la 14 B y la 15 cuando su nube esté desbloqueada. **Hecha la 15.1** (PR #41,
+   19-12-2026): proyecto `genaipocs-dev-<sufijo>` vinculado a la facturación (EUR), estado en Cloud
+   Storage (backend `gcs`) y capa base aplicada (128 recursos de coste 0). Presupuestos: mensual de
+   1 € (50, 90 y 100 %) y de la fase de 11 € (10 € efímeros + 1 €, periodo propio hasta el
+   31-03-2027), los dos con aviso por Pub/Sub para el barrido, que al 90 % del de la fase borra toda
+   la capa efímera (descartado desvincular la facturación). Imágenes en **GHCR público**, que Cloud
+   Run lee sin registro propio.
 4. Esta sesión actualiza este doc con lo que decidan las otras (estado de cada nube, crédito y
    actividades) y cierra el checkpoint cuando las tres tengan su capa base.
 
