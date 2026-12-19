@@ -139,7 +139,7 @@ Con un extra instalado (`uv sync --all-packages --extra pii`...), `uv run --no-s
 | S | **Checkpoint de seguridad** (antes de la 13): modelo de amenazas OWASP LLM 2026 y Agentic 2026 con check en la CI, AI Act/RGPD/DORA, identidad del agente, inventario criptográfico, atacante adaptativo con PyRIT y Foundry, huecos baratos, art. 50, tope por conversación e interruptor de parada (S.1–S.6); OBO preparado para la 14 B; siguiente: **13** | ✅ Hecha* | — | `docs/fase-s-seguridad.md` |
 | S→13 | Checkpoint: capa sin coste persistente en las tres nubes (1 € por nube y periodo de facturación; lo efímero, con 10 € por fase en Azure y GCP y 31 € al mes del crédito de AWS), 13, 14 B y 15 en paralelo con una sesión coordinadora y una por nube en su worktree, y actividades de crédito de AWS | En curso | — | `docs/fase-13-s-checkpoint.md` |
 | 13 | Despliegue en AWS con Terraform (ECS/EKS, Lambda, Bedrock, SQS, Aurora, OIDC) en `eu-north-1`: capa base de 1 € y lo efímero con el crédito del plan Free (31 € al mes); 13.1 hecha (PR #40) | En curso | | `docs/plan-fases.md` |
-| 14 B | Despliegue espejo en Azure (ACA/AKS, Functions, Foundry, Service Bus, AI Search), efímero y con 10 € como máximo | | | `docs/plan-fases.md` |
+| 14 B | Despliegue espejo en Azure (ACA/AKS, Functions, Foundry, Service Bus, AI Search): capa base de 1 € y lo efímero con 10 €; 14 B.1 hecha (PR #42) | En curso | | `docs/plan-fases.md` |
 | 15 | Despliegue espejo en GCP (Cloud Run/GKE, Agent Runtime, Pub/Sub, Cloud SQL/AlloyDB, Vector Search): capa base de 1 € y lo efímero con 10 €; 15.1 hecha (PR #41) | En curso | | `docs/plan-fases.md` |
 | 16+ | Extras: MLOps, recomendador, multi-región, FinOps, vLLM, text-to-SQL analítico | | | `docs/plan-fases.md` |
 

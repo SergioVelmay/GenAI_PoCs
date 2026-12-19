@@ -11,7 +11,8 @@ sesiones. Sin código ni recursos creados. Rama `fase/13-14b-15-coordinacion` (1
 | S→13.1 | `5fcb492` | Accesos comprobados, **cambio del plan** (capa sin coste persistente y crédito de AWS para lo efímero), candidatos por nube, actividades de crédito de AWS y coordinación de sesiones |
 | S→13.2 | `357bf77` | Azure en pago por uso y facturación de GCP reabierta: las tres nubes desbloqueadas |
 | S→13.3 | `e09d85f` | Lo que deja la 13.1: región `eu-north-1`, actividades que cuentan con Terraform y tope de AWS recalculado a 31 € al mes |
-| S→13.4 | (este commit) | Lo que deja la 15.1: proyecto de GCP, capa base de coste 0, presupuestos con barrido por Pub/Sub, imágenes en GHCR y dos lecciones de Terraform en GCP |
+| S→13.4 | `4794930` | Lo que deja la 15.1: proyecto de GCP, capa base de coste 0, presupuestos con barrido por Pub/Sub, imágenes en GHCR y dos lecciones de Terraform en GCP |
+| S→13.5 | (este commit) | Lo que deja la 14 B.1: capa base de Azure, dos presupuestos (fase y capa base por etiqueta), sin servicios gratis de 12 meses, MFA para escribir en ARM y estado local de la 14 A al fusionar |
 
 ## 1. Cómo se reparte el trabajo
 
@@ -123,7 +124,7 @@ Punto de partida para cada sesión, no una lista cerrada.
 | Nube | Persistente sin coste (1 €) | Efímero | Antes de empezar |
 |---|---|---|---|
 | AWS | IAM y OIDC de la CI, Budgets, Lambda, SQS/SNS, EventBridge, Step Functions, DynamoDB, S3 + S3 Vectors (céntimos), Cognito Lite, Bedrock por token (Nova) | Aurora Serverless v2, ECS Fargate, EKS, AgentCore, MSK Serverless, API Gateway + WAF **Decidido en la 13.1:** `eu-north-1`, sin funciones avanzadas ni Organizations (el repo pasa de `eu-west-1` a `eu-north-1`). En esa región **no hay** rerank de Bedrock ni Bedrock Data Automation: diferencia de paridad |
-| Azure | Managed Identity, Entra ID, presupuesto, Container Apps y Functions Flex (escalan a cero), Service Bus Basic, Key Vault, App Configuration Free, Language F0, Cosmos DB con capa gratuita, Log Analytics con tope diario, Foundry por token | AI Search Basic, PostgreSQL Flexible, AKS, APIM, Front Door | Pago por uso activo; comprobar si la suscripción sigue dentro de los 12 meses gratis (AI Search Free y PostgreSQL B1ms) |
+| Azure | Managed Identity, Entra ID, presupuesto, Container Apps y Functions Flex (escalan a cero), Service Bus Basic, Key Vault, App Configuration Free, Language F0, Cosmos DB con capa gratuita (aprovisionado a 1.000 RU/s: en serverless no existe), Log Analytics con tope diario, Foundry por token | AI Search Basic, PostgreSQL Flexible, AKS, APIM, Front Door, alertas de log (~0,85 €/mes: casi todo el euro, así que solo en las sesiones efímeras) | **Comprobado en la 14 B.1:** `PayAsYouGo` **sin** servicios gratis de 12 meses, así que PostgreSQL B1ms y AI Search son efímeros |
 | GCP | Proyecto, WIF de la CI, presupuesto, Cloud Run y Cloud Run functions, Pub/Sub, Firestore, Secret Manager, Scheduler, Artifact Registry (menos de 0,5 GB), Gemini Flash-Lite por token | Cloud SQL o AlloyDB, Agent Retrieval, GKE, Managed Kafka, RAG Engine | Facturación reabierta (la capa Always Free solo funciona con facturación activa) |
 
 **Modelos de Bedrock en `eu-north-1`** (comprobado el 19-12-2026 con `list-inference-profiles`):
@@ -193,6 +194,16 @@ como máximo (80 $)**.
    31-03-2027), los dos con aviso por Pub/Sub para el barrido, que al 90 % del de la fase borra toda
    la capa efímera (descartado desvincular la facturación). Imágenes en **GHCR público**, que Cloud
    Run lee sin registro propio.
+   **Hecha la 14 B.1** (PR #42, 19-12-2026): capa base aplicada en la suscripción personal, estado
+   remoto en una cuenta de Storage (módulo `infra/terraform/azure-state`), `azurerm` 4.81 → 5.16 (en
+   la 5.x el proveedor ya no registra los *resource providers*: lista explícita) e instancia CAF
+   `002` (los nombres globales con `001` siguen ocupados por la capa base de la 14 A). **Dos
+   presupuestos:** el de la fase (10 €, grupo de recursos, el que lee el barrido) y el de la capa
+   base (1 €, suscripción, filtrado por la etiqueta `layer = base`), con avisos al 50, 90 y 100 %.
+   Es el patrón para las tres nubes: la 13 ya filtra por `layer = base`.
+   **Al fusionar la PR #42**, la carpeta principal (estado local de la 14 A, workspace `creditos`)
+   necesita un `backend_override.tf` con `backend "local" {}` antes de cualquier `terraform`
+   (detalle en `docs/fase-14-b-azure-personal.md`).
 4. Esta sesión actualiza este doc con lo que decidan las otras (estado de cada nube, crédito y
    actividades) y cierra el checkpoint cuando las tres tengan su capa base.
 
