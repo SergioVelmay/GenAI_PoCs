@@ -727,3 +727,12 @@ Coste estimado: ~0 $. Bedrock Prompt Management no cobra por guardar prompts (so
 - [ ] **Firma de imágenes** (S.6, LLM04 y ASI04): firmar las imágenes al publicarlas en el registro de la 13 (y verificarlo al desplegar).
 - [ ] **Coste real de las partes 3 y 4 de la S.5** (sin coste, pasadas 24–48 h): confirmar en Cost Management el medidor de evaluaciones de riesgo y seguridad del 17-12-2026 (estimado: ~1,88 € en la parte 3 y ~2,2 € en la parte 4, con el precio publicado en 2025) y anotarlo en la [S.5](fase-s-seguridad.md#s5--atacante-adaptativo-de-varios-turnos).
 - [ ] **Tareas humanas** (S.2): designar a quién le toca notificar a cada regulador ([runbook](runbook-incidentes.md#notificacion-reguladores)), un plan de formación para quien aprueba (art. 4 del AI Act) y revisar con alguien de cumplimiento el mapa de la [S.2](fase-s-seguridad.md#s2--si-genaipocs-fuera-una-entidad-financiera).
+
+<a id="coordinacion-13-14b-15"></a>
+
+## Checkpoint S→13 · Capa sin coste en las tres nubes ([doc](fase-13-s-checkpoint.md))
+
+- [x] **Azure a pago por uso** (tarea de Sergio, en el portal). **Hecho el 19-12-2026:** suscripción nueva de pago por uso (Microsoft Customer Agreement), sin límite de gasto. Queda para la 14 B: leer en Cost Management el periodo de facturación y si quedan servicios de los 12 meses gratis.
+- [x] **GCP con facturación reabierta** (tarea de Sergio, en la consola). **Hecho el 19-12-2026:** cuenta de 2018 reabierta (EUR). El proyecto se crea en la 15.
+- [ ] **Actividades de crédito de AWS** (con confirmación, en la 13; **presupuesto hecho en la 13.1**, cuenta aunque se cree con Terraform; quedan): tabla de DynamoDB, web app con Lambda y base de datos Aurora o RDS, 20 $ cada una ([tabla](fase-13-s-checkpoint.md#creditos-aws)); después de cada una, `aws freetier list-account-activities` y recalcular el tope mensual de lo efímero.
+- [ ] **¿Cubre el crédito de AWS a Claude en Bedrock?** (en la 13, céntimos; la primera invocación acepta el EULA de Anthropic: pedir confirmación): se vende por Marketplace; mirar Cost Explorer al día siguiente.
