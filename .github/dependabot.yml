@@ -32,6 +32,12 @@ updates:
       - /infra/local/aws-emulator
     schedule:
       interval: monthly
+    # La versión de Python la fija el repo (`.python-version`, uv.lock): Dependabot sube el digest
+    # y los parches de 3.12, pero no cambia de versión (la PR #35 subía a 3.15 y las imágenes no
+    # encontraban un 3.12). Pasar a otra versión es una decisión con su eval (plan-fases.md).
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       docker:
         patterns: ["*"]

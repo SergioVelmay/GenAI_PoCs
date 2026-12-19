@@ -593,6 +593,10 @@ efímero y con un máximo de 10 € ([presupuesto](#presupuesto-despliegues)).
 - **Repaso final** (del checkpoint 12→13): casos contados con el método STAR, fine-tuning frente a
   RAG, multimodal, FinOps y un ejercicio práctico de presentación de la arquitectura. OWASP LLM Top
   10 y EU AI Act pasan a la [fase S](#fase-s) (13-12-2026).
+- **Pasar a Python 3.13 o superior** (de la PR #35 de Dependabot, 19-12-2026): hoy el repo fija 3.12
+  (`.python-version`, `uv.lock` y las imágenes). Subir exige rehacer el lock, comprobar que todas
+  las dependencias (frameworks de agentes, PyRIT, Presidio, ragas) publican ruedas para la versión
+  nueva y pasar la CI y los gates de evals; Dependabot ya no lo propone por su cuenta.
 - **Fatiga del aprobador** (de la S.1, ASI09): medir aprobaciones por revisor y hora en la espera
   humana y avisar cuando una persona aprueba demasiado rápido o demasiado seguido.
 - **Sabor `managedagents`** (de la 7.G5): la Managed Agents API (Antigravity) como décimo sabor,
