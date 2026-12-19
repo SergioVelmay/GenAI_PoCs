@@ -259,7 +259,7 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
 - **Capa sin coste persistente** (**cambio del plan**, checkpoint S→13, 19-12-2026): en las tres
   cuentas personales puede quedarse levantado lo que cueste céntimos, con **1 € por nube y periodo
   de facturación**; lo demás sigue efímero con su tope (10 € por fase en Azure y GCP; en AWS, el
-  crédito del plan Free con **25 € al mes**). Las tres fases avanzan en paralelo, una sesión por
+  crédito del plan Free con **31 € al mes**, recalculado con el crédito restante). Las tres fases avanzan en paralelo, una sesión por
   nube en su worktree y una sesión coordinadora. Detalle en
   [fase-13-s-checkpoint.md](fase-13-s-checkpoint.md).
 - **Política de limpieza con Terraform** para todo lo que no sea gratuito o no tenga coste 0. Se
@@ -448,7 +448,10 @@ máximo de 10 € ([presupuesto](#presupuesto-despliegues)). Va después de la 1
     **CodeBuild `buildspec.yml`**, para comparar con Bicep y Azure Pipelines.
 - **Entregables:** infraestructura reproducible y pipeline de despliegue con gates de evals.
 - **Cubre:** CI/CD, equivalencia de nubes (AWS) y producción.
-- **Primera decisión de la fase** (checkpoint G→13 B, 27-11-2026): la cuenta de AWS de Sergio es
+- **Primera decisión de la fase: decidida en la 13.1 (19-12-2026)**: `eu-north-1`, sin funciones
+  avanzadas ni Organizations; el repo pasa de `eu-west-1` a `eu-north-1`; allí no hay rerank de
+  Bedrock ni Bedrock Data Automation ([checkpoint S→13](fase-13-s-checkpoint.md)). Contexto
+  (checkpoint G→13 B, 27-11-2026): la cuenta de AWS de Sergio es
   de la **nueva experiencia** (proyecto en `eu-north-1`, sin root ni Identity Center, plan Free con
   crédito hasta el 04-04-2027). Antes de proponer subfases, comprobar en `eu-north-1` Claude Haiku
   4.5, Knowledge Bases, S3 Vectors y AgentCore, y si el proveedor de Terraform acepta las

@@ -8,7 +8,9 @@ sesiones. Sin código ni recursos creados. Rama `fase/13-14b-15-coordinacion` (1
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| S→13.1 | (este commit) | Accesos comprobados, **cambio del plan** (capa sin coste persistente y crédito de AWS para lo efímero), candidatos por nube, actividades de crédito de AWS y coordinación de sesiones |
+| S→13.1 | `5fcb492` | Accesos comprobados, **cambio del plan** (capa sin coste persistente y crédito de AWS para lo efímero), candidatos por nube, actividades de crédito de AWS y coordinación de sesiones |
+| S→13.2 | `357bf77` | Azure en pago por uso y facturación de GCP reabierta: las tres nubes desbloqueadas |
+| S→13.3 | (este commit) | Lo que deja la 13.1: región `eu-north-1`, actividades que cuentan con Terraform y tope de AWS recalculado a 31 € al mes |
 
 ## 1. Cómo se reparte el trabajo
 
@@ -80,7 +82,7 @@ Decidido el 19-12-2026. Sustituye en parte al [presupuesto de las fases 13–15]
 | Capa | AWS (13) | Azure (14 B) | GCP (15) |
 |---|---|---|---|
 | **Sin coste, persistente** | 1 € por periodo de facturación | 1 € por periodo de facturación | 1 € por periodo de facturación |
-| **Efímera** (se crea, se prueba y se destruye en la sesión) | Crédito del plan Free: **25 € al mes** como tope | 10 € por fase (sin cambios) | 10 € por fase (sin cambios) |
+| **Efímera** (se crea, se prueba y se destruye en la sesión) | Crédito del plan Free: **31 € al mes** como tope (25 € hasta el recálculo del 19-12-2026) | 10 € por fase (sin cambios) | 10 € por fase (sin cambios) |
 | Periodo de facturación | Mes natural (el actual acaba el 31-12-2026) | Se lee en Cost Management al reactivarla | Mes natural (el actual acaba el 31-12-2026) |
 
 - **Qué cambia:** hasta ahora nada se quedaba levantado entre sesiones. Ahora sí puede quedarse lo
@@ -89,12 +91,16 @@ Decidido el 19-12-2026. Sustituye en parte al [presupuesto de las fases 13–15]
 - **Cada nuevo periodo:** se renueva 1 € y se revisa con lo medido en el anterior.
 - **AWS mide en bruto:** el tope de 1 € cuenta lo que consume del crédito, aunque no se pague con
   la tarjeta (como ya hacía el presupuesto de GCP).
-- **Por qué 25 € al mes en AWS:** el crédito se reparte entre los meses que quedan hasta el
+- **Por qué 31 € al mes en AWS:** el crédito se reparte entre los meses que quedan hasta el
   04-04-2027 (unos 3,5), con margen. Agotarlo antes de tiempo **suspende la cuenta** (el plan Free
   no cobra a la tarjeta: al acabar el crédito o el plazo, hay 90 días para pasar a Paid). Si el
   crédito crece con las [actividades](#creditos-aws), el tope mensual se recalcula aquí con
   `aws freetier get-account-plan-state` (crédito restante ÷ meses que quedan, menos un 15 % de
   margen).
+- **Recálculo del 19-12-2026** (tras la actividad del presupuesto, 13.1): con el crédito restante,
+  106 días hasta el 04-04-2027 (3,5 meses), 1 $ = 0,91 € (tipo del repo, 08-12-2026) y un 15 % de
+  margen, salen **31 € al mes** (antes, 25 €). El presupuesto mensual en bruto de la 13 sube a 32 €
+  (31 € efímeros + 1 € de la capa base).
 
 ## 4. Criterio de "sin coste" (igual en las tres nubes)
 
@@ -115,7 +121,7 @@ Punto de partida para cada sesión, no una lista cerrada.
 
 | Nube | Persistente sin coste (1 €) | Efímero | Antes de empezar |
 |---|---|---|---|
-| AWS | IAM y OIDC de la CI, Budgets, Lambda, SQS/SNS, EventBridge, Step Functions, DynamoDB, S3 + S3 Vectors (céntimos), Cognito Lite, Bedrock por token (Nova) | Aurora Serverless v2, ECS Fargate, EKS, AgentCore, MSK Serverless, API Gateway + WAF | Decidir la región (`eu-north-1`, la del proyecto) y el tipo de cuenta, la [primera decisión de la 13](plan-fases.md#fase-13--despliegue-en-aws-nube-principal-de-genaipocs) |
+| AWS | IAM y OIDC de la CI, Budgets, Lambda, SQS/SNS, EventBridge, Step Functions, DynamoDB, S3 + S3 Vectors (céntimos), Cognito Lite, Bedrock por token (Nova) | Aurora Serverless v2, ECS Fargate, EKS, AgentCore, MSK Serverless, API Gateway + WAF **Decidido en la 13.1:** `eu-north-1`, sin funciones avanzadas ni Organizations (el repo pasa de `eu-west-1` a `eu-north-1`). En esa región **no hay** rerank de Bedrock ni Bedrock Data Automation: diferencia de paridad |
 | Azure | Managed Identity, Entra ID, presupuesto, Container Apps y Functions Flex (escalan a cero), Service Bus Basic, Key Vault, App Configuration Free, Language F0, Cosmos DB con capa gratuita, Log Analytics con tope diario, Foundry por token | AI Search Basic, PostgreSQL Flexible, AKS, APIM, Front Door | Pago por uso activo; comprobar si la suscripción sigue dentro de los 12 meses gratis (AI Search Free y PostgreSQL B1ms) |
 | GCP | Proyecto, WIF de la CI, presupuesto, Cloud Run y Cloud Run functions, Pub/Sub, Firestore, Secret Manager, Scheduler, Artifact Registry (menos de 0,5 GB), Gemini Flash-Lite por token | Cloud SQL o AlloyDB, Agent Retrieval, GKE, Managed Kafka, RAG Engine | Facturación reabierta (la capa Always Free solo funciona con facturación activa) |
 
@@ -164,8 +170,9 @@ como máximo (80 $)**.
   `apply` y comprueba después el estado de la actividad (`list-account-activities`). Lo que no
   necesite la fase se crea y se borra solo por el crédito (20 $ por céntimos), siempre con
   confirmación.
-- **No se sabe todavía** si AWS da por hecha la actividad cuando el recurso se crea con Terraform y
-  no desde la consola guiada: se comprueba con la primera, el presupuesto.
+- **Cuentan aunque se creen con Terraform** (comprobado en la 13.1, 19-12-2026): el presupuesto de
+  `infra/terraform/aws` pasó la actividad a `COMPLETED` en minutos, sin la consola guiada. Quedan 3
+  útiles: DynamoDB, Lambda y Aurora o RDS.
 - Cuando el crédito suba, se recalcula el tope mensual de la [capa efímera](#presupuesto).
 
 ## 8. Siguientes pasos
@@ -174,7 +181,10 @@ como máximo (80 $)**.
 2. Sesión de la 13: `git worktree add ../GenAI_PoCs-13 -b fase/13 origin/main`, abrir Claude Code en
    esa carpeta y arrancar con `iniciar-fase` (fase 13 con este doc como alcance). Primera subfase:
    decisión de región y cuenta, presupuesto (actividad de crédito), backend remoto y red de
-   seguridad.
+   seguridad. **Hecha la 13.1** (PR #40): `eu-north-1` sin Organizations; Terraform (proveedor 6.75)
+   acepta la sesión de `aws login` sin más; estado en S3 (bucket creado por
+   `infra/terraform/aws-bootstrap`, cuyo propio estado es local en el worktree); presupuestos en
+   bruto de 1 € (capa base) y mensual.
 3. Igual para la 14 B y la 15 cuando su nube esté desbloqueada.
 4. Esta sesión actualiza este doc con lo que decidan las otras (estado de cada nube, crédito y
    actividades) y cierra el checkpoint cuando las tres tengan su capa base.
