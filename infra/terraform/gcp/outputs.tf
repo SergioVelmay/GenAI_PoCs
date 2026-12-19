@@ -17,6 +17,19 @@ output "ci_workload_identity_provider" {
   value       = var.ci_federation_enabled ? google_iam_workload_identity_pool_provider.github[0].name : null
 }
 
+output "budget_alerts_topic" {
+  description = "Tema de los avisos de los presupuestos (15.1): lo lee el barrido (15.2)."
+  value       = google_pubsub_topic.budget_alerts.id
+}
+
+output "budgets" {
+  description = "Presupuestos del proyecto: mensual (capa sin coste) y de la fase (periodo propio)."
+  value = {
+    monthly = google_billing_budget.monthly.display_name
+    phase   = var.phase_budget == null ? null : google_billing_budget.phase[0].display_name
+  }
+}
+
 output "knowledge_topic" {
   description = "INDEXER__TOPIC con INDEXER__BROKER=pubsub (la suscripción es <tema>.worker)."
   value       = google_pubsub_topic.knowledge.name
