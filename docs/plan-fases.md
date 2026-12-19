@@ -541,6 +541,13 @@ efímero y con un máximo de 10 € ([presupuesto](#presupuesto-despliegues)).
   autenticación IAM, Agent Retrieval (antes Vector Search; efímero), Memorystore, Cloud Armor,
   Workload Identity Federation en la CI (ya en `infra/terraform/gcp/identity.tf`).
 - **Entregables:** despliegue espejo y columna GCP de la chuleta validada con lo desplegado.
+- **Cambio del plan** (19-12-2026, al iniciar la fase con el alcance del checkpoint S→13): capa sin
+  coste persistente (1 € por mes natural) y capa efímera (10 € por fase), con un presupuesto de la
+  fase de 11 € y periodo propio que vigila el barrido. Estado de Terraform en **Cloud Storage** desde
+  la 15.1; **Firestore** con búsqueda vectorial como base sin coste de los embeddings de Gemini
+  (15.3); imágenes en **GHCR público**, que Cloud Run lee sin registro propio; y el barrido borra
+  toda la capa efímera al 90 % del presupuesto de la fase (se descarta desvincular la facturación).
+  Subfases en [fase-15-gcp.md](fase-15-gcp.md).
 - **Heredado:** los pendientes de GCP de cada subfase `N.G` en
   [pendientes-cloud.md](pendientes-cloud.md). Del checkpoint G→13: Cloud Storage no tiene emulador
   oficial y ningún emulador de GCP sirve para aplicar el Terraform, así que su subida y la IaC solo

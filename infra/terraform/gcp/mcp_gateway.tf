@@ -26,6 +26,9 @@ resource "google_project_iam_custom_role" "mcp_jwt_signer" {
   title       = "Genaipocs: firmar JWT del MCP Gateway"
   description = "Solo iam.serviceAccounts.signJwt (fase 6.G2)."
   permissions = ["iam.serviceAccounts.signJwt"]
+
+  # 15.1: sin esto, en un proyecto nuevo se crea en paralelo con la API de IAM y falla con 403.
+  depends_on = [google_project_service.enabled]
 }
 
 # La cuenta firma como sí misma (en Cloud Run, con su identidad adjunta; fase 15).
