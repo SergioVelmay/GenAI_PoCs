@@ -57,11 +57,19 @@ el estado local.
 | Nube | Sesión de la CLI | Cuenta | Qué falta | |
 |---|---|---|---|---|
 | AWS | Perfil `genaipocs` (`aws login`, `eu-north-1`) | Plan Free activo con crédito hasta el 04-04-2027 | Nada para empezar | ✅ |
-| Azure | Perfil `.azure-genaipocs`, cuenta personal | Suscripción `Disabled` (prueba gratuita caducada) | Sergio la pasa a **pago por uso** en el portal (tarjeta y condiciones) | ❌ |
-| GCP | Perfil `.gcloud-genaipocs`, cuenta personal | Cuenta de facturación cerrada (EUR) y sin proyectos | Sergio **reabre la facturación** en la consola; después, proyecto `genaipocs-dev-<sufijo>` | ❌ |
+| Azure | Perfil `.azure-genaipocs`, cuenta personal | Suscripción nueva de **pago por uso** (`PayAsYouGo_2014-09-01`, cuenta Microsoft Customer Agreement), `Enabled`, sin límite de gasto y vacía; la antigua deshabilitada ya no aparece | Nada para empezar (el ID, solo en `terraform.tfvars`, ignorado) | ✅ |
+| GCP | Perfil `.gcloud-genaipocs`, cuenta personal | Cuenta de facturación de 2018 **reabierta** (EUR) con tarjeta nueva, sin proyectos | Crear el proyecto `genaipocs-dev-<sufijo>` (con confirmación, en la 15) | ✅ |
 
-Azure y GCP no admiten crear nada hasta ese paso, que solo puede dar Sergio (acepta condiciones de
-pago). Mientras, la sesión de la 13 puede arrancar.
+Al principio, Azure (suscripción `Disabled`) y GCP (facturación cerrada) no admitían crear nada.
+Sergio los activó el mismo 19-12-2026: los dos pasos exigen tarjeta y aceptar condiciones de pago
+y no tienen comando de CLI. Lo que se aprendió:
+
+- **Azure:** la prueba caducada no se actualizó; queda una suscripción nueva de pago por uso. En
+  pago por uso no hay límite de gasto: el presupuesto solo avisa, y por eso cuentan el barrido y la
+  acción al 90 %.
+- **GCP:** la consola oculta las cuentas cerradas en la lista. Se abre por enlace directo
+  (`console.cloud.google.com/billing/<id>`) y el botón de reabrir está en la barra de acciones o en
+  la descripción general, no en el aviso de "cuenta cerrada". Añadir la tarjeta no basta.
 
 ## 3. Presupuesto (cambio del plan)
 
@@ -162,7 +170,7 @@ como máximo (80 $)**.
 
 ## 8. Siguientes pasos
 
-1. Sergio pasa Azure a pago por uso y reabre la facturación de GCP (ver [pendientes](pendientes-cloud.md#coordinacion-13-14b-15)).
+1. ~~Sergio pasa Azure a pago por uso y reabre la facturación de GCP~~ (hecho el 19-12-2026).
 2. Sesión de la 13: `git worktree add ../GenAI_PoCs-13 -b fase/13 origin/main`, abrir Claude Code en
    esa carpeta y arrancar con `iniciar-fase` (fase 13 con este doc como alcance). Primera subfase:
    decisión de región y cuenta, presupuesto (actividad de crédito), backend remoto y red de

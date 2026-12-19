@@ -732,7 +732,7 @@ Coste estimado: ~0 $. Bedrock Prompt Management no cobra por guardar prompts (so
 
 ## Checkpoint S→13 · Capa sin coste en las tres nubes ([doc](fase-13-s-checkpoint.md))
 
-- [ ] **Azure a pago por uso** (tarea de Sergio, en el portal): la suscripción personal sigue `Disabled` desde la prueba gratuita (comprobado el 19-12-2026). Sin esto, la 14 B no puede crear nada. Después, leer en Cost Management el periodo de facturación y si quedan servicios de los 12 meses gratis.
-- [ ] **GCP con facturación reabierta** (tarea de Sergio, en la consola): la cuenta de facturación está cerrada y no hay proyectos (comprobado el 19-12-2026). La capa Always Free solo funciona con facturación activa.
+- [x] **Azure a pago por uso** (tarea de Sergio, en el portal). **Hecho el 19-12-2026:** suscripción nueva de pago por uso (Microsoft Customer Agreement), sin límite de gasto. Queda para la 14 B: leer en Cost Management el periodo de facturación y si quedan servicios de los 12 meses gratis.
+- [x] **GCP con facturación reabierta** (tarea de Sergio, en la consola). **Hecho el 19-12-2026:** cuenta de 2018 reabierta (EUR). El proyecto se crea en la 15.
 - [ ] **Actividades de crédito de AWS** (con confirmación, en la 13): presupuesto, tabla de DynamoDB, web app con Lambda y base de datos Aurora o RDS, 20 $ cada una ([tabla](fase-13-s-checkpoint.md#creditos-aws)); después de cada una, `aws freetier list-account-activities` y recalcular el tope mensual de lo efímero.
 - [ ] **¿Cubre el crédito de AWS a Claude en Bedrock?** (en la 13, céntimos; la primera invocación acepta el EULA de Anthropic: pedir confirmación): se vende por Marketplace; mirar Cost Explorer al día siguiente.
