@@ -1,0 +1,10 @@
+# Fase 13.1: copiar a terraform.tfvars (ignorado por Git) y rellenar.
+profile      = "genaipocs"        # aws login --region eu-north-1 --profile genaipocs
+budget_email = "<tu-correo>"      # recibe las alertas de los presupuestos (50, 90 y 100 % y previsión)
+
+# Presupuestos en bruto (checkpoint S→13): 1 € de capa base + 25 € de capa efímera al mes.
+# budget_limit_eur      = 26
+# base_budget_limit_eur = 1
+
+# Segundo apply, cuando AWS ya haya visto la etiqueta layer (hasta 24 h tras el primero):
+# cost_allocation_tags_enabled = true

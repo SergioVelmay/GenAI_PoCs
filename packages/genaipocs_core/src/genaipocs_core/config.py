@@ -85,7 +85,7 @@ class AzureOpenAISettings(BaseModel):
 
 
 class BedrockSettings(BaseModel):
-    region: str = "eu-west-1"
+    region: str = "eu-north-1"
     profile: str | None = None
     chat_model_id: str = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
     cheap_chat_model_id: str = "eu.amazon.nova-lite-v1:0"
@@ -240,7 +240,7 @@ class PostgresSettings(BaseModel):
     # `prefer` = lo de libpq por defecto (Docker sin TLS). Con token, `require` o `verify-full`.
     ssl: Literal["prefer", "require", "verify-full"] = "prefer"
     ssl_root_cert: str = ""  # CA para `verify-full` (RDS y AlloyDB firman con CA propias)
-    aws_region: str = "eu-west-1"  # Firma del token IAM de RDS
+    aws_region: str = "eu-north-1"  # Firma del token IAM de RDS
     aws_profile: str = ""
     # Índice ANN de `knowledge_chunks` (scripts/provision_vector_index.py); fija los parámetros
     # de sesión de PgRetrieval: hnsw (pgvector, Aurora), diskann (Flexible Server), scann (AlloyDB).
@@ -384,7 +384,7 @@ class TelemetrySettings(BaseModel):
 
 
 class SqsSettings(BaseModel):
-    region: str = "eu-west-1"
+    region: str = "eu-north-1"
     profile: str | None = None
     # Solo en local (ElasticMQ). Vacío = AWS real con credenciales del perfil/rol IAM.
     endpoint_url: str | None = None
@@ -415,7 +415,7 @@ class KafkaSettings(BaseModel):
     # OAUTHBEARER sin claves (3.P7): token de Entra ID (Event Hubs), firma IAM de MSK o token de
     # Google (Managed Kafka). Vacío con PLAIN.
     oauth_provider: Literal["", "azure", "aws", "gcp"] = ""
-    aws_region: str = "eu-west-1"
+    aws_region: str = "eu-north-1"
     aws_profile: str | None = None
     # GCP con ADC de usuario: el correo de quien se conecta (con cuenta de servicio, vacío).
     gcp_principal: str = ""
@@ -454,7 +454,7 @@ class CosmosSettings(BaseModel):
 
 
 class S3VectorsSettings(BaseModel):
-    region: str = "eu-west-1"
+    region: str = "eu-north-1"
     profile: str | None = None
     bucket_name: str = "genaipocs-knowledge-vectors"
     index_name: str = "knowledge"
@@ -623,7 +623,7 @@ class DocumentsSettings(BaseModel):
     # Única carpeta que el origen `file://` puede leer (los mensajes vienen de una cola).
     local_root: Path = Path("data/documents")
     # AWS (origen S3 y Bedrock Data Automation): región y perfil compartidos.
-    aws_region: str = "eu-west-1"
+    aws_region: str = "eu-north-1"
     aws_profile: str | None = None
     s3_bucket: str = ""
     blob_account_url: str = ""  # https://<cuenta>.blob.core.windows.net (Entra ID)
@@ -664,7 +664,7 @@ class AzureManagedIngestionSettings(BaseModel):
 class BedrockKnowledgeBaseSettings(BaseModel):
     """Carril A en AWS: Knowledge Base que sincroniza desde S3 hacia S3 Vectors."""
 
-    region: str = "eu-west-1"
+    region: str = "eu-north-1"
     profile: str | None = None
     docs_bucket: str = ""
     knowledge_base_id: str = ""
@@ -881,7 +881,7 @@ class ComprehendSettings(BaseModel):
     Terraform). 0,0001 $ por 100 caracteres con un mínimo de 300 por llamada; 5 M de caracteres
     al mes gratis durante 12 meses."""
 
-    region: str = "eu-west-1"
+    region: str = "eu-north-1"
     profile: str | None = None
     # Confianza mínima, como `AZURE_LANGUAGE__MIN_SCORE` (se calibra en la nube).
     min_score: float = Field(default=0.8, ge=0.0, le=1.0)
@@ -890,7 +890,7 @@ class ComprehendSettings(BaseModel):
 
 
 class BedrockGuardrailSettings(BaseModel):
-    region: str = "eu-west-1"
+    region: str = "eu-north-1"
     profile: str | None = None
     guardrail_id: str = ""
     version: str = "DRAFT"

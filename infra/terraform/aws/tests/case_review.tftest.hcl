@@ -23,15 +23,15 @@ mock_provider "aws" {
   mock_resource "aws_sqs_queue" {
     override_during = plan
     defaults = {
-      arn = "arn:aws:sqs:eu-west-1:000000000000:mock"
-      url = "https://sqs.eu-west-1.amazonaws.com/000000000000/mock"
+      arn = "arn:aws:sqs:eu-north-1:000000000000:mock"
+      url = "https://sqs.eu-north-1.amazonaws.com/000000000000/mock"
     }
   }
 
   mock_resource "aws_cloudwatch_log_group" {
     override_during = plan
     defaults = {
-      arn = "arn:aws:logs:eu-west-1:000000000000:log-group:/aws/vendedlogs/states/mock"
+      arn = "arn:aws:logs:eu-north-1:000000000000:log-group:/aws/vendedlogs/states/mock"
     }
   }
 
@@ -45,7 +45,7 @@ mock_provider "aws" {
   mock_resource "aws_sfn_state_machine" {
     override_during = plan
     defaults = {
-      arn = "arn:aws:states:eu-west-1:000000000000:stateMachine:mock"
+      arn = "arn:aws:states:eu-north-1:000000000000:stateMachine:mock"
     }
   }
 }

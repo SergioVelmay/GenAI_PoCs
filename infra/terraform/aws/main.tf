@@ -110,23 +110,58 @@ resource "aws_iam_policy" "indexer_worker" {
 
 # ---------- Guardarraíl de coste ----------
 
-resource "aws_budgets_budget" "monthly" {
+# Fase 13.1 (checkpoint S→13): dos presupuestos mensuales, los dos en BRUTO.
+#
+#   monthly  todo el gasto: 1 € de la capa base + 25 € de la efímera (crédito del plan Free).
+#            Es el que leerá el barrido (13.3) para borrar la capa efímera por encima del umbral.
+#   base     solo lo etiquetado layer = base: el 1 € por periodo de la capa sin coste persistente.
+#
+# En bruto (include_credit = false): con el plan Free, el crédito deja el coste neto en 0 y las
+# alertas no saltarían nunca; agotar el crédito suspende la cuenta. Mismo criterio que el
+# presupuesto de GCP (EXCLUDE_ALL_CREDITS). AWS Budgets es gratis (sin acciones) y solo admite
+# USD: los topes se fijan en euros y se convierten (14 A.4).
+
+locals {
+  budgets = {
+    monthly = { limit_eur = var.budget_limit_eur, cost_filters = {} }
+    base    = { limit_eur = var.base_budget_limit_eur, cost_filters = { TagKeyValue = ["user:layer$base"] } }
+  }
+}
+
+resource "aws_budgets_budget" "this" {
+  for_each = local.budgets
+
   # Explícito (en AWS es el mismo valor que pone el provider): sin él, con
   # skip_requesting_account_id (tests-emulator, G→13.3) la API recibe un accountId vacío.
-  account_id  = data.aws_caller_identity.current.account_id
-  name        = "${local.name}-monthly"
-  budget_type = "COST"
-  # AWS Budgets solo admite USD: el tope se fija en euros y se convierte (14 A.4).
-  limit_amount = format("%.2f", var.budget_limit_eur / var.eur_per_usd)
+  account_id   = data.aws_caller_identity.current.account_id
+  name         = "${local.name}-${each.key}"
+  budget_type  = "COST"
+  limit_amount = format("%.2f", each.value.limit_eur / var.eur_per_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
-  notification {
-    comparison_operator        = "GREATER_THAN"
-    threshold                  = 50
-    threshold_type             = "PERCENTAGE"
-    notification_type          = "ACTUAL"
-    subscriber_email_addresses = [var.budget_email]
+  cost_types {
+    include_credit = false
+    include_refund = false
+  }
+
+  dynamic "cost_filter" {
+    for_each = each.value.cost_filters
+    content {
+      name   = cost_filter.key
+      values = cost_filter.value
+    }
+  }
+
+  dynamic "notification" {
+    for_each = toset(var.budget_alert_thresholds)
+    content {
+      comparison_operator        = "GREATER_THAN"
+      threshold                  = notification.value
+      threshold_type             = "PERCENTAGE"
+      notification_type          = "ACTUAL"
+      subscriber_email_addresses = [var.budget_email]
+    }
   }
 
   notification {
@@ -136,4 +171,13 @@ resource "aws_budgets_budget" "monthly" {
     notification_type          = "FORECASTED"
     subscriber_email_addresses = [var.budget_email]
   }
+}
+
+# El filtro por etiqueta del presupuesto base solo ve gasto con `layer` activada como etiqueta de
+# asignación de costes, y AWS solo deja activarla cuando ya la ha visto en algún recurso (hasta
+# 24 h después del primer apply). Gratis; se activa en un segundo apply.
+resource "aws_ce_cost_allocation_tag" "layer" {
+  count   = var.cost_allocation_tags_enabled ? 1 : 0
+  tag_key = "layer"
+  status  = "Active"
 }
