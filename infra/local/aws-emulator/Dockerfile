@@ -4,7 +4,7 @@
 #
 # Versión fijada: sale una release cada ~2 h y un parche puede cambiar respuestas. Subirla es un
 # cambio deliberado (versiones publicadas: .../LTS/versions.json; fidelidad: releases de GitHub).
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:383fd7bb58eba4f004be4b99b5fd7fb5fe81906b9c85ff587b8aea1ab7e18e8a
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:138685be79ef19677fccb868f07b3a84c57df58d9a7bef2b9fa1b63af2cf7d72
 
 ARG AWS_EMULATOR_VERSION=1.0.569
 # x86_64 (Windows y la CI). En Arm: aws-emulator-<versión>-1-aarch64.rpm.
