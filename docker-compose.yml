@@ -157,7 +157,7 @@ services:
       - ./infra/local/servicebus/config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
 
   mssql:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2025-latest
     profiles: [servicebus]
     environment:
       ACCEPT_EULA: ${SERVICEBUS_ACCEPT_EULA:-N}
@@ -194,7 +194,7 @@ services:
   # Por defecto arranca con --host=localhost: escucha en el loopback del contenedor y el puerto
   # publicado no llega (comprobado en la 0.G3). Con --host-port=0.0.0.0 escucha en todas.
   pubsub:
-    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:593.0.0-emulators
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.1-emulators
     profiles: [pubsub]
     restart: unless-stopped
     command: >-
@@ -240,7 +240,7 @@ services:
   # repiten contra Redis 8 y contra este. El entrypoint del bundle añade los módulos
   # (--loadmodule) aunque se cambie el comando. Mismo usuario y contraseña que redis-scale.
   valkey-scale:
-    image: valkey/valkey-bundle:9.0.8
+    image: valkey/valkey-bundle:9.2.2
     profiles: [scale]
     restart: unless-stopped
     command:
@@ -476,7 +476,7 @@ services:
   # Los servicios exportan con TELEMETRY__EXPORTER=otlp a 127.0.0.1:4318. Con
   # OTEL_COLLECTOR_EXTRA=otel-collector.langfuse (y el perfil observability) reenvía a Langfuse.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.163.1
+    image: otel/opentelemetry-collector-contrib:0.167.0
     profiles: [telemetry]
     restart: unless-stopped
     command:
@@ -494,7 +494,7 @@ services:
     depends_on: [jaeger]
 
   jaeger:
-    image: jaegertracing/jaeger:2.22.0
+    image: jaegertracing/jaeger:2.23.0
     profiles: [telemetry]
     restart: unless-stopped
     # Almacenamiento en memoria: las trazas se pierden al parar (suficiente en local).
@@ -502,7 +502,7 @@ services:
       - "127.0.0.1:16686:16686"
 
   prometheus:
-    image: prom/prometheus:v3.15.1
+    image: prom/prometheus:v3.17.0
     profiles: [telemetry]
     restart: unless-stopped
     command:
@@ -518,7 +518,7 @@ services:
       - "127.0.0.1:9095:9090"
 
   grafana:
-    image: grafana/grafana:13.2.4
+    image: grafana/grafana:13.4.0
     profiles: [telemetry]
     restart: unless-stopped
     environment:
