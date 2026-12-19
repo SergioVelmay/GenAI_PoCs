@@ -23,6 +23,11 @@ output "account_id" {
   value = data.aws_caller_identity.current.account_id
 }
 
+output "budgets" {
+  description = "Presupuestos mensuales en bruto (13.1): nombre y tope en USD. `monthly` lo leerá el barrido (13.3)."
+  value       = { for key, budget in aws_budgets_budget.this : key => { name = budget.name, limit_usd = budget.limit_amount } }
+}
+
 output "mcp_gateway_url" {
   description = "Valor para MCP__GATEWAY_URL (vacío si el gateway está desactivado)."
   value       = one(aws_bedrockagentcore_gateway.mcp[*].gateway_url)

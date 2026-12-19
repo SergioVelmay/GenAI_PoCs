@@ -22,7 +22,7 @@ mock_provider "aws" {
 variables {
   budget_email          = "alertas@genaipocs.example"
   queue_workers_enabled = true
-  queue_worker_image    = "000000000000.dkr.ecr.eu-west-1.amazonaws.com/genaipocs-orchestrator:test"
+  queue_worker_image    = "000000000000.dkr.ecr.eu-north-1.amazonaws.com/genaipocs-orchestrator:test"
 }
 
 run "worker_role_covers_the_logical_queue_names" {
@@ -30,8 +30,8 @@ run "worker_role_covers_the_logical_queue_names" {
 
   assert {
     condition = toset(data.aws_iam_policy_document.queue_worker_task[0].statement[0].resources) == toset([
-      "arn:aws:sqs:eu-west-1:000000000000:support-emails*",
-      "arn:aws:sqs:eu-west-1:000000000000:case-*",
+      "arn:aws:sqs:eu-north-1:000000000000:support-emails*",
+      "arn:aws:sqs:eu-north-1:000000000000:case-*",
     ])
     error_message = "El worker necesita las colas por su nombre lógico (y sus DLQ), sin prefijo."
   }

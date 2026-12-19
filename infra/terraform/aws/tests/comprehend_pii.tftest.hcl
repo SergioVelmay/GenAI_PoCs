@@ -44,7 +44,7 @@ run "no_agent_roles_means_no_policy" {
   }
 
   assert {
-    condition     = output.comprehend_pii.region == "eu-west-1"
+    condition     = output.comprehend_pii.region == "eu-north-1"
     error_message = "COMPREHEND__REGION sale de la región del módulo."
   }
 }
@@ -55,9 +55,9 @@ run "every_agent_role_gets_only_detect_pii" {
   variables {
     comprehend_pii_enabled  = true
     agentcore_enabled       = true
-    agentcore_container_uri = "000000000000.dkr.ecr.eu-west-1.amazonaws.com/genaipocs-booking:test"
+    agentcore_container_uri = "000000000000.dkr.ecr.eu-north-1.amazonaws.com/genaipocs-booking:test"
     queue_workers_enabled   = true
-    queue_worker_image      = "000000000000.dkr.ecr.eu-west-1.amazonaws.com/genaipocs-orchestrator:test"
+    queue_worker_image      = "000000000000.dkr.ecr.eu-north-1.amazonaws.com/genaipocs-orchestrator:test"
   }
 
   assert {

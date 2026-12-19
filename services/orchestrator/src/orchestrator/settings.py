@@ -38,7 +38,7 @@ class OrchestratorSettings(BaseSettings):
     # Consola de operaciones (9.P4): devolver la decisión a la espera con SLA de cada nube.
     # AWS: SendTaskSuccess con las credenciales del entorno (rol con la política case-reviewer);
     # el endpoint, solo para el AWS Emulator.
-    review_aws_region: str = "eu-west-1"
+    review_aws_region: str = "eu-north-1"
     review_aws_endpoint_url: str | None = None
     # Azure: output case_review.decide_url de Terraform ({case_id} se sustituye) y la clave de
     # función (secreto: en local, en .env; en la nube, Key Vault o Entra ID en la fase 14).

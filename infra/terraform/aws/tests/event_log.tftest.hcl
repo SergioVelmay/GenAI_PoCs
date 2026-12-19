@@ -33,8 +33,8 @@ mock_provider "aws" {
   mock_resource "aws_msk_serverless_cluster" {
     override_during = plan
     defaults = {
-      arn                        = "arn:aws:kafka:eu-west-1:000000000000:cluster/genaipocs-dev-log/0123-abcd-s1"
-      bootstrap_brokers_sasl_iam = "boot-x.c1.kafka-serverless.eu-west-1.amazonaws.com:9098"
+      arn                        = "arn:aws:kafka:eu-north-1:000000000000:cluster/genaipocs-dev-log/0123-abcd-s1"
+      bootstrap_brokers_sasl_iam = "boot-x.c1.kafka-serverless.eu-north-1.amazonaws.com:9098"
     }
   }
 }
@@ -80,14 +80,14 @@ run "serverless_cluster_with_iam_only_reachable_from_the_vpc" {
 
   assert {
     condition = (
-      local.msk_topics == "arn:aws:kafka:eu-west-1:000000000000:topic/genaipocs-dev-log/0123-abcd-s1/knowledge.documents*"
-      && local.msk_groups == "arn:aws:kafka:eu-west-1:000000000000:group/genaipocs-dev-log/0123-abcd-s1/knowledge.documents*"
+      local.msk_topics == "arn:aws:kafka:eu-north-1:000000000000:topic/genaipocs-dev-log/0123-abcd-s1/knowledge.documents*"
+      && local.msk_groups == "arn:aws:kafka:eu-north-1:000000000000:group/genaipocs-dev-log/0123-abcd-s1/knowledge.documents*"
     )
     error_message = "El worker solo usa los temas y grupos del indexer (workers, DLQ y relecturas)."
   }
 
   assert {
-    condition     = output.event_log.bootstrap_servers == "boot-x.c1.kafka-serverless.eu-west-1.amazonaws.com:9098"
+    condition     = output.event_log.bootstrap_servers == "boot-x.c1.kafka-serverless.eu-north-1.amazonaws.com:9098"
     error_message = "El output es el valor de KAFKA__BOOTSTRAP_SERVERS."
   }
 }

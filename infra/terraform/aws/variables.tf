@@ -1,7 +1,7 @@
 variable "region" {
-  description = "Región de AWS (la misma que Bedrock en la fase 2)."
+  description = "Región del proyecto de AWS (fase 13.1: la cuenta de la nueva experiencia solo tiene eu-north-1)."
   type        = string
-  default     = "eu-west-1"
+  default     = "eu-north-1"
 }
 
 variable "profile" {
@@ -33,9 +33,27 @@ variable "max_deliveries" {
 }
 
 variable "budget_limit_eur" {
-  description = "Tope mensual en euros (14 A.4). AWS Budgets solo admite USD: se convierte con eur_per_usd."
+  description = "Tope mensual de todo el gasto en euros, en bruto (13.1: 1 € de la capa base + 25 € de la efímera, del crédito del plan Free). AWS Budgets solo admite USD: se convierte con eur_per_usd."
   type        = number
-  default     = 18
+  default     = 26
+}
+
+variable "base_budget_limit_eur" {
+  description = "Tope mensual de la capa base (etiqueta layer = base) en euros, en bruto (checkpoint S→13: 1 € por periodo de facturación)."
+  type        = number
+  default     = 1
+}
+
+variable "budget_alert_thresholds" {
+  description = "Porcentajes de gasto real que avisan por correo (más el aviso de previsión al 100 %)."
+  type        = list(number)
+  default     = [50, 90, 100]
+}
+
+variable "cost_allocation_tags_enabled" {
+  description = "Activa la etiqueta layer como etiqueta de asignación de costes (gratis). Solo funciona cuando AWS ya la ha visto en algún recurso (hasta 24 h tras el primer apply): sin activarla, el presupuesto de la capa base no ve gasto."
+  type        = bool
+  default     = false
 }
 
 variable "eur_per_usd" {

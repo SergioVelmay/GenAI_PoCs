@@ -34,9 +34,9 @@ mock_provider "aws" {
     override_during = plan
     defaults = {
       cluster_resource_id = "cluster-ABCDEFGHIJKLMNOP"
-      endpoint            = "genaipocs-dev-vector-db.cluster-x.eu-west-1.rds.amazonaws.com"
+      endpoint            = "genaipocs-dev-vector-db.cluster-x.eu-north-1.rds.amazonaws.com"
       port                = 5432
-      master_user_secret  = [{ secret_arn = "arn:aws:secretsmanager:eu-west-1:000000000000:secret:rds-x", kms_key_id = "", secret_status = "active" }]
+      master_user_secret  = [{ secret_arn = "arn:aws:secretsmanager:eu-north-1:000000000000:secret:rds-x", kms_key_id = "", secret_status = "active" }]
     }
   }
 }
@@ -112,7 +112,7 @@ run "serverless_aurora_with_iam_tls_and_a_single_ip" {
   assert {
     condition = (
       output.vector_db.user == "genaipocs_app"
-      && output.vector_db.host == "genaipocs-dev-vector-db.cluster-x.eu-west-1.rds.amazonaws.com"
+      && output.vector_db.host == "genaipocs-dev-vector-db.cluster-x.eu-north-1.rds.amazonaws.com"
     )
     error_message = "El output da POSTGRES__HOST y POSTGRES__USER."
   }

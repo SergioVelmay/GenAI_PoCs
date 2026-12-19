@@ -34,6 +34,9 @@ data/benchmarks/
 # Valores personales (suscripción, email): se versiona solo la plantilla.
 *.tfvars
 !*.tfvars.example
+# Backend remoto (fase 13.1): nombre del bucket del estado; se versiona solo la plantilla.
+*.tfbackend
+!*.tfbackend.example
 
 # AWS Emulator (checkpoint G→13.2): claves SigV4 y certificado de cada arranque.
 .aws-emulator/

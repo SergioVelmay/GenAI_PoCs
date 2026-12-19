@@ -456,7 +456,7 @@ def test_comprehend_is_regional_and_rejects_a_bad_threshold(
     for name in [n for n in os.environ if n.upper().startswith("COMPREHEND__")]:
         monkeypatch.delenv(name)
     comprehend = Settings(_env_file=None).comprehend
-    assert (comprehend.region, comprehend.profile) == ("eu-west-1", None)
+    assert (comprehend.region, comprehend.profile) == ("eu-north-1", None)
     assert (comprehend.min_score, comprehend.timeout_seconds) == (0.8, 5.0)
 
     monkeypatch.setenv("GUARDRAILS__PII", "aws")
