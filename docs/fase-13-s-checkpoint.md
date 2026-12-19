@@ -1,0 +1,176 @@
+# Checkpoint S→13 · Capa sin coste y coordinación de las fases 13, 14 B y 15
+
+**Objetivo:** avanzar a la vez en las tres nubes personales (AWS en la 13, Azure en la 14 B y GCP
+en la 15) empezando por todo lo que se puede tener levantado **sin coste** o por céntimos, con un
+tope de **1 € por nube y periodo de facturación**, y dejar lo caro como efímero. Este doc es la
+fuente de la coordinación: accesos, presupuesto, candidatos por nube, créditos de AWS y reparto de
+sesiones. Sin código ni recursos creados. Rama `fase/13-14b-15-coordinacion` (19-12-2026).
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| S→13.1 | (este commit) | Accesos comprobados, **cambio del plan** (capa sin coste persistente y crédito de AWS para lo efímero), candidatos por nube, actividades de crédito de AWS y coordinación de sesiones |
+
+## 1. Cómo se reparte el trabajo
+
+```mermaid
+flowchart LR
+  C["Sesión coordinadora (carpeta del repo)"] -->|"decisiones y docs comunes"| D["AGENTS.md, plan, pendientes"]
+  C -->|"mensajes de estado"| A["Sesión 13 · AWS (worktree)"]
+  C -->|"mensajes de estado"| Z["Sesión 14 B · Azure (worktree)"]
+  C -->|"mensajes de estado"| G["Sesión 15 · GCP (worktree)"]
+  A --> NA["Cuenta de AWS"]
+  Z --> NZ["Suscripción de Azure"]
+  G --> NG["Proyecto de GCP"]
+```
+
+| Pieza | Dónde vive | Qué toca |
+|---|---|---|
+| Sesión coordinadora (`fases-13-14-15-clouds-sin-coste`) | Carpeta principal del repo, rama `fase/13-14b-15-coordinacion` | Este doc, `AGENTS.md`, `docs/plan-fases.md`, `docs/pendientes-cloud.md` y las decisiones que afectan a varias nubes |
+| Sesión de la 13 (AWS) | Worktree `../GenAI_PoCs-13`, rama `fase/13` | `infra/terraform/aws`, código de AWS y `docs/fase-13-*.md` |
+| Sesión de la 14 B (Azure) | Worktree `../GenAI_PoCs-14b`, rama `fase/14-b` | `infra/terraform/azure`, código de Azure y `docs/fase-14-b-*.md` |
+| Sesión de la 15 (GCP) | Worktree `../GenAI_PoCs-15`, rama `fase/15` | `infra/terraform/gcp`, código de GCP y `docs/fase-15-*.md` |
+
+**Modo mixto (decidido el 19-12-2026).** La coordinación es real: desde esta sesión se toman las
+decisiones comunes y se pide el estado a las otras por mensaje (Claude Code permite mensajes entre
+sesiones locales). Pero cada nube se trabaja en **su propia sesión**, porque los permisos, las
+preguntas y la revisión de cada `plan` antes del `apply` salen en el terminal de esa sesión, y la
+regla 7 exige el `apply` en primer plano. Descartados:
+
+- **Una sola sesión que cambie de rama:** las tres fases irían en serie, el contexto se llenaría con
+  las tres nubes y cambiar de rama con trabajo a medias obliga a `stash` o a commits intermedios.
+- **Subagentes desde aquí para el despliegue:** no pueden preguntar a Sergio y ejecutarían el `apply`
+  en segundo plano. Sí valen para tareas sueltas sin `apply` (redactar Terraform, revisar precios).
+
+**Worktrees sin Docker.** Un worktree es una carpeta más en disco (`uv` reutiliza su caché); la
+memoria la gasta Docker, y las fases de despliegue no lo necesitan (Terraform, CLI y `pytest` sin
+`-m integration`). Si hace falta, se levanta en un solo sitio y una sola vez: cada carpeta crearía
+su propio proyecto de compose y chocarían los puertos. No hay que abrir las tres sesiones a la vez:
+cada una arranca cuando su nube está desbloqueada.
+
+**Estado de Terraform.** El de Azure de la 14 A vive en la carpeta principal (workspace `creditos`)
+y no se toca. Cada sesión de nube empieza con un estado nuevo y lo pasa a un **backend remoto** en
+su primera subfase (S3, Blob Storage o Cloud Storage: céntimos), porque los worktrees no comparten
+el estado local.
+
+## 2. Accesos comprobados (19-12-2026, solo lectura)
+
+| Nube | Sesión de la CLI | Cuenta | Qué falta | |
+|---|---|---|---|---|
+| AWS | Perfil `genaipocs` (`aws login`, `eu-north-1`) | Plan Free activo con crédito hasta el 04-04-2027 | Nada para empezar | ✅ |
+| Azure | Perfil `.azure-genaipocs`, cuenta personal | Suscripción `Disabled` (prueba gratuita caducada) | Sergio la pasa a **pago por uso** en el portal (tarjeta y condiciones) | ❌ |
+| GCP | Perfil `.gcloud-genaipocs`, cuenta personal | Cuenta de facturación cerrada (EUR) y sin proyectos | Sergio **reabre la facturación** en la consola; después, proyecto `genaipocs-dev-<sufijo>` | ❌ |
+
+Azure y GCP no admiten crear nada hasta ese paso, que solo puede dar Sergio (acepta condiciones de
+pago). Mientras, la sesión de la 13 puede arrancar.
+
+## 3. Presupuesto (cambio del plan)
+
+<a id="presupuesto"></a>
+
+Decidido el 19-12-2026. Sustituye en parte al [presupuesto de las fases 13–15](plan-fases.md#presupuesto-despliegues):
+
+| Capa | AWS (13) | Azure (14 B) | GCP (15) |
+|---|---|---|---|
+| **Sin coste, persistente** | 1 € por periodo de facturación | 1 € por periodo de facturación | 1 € por periodo de facturación |
+| **Efímera** (se crea, se prueba y se destruye en la sesión) | Crédito del plan Free: **25 € al mes** como tope | 10 € por fase (sin cambios) | 10 € por fase (sin cambios) |
+| Periodo de facturación | Mes natural (el actual acaba el 31-12-2026) | Se lee en Cost Management al reactivarla | Mes natural (el actual acaba el 31-12-2026) |
+
+- **Qué cambia:** hasta ahora nada se quedaba levantado entre sesiones. Ahora sí puede quedarse lo
+  que cueste céntimos, siempre que todo el periodo quepa en 1 €. Si lo medido a las 24 h proyecta
+  más de 1 € hasta el fin del periodo, ese recurso pasa a efímero.
+- **Cada nuevo periodo:** se renueva 1 € y se revisa con lo medido en el anterior.
+- **AWS mide en bruto:** el tope de 1 € cuenta lo que consume del crédito, aunque no se pague con
+  la tarjeta (como ya hacía el presupuesto de GCP).
+- **Por qué 25 € al mes en AWS:** el crédito se reparte entre los meses que quedan hasta el
+  04-04-2027 (unos 3,5), con margen. Agotarlo antes de tiempo **suspende la cuenta** (el plan Free
+  no cobra a la tarjeta: al acabar el crédito o el plazo, hay 90 días para pasar a Paid). Si el
+  crédito crece con las [actividades](#creditos-aws), el tope mensual se recalcula aquí con
+  `aws freetier get-account-plan-state` (crédito restante ÷ meses que quedan, menos un 15 % de
+  margen).
+
+## 4. Criterio de "sin coste" (igual en las tres nubes)
+
+- Entra lo que tiene una **capa gratuita permanente** o cobra **solo por uso** y sin tráfico queda en
+  céntimos. Nada que cobre por hora encendido.
+- **Fuera desde el principio** (cobran por estar encendidos): IPv4 pública y NAT Gateway de AWS,
+  Azure Container Registry, Cloud SQL, AlloyDB, Vector Search de GCP, AI Search de pago, clústeres
+  EKS, AKS y GKE, y Fargate siempre encendido.
+- **Imágenes en GHCR** (gratis con el repo público), para no pagar registros.
+- **Red de seguridad desde la primera subfase:** presupuesto de 1 € con alertas al 50, 90 y 100 %,
+  etiqueta de caducidad en todo recurso efímero y `cloud_sweeper` que borra lo caducado.
+- **Cada candidato se comprueba en la página oficial de precios** en su sesión, con la fecha: las
+  capas gratuitas cambian a menudo.
+
+## 5. Candidatos por nube
+
+Punto de partida para cada sesión, no una lista cerrada.
+
+| Nube | Persistente sin coste (1 €) | Efímero | Antes de empezar |
+|---|---|---|---|
+| AWS | IAM y OIDC de la CI, Budgets, Lambda, SQS/SNS, EventBridge, Step Functions, DynamoDB, S3 + S3 Vectors (céntimos), Cognito Lite, Bedrock por token (Nova) | Aurora Serverless v2, ECS Fargate, EKS, AgentCore, MSK Serverless, API Gateway + WAF | Decidir la región (`eu-north-1`, la del proyecto) y el tipo de cuenta, la [primera decisión de la 13](plan-fases.md#fase-13--despliegue-en-aws-nube-principal-de-genaipocs) |
+| Azure | Managed Identity, Entra ID, presupuesto, Container Apps y Functions Flex (escalan a cero), Service Bus Basic, Key Vault, App Configuration Free, Language F0, Cosmos DB con capa gratuita, Log Analytics con tope diario, Foundry por token | AI Search Basic, PostgreSQL Flexible, AKS, APIM, Front Door | Pago por uso activo; comprobar si la suscripción sigue dentro de los 12 meses gratis (AI Search Free y PostgreSQL B1ms) |
+| GCP | Proyecto, WIF de la CI, presupuesto, Cloud Run y Cloud Run functions, Pub/Sub, Firestore, Secret Manager, Scheduler, Artifact Registry (menos de 0,5 GB), Gemini Flash-Lite por token | Cloud SQL o AlloyDB, Agent Retrieval, GKE, Managed Kafka, RAG Engine | Facturación reabierta (la capa Always Free solo funciona con facturación activa) |
+
+**Modelos de Bedrock en `eu-north-1`** (comprobado el 19-12-2026 con `list-inference-profiles`):
+Nova (Micro, Lite, Pro y Nova 2 Lite) y Claude Haiku 5.5, Sonnet 5.5 y Opus 5.5 con perfiles `eu.`
+y `global.`. Claude se vende como oferta de **Marketplace** (sin reembolsos): hay que comprobar si
+el crédito del plan Free lo cubre, con una invocación de céntimos (que **acepta el EULA**: pedir
+confirmación) y Cost Explorer al día siguiente. Nova es de Amazon y sí lo cubre. Con esto se decide
+el modelo `strong` de AWS (Haiku 4.5 → Haiku 5.5).
+
+## 6. ¿Una nube gratis como almacén para las demás?
+
+Sirve, pero no como dependencia en tiempo de ejecución:
+
+- **El almacén común gratuito ya existe:** el repo (datos sintéticos, prompts versionados con
+  candado, evals, código e IaC) y GHCR para las imágenes. Los prompts no necesitan ninguna nube.
+- **Lo caro de regenerar son los embeddings, y dependen del modelo** (Titan, `text-embedding-3-small`
+  y `gemini-embedding` no son intercambiables): entre nubes se reutilizan los chunks y sus
+  metadatos; los vectores, solo en la misma nube.
+- **Bases vectoriales gratis para siempre:** Cosmos DB con capa gratuita (Azure) y Firestore con
+  búsqueda vectorial (GCP). En AWS, S3 Vectors cobra céntimos.
+- **Decisión:** cada nube guarda en su capa sin coste los embeddings de su modelo y los entornos
+  efímeros cargan desde ahí en lugar de volver a calcularlos. Migrar datos entre nubes (por
+  ejemplo, Cosmos DB → S3 Vectors) puede ser una subfase didáctica aparte. Que un servicio de una
+  nube lea de otra mientras funciona queda fuera: secretos cruzados y paridad rota.
+
+<a id="creditos-aws"></a>
+
+## 7. Créditos de AWS por actividades
+
+Comprobado el 19-12-2026 con `aws freetier list-account-activities`: hay 7 actividades de 20 $ cada
+una y está completada la del playground de Bedrock. AWS anuncia **200 $ como máximo** por cuenta en
+el plan Free (100 $ al darse de alta y 100 $ por actividades), así que quedan **4 actividades útiles
+como máximo (80 $)**.
+
+| Actividad | ¿Prevista en la 13? | Dónde | Plan | |
+|---|---|---|---|---|
+| Presupuesto con AWS Budgets | Sí | `aws_budgets_budget` en `infra/terraform/aws/main.tf` | Primera subfase (capa base, coste 0) | ✅ |
+| Primera tabla de DynamoDB | No (el repo solo la cita como alternativa) | — | Checkpointer de LangGraph con DynamoDB (`langgraph-checkpoint-aws`) o tabla de prueba; coste 0 | ⚠️ |
+| Web app con Lambda | Sí, con otro uso | Lambda para los *triggers* de indexación (sin Terraform aún) | Lambda con URL de función o detrás de API Gateway; coste 0 | ⚠️ |
+| Base de datos Aurora o RDS | Sí | `aws_rds_cluster.vector_db` en `infra/terraform/aws/vector_db.tf` | Subfase del carril B de retrieval, efímera | ✅ |
+| Lanzar una instancia de EC2 | No | — | Solo si el tope permite más de 4: `t4g.micro` unos minutos y se termina (céntimos) | ❌ |
+| Web full-stack con Amplify | No | — | Solo si el tope permite más de 4; céntimos y se borra | ❌ |
+
+- **Cómo se apunta:** cada vez que una sesión vaya a crear uno de estos recursos, lo dice antes del
+  `apply` y comprueba después el estado de la actividad (`list-account-activities`). Lo que no
+  necesite la fase se crea y se borra solo por el crédito (20 $ por céntimos), siempre con
+  confirmación.
+- **No se sabe todavía** si AWS da por hecha la actividad cuando el recurso se crea con Terraform y
+  no desde la consola guiada: se comprueba con la primera, el presupuesto.
+- Cuando el crédito suba, se recalcula el tope mensual de la [capa efímera](#presupuesto).
+
+## 8. Siguientes pasos
+
+1. Sergio pasa Azure a pago por uso y reabre la facturación de GCP (ver [pendientes](pendientes-cloud.md#coordinacion-13-14b-15)).
+2. Sesión de la 13: `git worktree add ../GenAI_PoCs-13 -b fase/13 origin/main`, abrir Claude Code en
+   esa carpeta y arrancar con `iniciar-fase` (fase 13 con este doc como alcance). Primera subfase:
+   decisión de región y cuenta, presupuesto (actividad de crédito), backend remoto y red de
+   seguridad.
+3. Igual para la 14 B y la 15 cuando su nube esté desbloqueada.
+4. Esta sesión actualiza este doc con lo que decidan las otras (estado de cada nube, crédito y
+   actividades) y cierra el checkpoint cuando las tres tengan su capa base.
+
+## Preguntas y respuestas
+
+Se añaden a [preguntas-y-respuestas.md](preguntas-y-respuestas.md) al cerrar el checkpoint.
