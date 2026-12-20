@@ -167,7 +167,7 @@ como máximo (80 $)**.
 |---|---|---|---|---|
 | Presupuesto con AWS Budgets | Sí | `aws_budgets_budget` en `infra/terraform/aws/main.tf` | Primera subfase (capa base, coste 0) | ✅ |
 | Primera tabla de DynamoDB | No (el repo solo la cita como alternativa) | — | Checkpointer de LangGraph con DynamoDB (`langgraph-checkpoint-aws`) o tabla de prueba; coste 0 | ⚠️ |
-| Web app con Lambda | Sí, con otro uso | Lambda para los *triggers* de indexación (sin Terraform aún) | Lambda con URL de función o detrás de API Gateway; coste 0 | ⚠️ |
+| Web app con Lambda | Sí, con otro uso | Lambda para los *triggers* de indexación (sin Terraform aún) | Lambda mínima y efímera con URL de función (`AuthType AWS_IAM`, no pública), solo para la actividad: el barrido de la 13.3 no lleva URL ni debe llevarla (decidido el 20-12-2026); coste 0 | ⚠️ |
 | Base de datos Aurora o RDS | Sí | `aws_rds_cluster.vector_db` en `infra/terraform/aws/vector_db.tf` | Subfase del carril B de retrieval, efímera | ✅ |
 | Lanzar una instancia de EC2 | No | — | Solo si el tope permite más de 4: `t4g.micro` unos minutos y se termina (céntimos) | ❌ |
 | Web full-stack con Amplify | No | — | Solo si el tope permite más de 4; céntimos y se borra | ❌ |
@@ -204,7 +204,9 @@ como máximo (80 $)**.
    `002` (los nombres globales con `001` siguen ocupados por la capa base de la 14 A). **Dos
    presupuestos:** el de la fase (10 €, grupo de recursos, el que lee el barrido) y el de la capa
    base (1 €, suscripción, filtrado por la etiqueta `layer = base`), con avisos al 50, 90 y 100 %.
-   Es el patrón para las tres nubes: la 13 ya filtra por `layer = base`.
+   Es el patrón de Azure y GCP. **En AWS no se puede** (13.3, 20-12-2026): la cuenta del plan Free
+   no puede activar etiquetas de asignación de costes y el presupuesto `base` no vería gasto; se
+   quita y la capa base se mide en Cost Explorer por servicio ([plan](plan-fases.md#presupuesto-despliegues)).
    **Al fusionar la PR #42**, la carpeta principal (estado local de la 14 A, workspace `creditos`)
    necesita un `backend_override.tf` con `backend "local" {}` antes de cualquier `terraform`
    (detalle en `docs/fase-14-b-azure-personal.md`).

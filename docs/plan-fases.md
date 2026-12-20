@@ -262,6 +262,11 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
   crédito del plan Free con **31 € al mes**, recalculado con el crédito restante). Las tres fases avanzan en paralelo, una sesión por
   nube en su worktree y una sesión coordinadora. Detalle en
   [fase-13-s-checkpoint.md](fase-13-s-checkpoint.md).
+  **En AWS, la capa base no se mide con etiquetas** (decidido en la 13.3, 20-12-2026): la cuenta del
+  plan Free es miembro de una organización que gestiona AWS y no puede activar etiquetas de
+  asignación de costes, así que se quita el presupuesto `base` y queda el mensual (total, el que lee
+  el barrido). El coste de la capa base se mide en Cost Explorer por servicio, un día sin nada
+  efímero encendido. En Azure y GCP sigue el presupuesto filtrado por `layer = base`.
 - **Política de limpieza con Terraform** para todo lo que no sea gratuito o no tenga coste 0. Se
   diseña y se prueba en la 14 A con la tabla de costes, y cada fase de despliegue la implementa
   en su primera subfase:
