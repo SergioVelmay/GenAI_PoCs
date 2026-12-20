@@ -347,7 +347,7 @@ jobs:
     runs-on: ubuntu-26.04
     strategy:
       matrix:
-        module: [aws, aws-bootstrap, azure, azure-identity, gcp]
+        module: [aws, aws-bootstrap, azure, azure-identity, azure-state, gcp]
     defaults:
       run:
         working-directory: infra/terraform/${{ matrix.module }}

@@ -10,10 +10,18 @@ location        = "swedencentral"                        # región UE con más m
 # pasa siempre con -var-file. Debe coincidir con `terraform workspace show` (si no, el plan falla).
 workspace = "default"
 
+# Fase 14 B: la suscripción personal usa la instancia 002 (los nombres globales con 001 siguen
+# ocupados por la capa base de la 14 A, en otra suscripción). Debe coincidir con azure-state.
+# instance = "002"
+
 # Presupuesto del grupo de recursos de este proyecto (independiente de los de la suscripción).
+# En la 14 B es el tope de la fase (10 €) y el que lee el barrido para borrar la capa efímera.
 budget_email            = "tu-correo@example.com" # recibe las alertas (no corta el gasto)
 budget_limit_eur        = 100
-budget_alert_thresholds = [50, 75, 100] # gasto real; además, previsión al 100 %
+budget_alert_thresholds = [50, 75, 100] # gasto real; además, previsión al 100 % (14 B: [50, 90, 100])
+# Fase 14 B.1: tope de la capa sin coste persistente (layer = base en toda la suscripción, también el
+# Storage del estado). 1 € por periodo (checkpoint S→13); 0 = no se crea.
+base_budget_limit_eur = 0
 # budget_start_date     = "2026-12-01T00:00:00Z" # primer día del mes
 # budget_time_grain     = "BillingMonth"         # créditos que no empiezan el día 1 (si la oferta lo admite)
 
@@ -57,7 +65,18 @@ apim_enabled = false
 # Fase 10.6: workers de casos en Container Apps con KEDA (0 réplicas sin mensajes). Requiere la
 # imagen del orquestador en un registro (fase 14).
 queue_workers_enabled = false
-# queue_worker_image  = "<registro>.azurecr.io/genaipocs-agents:<versión>"
+# queue_worker_image  = "ghcr.io/<owner>/genaipocs-agents@sha256:<digest>"
+
+# 14 B.5: edge_api y retrieval en Container Apps (escala a cero) en una VNet con service endpoint
+# a Cosmos DB. Exige cosmos_enabled y foundry_enabled. Efímero: el balanceador y las IPs del
+# entorno cobran mientras existe. Imágenes de GHCR fijadas por digest.
+container_apps_enabled = false
+# container_images = {
+#   edge_api  = "ghcr.io/<owner>/genaipocs-edge-api@sha256:<digest>"
+#   retrieval = "ghcr.io/<owner>/genaipocs-retrieval@sha256:<digest>"
+# }
+# container_apps_allowed_cidrs = ["203.0.113.7/32"] # Tu IP hasta Front Door + WAF (14 B.9).
+# edge_answer_mode             = "extractive"       # generative: /ask/stream con el modelo (coste).
 
 # 14 A.7: solo las colas del flujo asíncrono (support.emails, case.triaged.*, case.outcomes), para
 # ejecutar los workers desde el portátil con Entra ID (por operación, ~0 € en reposo).
@@ -68,6 +87,9 @@ observability_enabled      = false
 observability_daily_cap_gb = 0.5
 llm_daily_budget_eur       = 20
 # Cierre de la 14 A: las alertas de log cobran por evaluación (PT15M 0,46 €/mes por regla; PT5M 1,37 €).
+# 14 B.2: apagadas por defecto (cobran aunque no haya tráfico); se encienden en las sesiones con carga.
+# En la 14 B, tope de 0,1 GB al día (3 GB al mes, dentro de los 5 GB gratis de la cuenta).
+log_alerts_enabled             = false
 log_alert_evaluation_frequency = "PT15M"
 # 14 A.8: trazas del agente publicado de Foundry en el mismo Application Insights (pago por GB).
 foundry_tracing_enabled = false
@@ -103,6 +125,8 @@ vector_db_location             = "" # Vacío = la del grupo; otra si no hay capa
 cosmos_enabled           = false
 cosmos_client_cidr       = "" # Tu IP pública /32
 cosmos_full_text_preview = true # Full-text en español (preview)
+# 14 B.4: capa gratuita (1000 RU/s y 25 GB, una por suscripción; aprovisionada). false = serverless.
+cosmos_free_tier = false
 
 # Fase 14 A.9: red de seguridad de costes. Caducidad de la capa efímera (AI Search, PostgreSQL,
 # Event Hubs, APIM, Container Apps): AAAA-MM-DD o con hora y zona. Vacío = sin etiqueta, y el

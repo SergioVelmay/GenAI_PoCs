@@ -1,0 +1,489 @@
+# Fase 14 B · Despliegue espejo en Azure (suscripción personal)
+
+**Objetivo:** el mismo sistema que se probó en la [14 A](fase-14-a-azure-creditos.md), desplegado
+en la suscripción personal de pago por uso. Lo que cuesta céntimos se queda entre sesiones (**1 €
+por periodo**) y lo caro se crea y se destruye en la misma sesión (**10 € por fase**), con el
+alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en su propio worktree.
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 14 B.1 | `6206d01` | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
+| 14 B.2 | `35bdb35` | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
+| 14 B.3 y 14 B.4 | `2af5ed5` | Imágenes de GHCR comprobadas (plataformas y firma); Foundry por token, Content Safety, Language y Document Intelligence F0, y Cosmos DB en la capa gratuita con 1000 RU/s en el contenedor |
+| 14 B.5 (código) | `a22348e` | Terraform de `edge_api` y `retrieval` en Container Apps, en una VNet con service endpoint a Cosmos y collector sidecar. Apagado (`container_apps_enabled = false`): **pendiente de aplicar** en la PR siguiente. Corpus indexado en Cosmos |
+
+## Parte sin coste (PR #42)
+
+Sergio decidió el 20-12-2026 fusionar la parte sin coste de cada fase y dejar lo efímero para
+una PR nueva de la misma fase. Lo que entra en `main` con esta PR coincide con lo aplicado: el
+`plan` de `default.tfvars` no crea ni borra nada.
+
+| Qué queda en `main` | Estado en la suscripción personal | |
+|---|---|---|
+| Estado remoto (`azure-state`) y capa base con dos presupuestos (14 B.1) | Aplicado, capa base | ✅ |
+| Barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con 0,1 GB/día (14 B.2) | Aplicado, capa base | ✅ |
+| Foundry por token, Content Safety, Language y Document Intelligence F0, Cosmos DB en la capa gratuita (14 B.4) | Aplicado, capa base; corpus de conocimiento indexado (116 documentos) | ✅ |
+| Alertas de log (`log_alerts_enabled`) | Apagadas: cobran por evaluación | ✅ |
+| Container Apps de la 14 B.5 (`container_apps_enabled`) | Código con tests de `plan`, **sin aplicar**: pendiente de validar en la nube | ⚠️ |
+
+| `plan` de cierre (`-var-file=default.tfvars`, 20-12-2026) | Resultado | |
+|---|---|---|
+| Recursos a crear o borrar | 0 y 0 | ✅ |
+| Cambios en sitio | 2, conocidos: `AzureWebJobsStorage = ""` del barrido (decisión de la 14 A.9, sin `ignore_changes`) y la capability de full-text de Cosmos (ver 14 B.4) | ⚠️ |
+
+**Coste de la capa base**, medido en Cost Management el 20-12-2026 (el día 20, incompleto: los
+datos llegan con 8–24 h de retraso):
+
+| Día | Coste | Qué |
+|---|---|---|
+| 19-12-2026 | 0,00003 € | Storage del estado y Service Bus Basic |
+| 20-12-2026 (parcial) | 0,0004 € | Storage y Key Vault; Cosmos DB, Log Analytics, Functions y App Configuration a 0 € |
+
+Esperado: < 0,02 €/día con todo lo de la capa base, < 0,60 € al mes frente al presupuesto de 1 €.
+Cosmos DB a 0 € confirma que la capa gratuita se aplica. Falta el día completo (pendiente, abajo).
+
+**Aviso para la 14 A (carpeta principal).** Al fusionar, `versions.tf` trae `backend "azurerm"
+{}`. Antes de cualquier `terraform` del workspace `creditos` en la carpeta principal hay que crear
+allí `infra/terraform/azure/backend_override.tf` (ignorado por Git) con `backend "local" {}`. Sin
+él, Terraform intentaría migrar el estado local de la 14 A al backend remoto de la suscripción
+personal. Detalle en la [14 B.1](#14-b1--capa-base-y-estado-remoto).
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  Dev["Portátil (az login con MFA)"] -->|"terraform init -backend-config"| ST["Estado remoto (azure-state)"]
+  Dev -->|"plan y apply"| RG["Grupo del proyecto"]
+  ST -.->|"un blob por módulo y workspace"| RG
+  RG --> B10["Presupuesto de la fase"]
+  RG --> SWP["Barrido (Functions Flex, cada hora)"]
+  SWP -.->|"lee el gasto"| B10
+  SWP -.->|"lee el flag sweeper-apply"| APPCS["App Configuration Free"]
+  SWP -->|"logs con Entra ID"| APPI["App Insights y Log Analytics (0,1 GB/día)"]
+  RG --> AIF["Foundry (pago por token) y F0"]
+  RG --> COS["Cosmos DB, capa gratuita (1000 RU/s)"]
+  GHCR["Imágenes en GHCR (firmadas)"] -.->|"14 B.5"| RG
+  SUB["Suscripción personal"] --> B1["Presupuesto de la capa base"]
+  B1 -.->|"layer = base"| RG
+  B1 -.->|"layer = base"| ST
+```
+
+| Pieza | Dónde vive |
+|---|---|
+| Storage del estado (sin claves, versionado, `prevent_destroy`) | `infra/terraform/azure-state` (`rg-genaipocs-dev-tfstate`, `stgenaipocsdevtfswc002`) |
+| Configuración del backend | `infra/terraform/azure-state/backend.hcl` y `infra/terraform/azure/backend.hcl` |
+| Resource providers que registra el proveedor | `infra/terraform/azure/versions.tf` (`resource_providers_to_register`) |
+| Presupuesto de la fase (10 €, lo lee el barrido) | `azurerm_consumption_budget_resource_group.monthly` en `infra/terraform/azure/main.tf` |
+| Presupuesto de la capa base (1 €, `layer = base` en la suscripción) | `azurerm_consumption_budget_subscription.base` en `infra/terraform/azure/main.tf` |
+| Variables de la 14 B (suscripción, correo, instancia `002`, flags) | `infra/terraform/azure/default.tfvars` (`-var-file`, desde la 14 B.2) y `infra/terraform/azure-state/terraform.tfvars` (ignorados por Git) |
+| Barrido, App Configuration y observabilidad | `sweeper.tf`, `app_config.tf` y `observability.tf` (de la 14 A; en la 14 B.2, `log_alerts_enabled`) |
+| Cosmos DB en la capa gratuita | `cosmos.tf` (`cosmos_free_tier`, 14 B.4) |
+| Tests simulados | `infra/terraform/azure-state/tests/state.tftest.hcl` e `infra/terraform/azure/tests/{workspace,log_alerts,cosmos}.tftest.hcl` |
+
+## 1. Qué se construye
+
+### 14 B.1 · Capa base y estado remoto
+
+**`azurerm` 4.81 → 5.16.** La 14 A dejó el cambio de versión para cuando hubiera backend remoto.
+Con el estado vacío no hay nada que migrar, así que es el momento más barato. La [guía de la
+5.0](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/5.0-upgrade-guide)
+trae dos tipos de cambio:
+
+- **Los que detecta `validate`:** `service_bus_queue_endpoint_id` → `service_bus_queue_id` en la
+  suscripción de Event Grid (`document_events.tf`), y `rbac_authorization_enabled`, ahora
+  obligatorio en Key Vault (`llmops.tf`; se deja en `false` porque Azure ML usa access policies).
+- **Los que no detecta:** el proveedor **ya no registra** los ~60 resource providers al arrancar
+  (`resource_provider_registrations` pasa de `legacy` a `none`). Ahora `versions.tf` lista los 19
+  que usa el módulo, y `azure-state` solo `Microsoft.Storage`. Además, la región se valida en el
+  `apply` y no en el `plan`, y `azurerm_container_app_environment` necesita
+  `logs_destination = "log-analytics"` para enviar logs (se revisa en la subfase de Container Apps).
+
+**Estado remoto.** Es un módulo aparte, `azure-state`, para que el estado sobreviva a un `destroy`
+del módulo `azure`. Además, los worktrees no comparten el estado local. Se arranca así:
+
+```bash
+export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs"
+cd infra/terraform/azure-state
+# 1. Primera vez: estado local con un backend_override.tf (ignorado por Git)
+printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
+terraform init && terraform plan -out=state.tfplan && terraform apply state.tfplan
+# 2. Se borra el override y el estado se migra a su propio Storage
+rm backend_override.tf state.tfplan
+terraform init -migrate-state -force-copy -backend-config=backend.hcl
+# 3. El módulo principal, con el mismo backend (un blob por workspace)
+cd ../azure && terraform init -reconfigure -backend-config=backend.hcl
+```
+
+**La 14 A sigue en local.** Su estado (workspace `creditos`, otra suscripción en otro tenant) se
+queda en la carpeta principal del repo. Después de fusionar esta rama, allí se crea un
+`backend_override.tf` con `backend "local" {}` antes de cualquier `terraform`. Así el bloque
+`backend "azurerm" {}` no intenta migrar ese estado a la suscripción personal.
+
+**Dos presupuestos (cambio del plan).** Hasta ahora había uno por grupo de recursos. Con la capa
+sin coste del checkpoint S→13 hacen falta dos:
+
+| Presupuesto | Ámbito | Tope | Qué cuenta | Quién lo usa |
+|---|---|---|---|---|
+| `budget-genaipocs-dev` | Grupo `rg-genaipocs-dev` | 10 €/mes | Todo el proyecto (base y efímero) | El barrido: por encima del 90 %, borra la capa efímera |
+| `budget-genaipocs-dev-base` | Suscripción, filtro `layer = base` | 1 €/mes | Lo que se queda entre sesiones, también el Storage del estado (otro grupo) | Solo avisa: si proyecta más de 1 €, ese recurso pasa a efímero |
+
+Los dos avisan al 50, 90 y 100 % del gasto real y al 100 % de la previsión, y cuentan por mes
+natural desde el 01-12-2026. `base_budget_limit_eur = 0` (el valor por defecto) no crea el segundo,
+así que la 14 A no cambia.
+
+**Instancia `002`.** Los nombres CAF globales con `001` siguen ocupados por la capa base de la 14 A
+(otra suscripción): `az servicebus namespace exists --name sb-genaipocs-dev-swc-001` devuelve
+`NameInUse`. Como dice la regla del repo, se sube la instancia en todos los recursos, no solo en el
+que choca.
+
+### 14 B.2 · Red de seguridad, configuración y observabilidad
+
+Todo es código de la 14 A (`sweeper.tf`, `app_config.tf`, `observability.tf`); la 14 B.2 lo
+enciende en la suscripción personal como **capa base** (`layer = base`), sin tocar el núcleo del
+barrido (`config.py` y `policy.py` son comunes a las tres nubes desde la PR #46).
+
+- **Barrido en simulacro** (`sweeper_enabled = true`, `sweeper_apply = false`): Function App Flex
+  Consumption con identidad propia y un rol que solo lee y borra en el grupo. El modo borrado lo
+  decide el feature flag `sweeper-apply` de App Configuration, que se cambia sin redesplegar.
+- **App Configuration Free + Key Vault** (`app_config_enabled = true`): las claves de la
+  infraestructura las publica Terraform; los secretos irán en Key Vault cuando haga falta alguno.
+- **Observabilidad con tope** (`observability_enabled = true`, `observability_daily_cap_gb =
+  0.1`): 3 GB al mes como mucho, por debajo de los 5 GB gratis de la cuenta de facturación.
+- **Alertas de log apagadas** (`log_alerts_enabled`, nuevo, `false` por defecto): las dos reglas
+  KQL cobran por evaluación aunque no haya tráfico (0,46 €/mes cada una a 15 min, medido en la
+  14 A). Se encienden solo en las sesiones con carga. El workspace, App Insights y el action group
+  no cuestan en reposo y se quedan.
+- **`default.tfvars` en lugar de `terraform.tfvars`:** `terraform test` carga `terraform.tfvars`
+  si existe, y con la instancia `002` y los flags encendidos fallaban 9 tests en local (en la CI
+  pasaban, porque allí no está). Ahora sigue la regla de la 14 A.1, un `<workspace>.tfvars` por
+  workspace (`default` = suscripción personal) y el `plan` con `-var-file=default.tfvars`.
+
+```bash
+export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs"
+cd infra/terraform/azure
+terraform plan -var-file=default.tfvars -out=b2.tfplan   # leer el plan; después, aparte (regla 7):
+terraform apply b2.tfplan
+# paquete con dependencias para Linux, sin compilación remota (como en la 14 A.9)
+uv pip install --target .tmp/sweeper-pkg/.python_packages/lib/site-packages \
+  --python-platform x86_64-manylinux_2_28 --python-version 3.12 --only-binary :all: \
+  "azure-functions>=1.25,<2" "azure-identity>=1.19" "httpx>=0.27"
+# + function_app.py, host.json y src/cloud_sweeper en la raíz del zip
+az functionapp deployment source config-zip -g rg-genaipocs-dev -n func-swp-genaipocs-dev-swc-002 \
+  --src .tmp/sweeper.zip --build-remote false
+# lanzarlo a mano: POST https://<host>/admin/functions/sweep con la clave maestra (x-functions-key);
+# el host de Flex lleva un sufijo propio: az resource show ... --query properties.defaultHostName
+```
+
+### 14 B.3 · Imágenes de GHCR
+
+Las publica y firma la CI de `main` (PR #43 y #45 de coordinación; aquí no se toca `ci.yml`). La
+14 B.3 comprueba desde fuera lo que va a usar Container Apps en la 14 B.5: que cada imagen trae
+las dos arquitecturas y que la firma es de este repo y de `main`. Sin coste: GHCR es público y la
+API del registro no pide credenciales para leer.
+
+- **Plataformas:** el índice OCI de `latest` (`/v2/<repo>/manifests/latest`).
+- **Firma:** cosign 3 ya no deja una etiqueta `.sig`, sino un *bundle* de Sigstore v0.3 como
+  *referrer* OCI. GHCR no implementa la API de referrers (`404`), así que se lee la etiqueta de
+  reserva `sha256-<digest>` y, de ahí, el bundle: sobre DSSE con una declaración in-toto, el
+  certificado de Fulcio y la entrada de Rekor.
+
+### 14 B.4 · Foundry, servicios F0 y Cosmos DB en la capa gratuita
+
+- **Foundry por token** (`foundry_enabled = true`): cuenta AI Services S0, proyecto y los 4
+  despliegues DataZoneStandard de la 14 A. La suscripción personal tiene **100 K TPM por modelo**
+  (no 1.100 K como la de la 14 A), así que `default.tfvars` baja las capacidades a 100 K (chat,
+  barato y juez) y 50 K (embeddings). La capacidad solo limita: no se paga.
+- **F0** (`content_safety_enabled`, `language_enabled`, `document_parsing_enabled`): uno de cada
+  por suscripción, gratis con su cuota mensual.
+- **Cosmos DB en la capa gratuita** (`cosmos_free_tier`, nuevo, `false` por defecto): 1000 RU/s y
+  25 GB gratis para siempre, una cuenta por suscripción. Solo existe con throughput aprovisionado,
+  así que la cuenta deja de ser serverless. Las 1000 RU/s van **en el contenedor**: en la base de
+  datos (compartidas), Cosmos rechaza el índice vectorial.
+
+### 14 B.5 · Servicios en Container Apps (código, pendiente de aplicar)
+
+- **Qué se despliega** (`container_apps_enabled`): `edge_api` y `retrieval` con la imagen
+  `azure-sha-<7>` de GHCR, fijada por digest. Escalan a cero y llaman a Cosmos (búsqueda híbrida) y
+  a Foundry (embeddings y, con `edge_answer_mode = "generative"`, `/ask/stream`) con la identidad
+  asignada por el sistema. Los servidores MCP pasan a la 14 B.7 (**cambio del plan**): necesitan
+  las App Registrations y `ticketing_api` con PostgreSQL (14 B.8).
+- **Red (decisión de Sergio):** el entorno usa workload profiles (solo el perfil Consumption) en
+  una subred /27 delegada con **service endpoint** de Cosmos DB. La cuenta admite esa subred y la
+  IP de quien despliega. Sin VNet, las IPs de salida de Container Apps cambian y no se pueden fijar
+  en el firewall; el private endpoint cobra además el cargo de gestión del plan dedicado. Coste: el
+  balanceador estándar y las IPs públicas del entorno (~0,04 €/h según la página de precios), así
+  que es efímero.
+- **Entrada:** HTTPS de Container Apps, limitada a `container_apps_allowed_cidrs` hasta Front Door
+  + WAF (14 B.9). El edge confía en `X-Forwarded-For` solo desde la subred (Envoy):
+  `--forwarded-allow-ips 10.40.0.0/27`.
+- **Telemetría:** collector OTLP como sidecar con `--config=env:OTELCOL_CONFIG` (la misma
+  `infra/otel/collector-azure.yaml`, sin volúmenes) y el rol *Monitoring Metrics Publisher*.
+- **Imágenes por nube:** las de GHCR no traían ningún SDK de nube (`uv sync --package <servicio>`
+  sin extras). La coordinadora añadió extras `azure`, `aws` y `gcp` y una variante por nube
+  (PR #48): `genaipocs-edge-api:azure-sha-07dc61c`.
+
+```bash
+# Corpus de conocimiento en Cosmos DB (una vez; el ledger sigue en el PostgreSQL local)
+docker compose up -d
+export INDEXER__VECTOR_STORE=cosmos INDEXER__EMBEDDINGS=azure COSMOS__EMULATOR=false \
+  COSMOS__ENDPOINT=<output cosmos.endpoint> AZURE_OPENAI__ENDPOINT=<output azure_openai_endpoint>
+uv run python -m indexer.forget_ledger cosmos   # el ledger recordaba la ingesta en el emulador
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python -m indexer.worker                  # Ctrl+C con la cola vacía
+```
+
+## 2. Resultados
+
+### 14 B.1 (medido el 19-12-2026)
+
+**Comprobaciones previas** (solo lectura):
+
+| Comprobación | Resultado | Consecuencia | |
+|---|---|---|---|
+| Oferta de la suscripción | `PayAsYouGo_2014-09-01`, `spendingLimit: Off` | No hay servicios gratis de 12 meses (son de la cuenta gratuita): PostgreSQL B1ms y AI Search, efímeros | ✅ |
+| Resource providers registrados | 20 de serie, sin `Microsoft.Storage` ni `Microsoft.ServiceBus` | `az storage account check-name` falla con `SubscriptionNotFound` hasta registrar `Microsoft.Storage` | ⚠️ |
+| Nombres con la instancia `001` | `sb-genaipocs-dev-swc-001`: `NameInUse` | Instancia `002` en toda la 14 B | ⚠️ |
+| Nombres con la instancia `002` | `sb-genaipocs-dev-swc-002`, `stgenaipocsdevswc002` y `stgenaipocsdevtfswc002` libres | — | ✅ |
+| `azurerm` 5.16 frente a 4.81 | 2 errores de `validate`; 65/65 `terraform test` tras corregirlos | — | ✅ |
+
+**MFA obligatoria para escribir en ARM.** El primer `apply` falló antes de crear nada:
+
+```text
+RequestDisallowedByAzure: Resource 'rg-genaipocs-dev-tfstate' was disallowed by Azure: You are
+receiving this error because you tried to create, update or delete Azure resources without
+authenticating through MFA.
+```
+
+| Intento | Inicio de sesión | `amr` del token | `apply` |
+|---|---|---|---|
+| 1 | Sesión de `az` anterior | — | ❌ `RequestDisallowedByAzure` |
+| 2 | `az logout && az login` (navegador con la sesión de la cuenta abierta) | `["pwd"]` | ❌ Igual |
+| 3 | `az login --use-device-code` en una ventana privada, con la verificación en dos pasos de la cuenta Microsoft | `["pwd", "mfa"]` | ✅ |
+
+**Qué pasó:** la cuenta es una cuenta Microsoft personal (`idp: live.com`) invitada en su propio
+tenant. Entra ID no le puede pedir el segundo factor: tiene que venir de la propia cuenta Microsoft,
+y el navegador reutilizaba la sesión iniciada solo con contraseña. Leer (`plan`) sí funciona sin
+MFA. Por eso el `plan` pasa y el fallo sale en el `apply`. Se comprueba así, sin mostrar el token:
+
+```bash
+az account get-access-token --query accessToken -o tsv | python -c "import sys,json,base64;p=sys.stdin.read().strip().split('.')[1];p+='='*(-len(p)%4);print(json.loads(base64.urlsafe_b64decode(p))['amr'])"
+```
+
+**Aplicado:**
+
+| Paso | Recursos | Duración | Resultado | |
+|---|---|---|---|---|
+| `plan` de `azure-state` (incluye registrar `Microsoft.Storage`) | 4 a crear | ~6 min | — | ⚠️ |
+| `apply` de `azure-state` | Grupo, Storage, contenedor y rol | 91 s | `Apply complete! Resources: 4 added` | ✅ |
+| `init -migrate-state` | Estado local → blob `azure-state.tfstate` (16 KB) | < 30 s | `plan` sin cambios | ✅ |
+| `plan` de `azure` (registra 19 providers) | 9 a crear | 133 s | — | ✅ |
+| `apply` de `azure` | Grupo, Service Bus Basic + cola, Storage de documentos + contenedor, 2 roles y 2 presupuestos | 93 s | `Apply complete! Resources: 9 added`; blob `genaipocs-azure.tfstate` (37 KB) | ✅ |
+| `plan` de comprobación | — | — | `No changes` | ✅ |
+
+**Inventario de cierre** (`uv run python -m cloud_sweeper`, simulacro):
+
+| Recurso | Tipo | Capa | Decisión |
+|---|---|---|---|
+| `sb-genaipocs-dev-swc-002` | Service Bus | base | se queda |
+| `stgenaipocsdevswc002` | Storage | base | se queda |
+| `stgenaipocsdevtfswc002` (otro grupo, fuera del barrido) | Storage | base | se queda |
+
+Gasto de los dos presupuestos: 0,00 € (`az consumption budget list`). El coste real se mira en
+Cost Management a las 24 h.
+
+### 14 B.2 (medido el 20-12-2026)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| `plan` | 29 a crear, 0 cambios, 0 bajas; nada con `layer = ephemeral` | 27 s | — | ✅ |
+| `apply` | Barrido (Function App, plan FC1, Storage, identidad, rol propio, 7 roles), App Configuration Free con 7 claves y el flag, Key Vault, Log Analytics, App Insights y action group | 198 s | `Apply complete! Resources: 29 added` | ✅ |
+| Paquete del barrido | Construido en local para Linux (25 MB, zip de 7,6 MB); importa y registra la función `sweep` | — | — | ✅ |
+| Despliegue (`config-zip`) | Sin compilación remota | 81 s | Función `sweep` indexada | ✅ |
+| Ejecución a mano | `POST /admin/functions/sweep` | 3,7 s | `202`; en el log, simulacro con el flag y 11 recursos de la capa base | ✅ |
+| `plan` de comprobación | `AzureWebJobsStorage = null` en sitio | — | ⚠️ El de la 14 A: en la app está vacío (como debe); no se aplica |
+
+**Qué dejó el barrido en Log Analytics** (`AppTraces`, consulta con `az rest` a la API de Log
+Analytics: `az monitor log-analytics query` pide instalar una extensión):
+
+```text
+sweeper {"apply": false, "apply_source": "flag", "budget_exceeded": false, "spend_ratio": 0.0,
+         "reasons": {"base": 11}, "to_delete": [], "deleted": [], "refused": {}}
+Executed 'Functions.sweep' (Succeeded, Duration=3741ms)
+```
+
+| Comprobación | Antes (14 B.1) | Ahora | |
+|---|---|---|---|
+| Recursos de la capa base que ve el barrido en el grupo | 2 | 11: los 2 de la 14 B.1 y 9 nuevos (roles, claves y el flag no son recursos del grupo) | ✅ |
+| Quién decide el modo borrado | `SWEEPER__APPLY` (variable) | Flag `sweeper-apply` (`apply_source: flag`) | ✅ |
+| Ingesta de una ejecución (con el arranque en frío) | — | 83 KB en 89 filas; 10 KB son logs HTTP del SDK de Azure | ✅ |
+| Previsión de ingesta del barrido | — | ~2 MB/día (24 ejecuciones), < 0,1 GB/mes | ✅ |
+
+**Qué pasó con el host:** en Flex Consumption, `az functionapp show --query defaultHostName`
+devuelve vacío y el primer `curl` acabó en `Could not resolve host`. El nombre está en
+`properties.defaultHostName` del recurso (`az resource show`) y lleva un sufijo único tras el
+nombre de la app.
+
+### 14 B.3 (medido el 20-12-2026)
+
+| Imagen (`latest` = `sha-cc920e4`) | Plataformas | Firma (bundle) | Verificada |
+|---|---|---|---|
+| `genaipocs-edge-api` (`sha256:17e1ce40…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+| `genaipocs-retrieval` (`sha256:048e451b…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+| `genaipocs-mcp-servers` (`sha256:068e90c0…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+| `genaipocs-agents` (`sha256:bba7b30a…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+
+En los 4 certificados: identidad
+`https://github.com/SergioVelmay/GenAI_PoCs/.github/workflows/ci.yml@refs/heads/main`, emisor
+`https://token.actions.githubusercontent.com`, emitido por `sigstore-intermediate`. La CI de `main`
+(ejecución `50596928576`) dejó `Firmada y verificada` con `cosign verify` sobre los mismos 4
+digests.
+
+**Qué pasó con la verificación en local:** sin `cosign` instalado, se probó `sigstore-python` 4.6
+(`uvx`, sin instalar nada en el equipo):
+
+```text
+sigstore verify github --bundle edge-api.sigstore.json --repository SergioVelmay/GenAI_PoCs \
+  --ref refs/heads/main --trigger push sha256:17e1ce40…
+ERROR  malformed in-toto statement: subject.0.name  Field required
+```
+
+cosign firma la imagen con un sujeto in-toto sin `name` (solo el digest), y `sigstore-python` lo
+exige. La verificación criptográfica completa en local necesita `cosign` (decisión aparcada: no se
+instala software sin preguntar).
+
+### 14 B.4 (medido el 20-12-2026)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Cuota de modelos | `az cognitiveservices usage list`: 100 K TPM por modelo Data Zone (luna, terra, sol); 1.000 K embeddings | — | Capacidades bajadas en `default.tfvars` | ⚠️ |
+| `plan` | 33 a crear, 1 en sitio (el de siempre del barrido) | 37 s | — | ✅ |
+| `apply` | Foundry (6 min 34 s), F0 (13 min 13 s cada uno, en paralelo), Cosmos (1 min 59 s) | 844 s | ❌ 30 de 33: el contenedor de Cosmos falla | ❌ |
+| `plan` de corrección | Base de datos recreada (`-replace`, vacía) y 1000 RU/s en el contenedor | — | 16 a crear, 2 en sitio, 1 baja (aprobada) | ⚠️ |
+| `apply` de corrección | Base de datos, contenedor y 14 claves de App Configuration | 168 s | `Apply complete! Resources: 16 added, 2 changed, 1 destroyed` | ✅ |
+
+**Qué pasó con el contenedor:**
+
+```text
+BadRequest: The Vector Indexing is not supported for shared throughput offer.
+Request URI: /dbs/genaipocs/colls
+```
+
+La primera versión ponía las 1000 RU/s en la base de datos (compartidas por sus contenedores).
+Cosmos no admite el índice vectorial en un contenedor con throughput compartido. Y una base de
+datos con throughput compartido no puede quitárselo: había que recrearla (estaba vacía). Con las
+1000 RU/s en el contenedor y la base de datos sin throughput, la cuenta se queda en 1000 RU/s.
+Dejarlas en las dos habría sumado 2000: 1000 fuera de la capa gratuita (~2 €/día).
+
+| Comprobación (tras la corrección) | Resultado | |
+|---|---|---|
+| `enableFreeTier` de la cuenta | `true` | ✅ |
+| Throughput de la base de datos | No tiene (`NotFound` al leer la oferta) | ✅ |
+| Throughput del contenedor | 1000 RU/s | ✅ |
+| Despliegues de Foundry | 4 `Succeeded` (DataZoneStandard: 100, 100, 50 y 100 K TPM) | ✅ |
+| Servicios F0 | Content Safety, Language y Document Intelligence `Succeeded` | ✅ |
+| Barrido en simulacro | 17 recursos de la capa base, 1 sin etiqueta (*Smart Detection*, lo crea App Insights) y nada que borrar | ✅ |
+| `plan` de comprobación | 2 cambios en sitio: el del barrido y la capability de full-text | ⚠️ |
+
+**Full-text en español sin la capability de la preview.** El PATCH de
+`EnableNoSQLFullTextSearchPreviewFeatures` termina bien, pero la cuenta no la muestra
+(`capabilities` vacío), y por eso el `plan` lo propone en cada ejecución. El contenedor se creó
+con la política `es-ES` igualmente. Prueba con un ítem (dentro de la capa gratuita, borrado al
+terminar):
+
+| Consulta `FullTextContains` | Texto indexado | Coincide | |
+|---|---|---|---|
+| `text_es`, `reembolsos` | «Solicitud de reembolsos por cancelación del evento» | Sí | ✅ |
+| `text_es`, `cancelaciones` | (plural de «cancelación») | Sí: análisis en español | ✅ |
+| `text_es`, `reembolso` | (singular de «reembolsos») | No | ⚠️ |
+| `text_en`, `refunds` y `cancel` | «Refund request for a cancelled event» | Sí | ✅ |
+
+### 14 B.5 (medido el 20-12-2026, sin aplicar)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Indexado en Cosmos | 116 documentos, 131 chunks, embeddings de Foundry | 30 s | Cola y DLQ vacías | ✅ |
+| Limitación de Cosmos | 3 respuestas `429` (subestado 3200) a 1000 RU/s | — | Reintentadas por el worker: 0 en la DLQ | ⚠️ |
+| Retrieval en local contra Cosmos | `POST /search/hybrid` «¿Cómo pido un reembolso de una entrada?» | — | 3 políticas de reembolso en español (RRF del motor) | ✅ |
+| `terraform test` | 5 runs nuevos (`container_apps.tftest.hcl`); 74 en el módulo | — | `Success! 74 passed, 0 failed` | ✅ |
+| `plan` con las imágenes `azure-sha-07dc61c` | 11 a crear, 3 en sitio (Cosmos solo añade la regla de la subred) | — | Sin aplicar: la PR #42 se fusiona sin coste | ⚠️ |
+
+**Qué pasó con `identity_id`:** el test nuevo comparte el entorno con los workers de la 10.6 y
+el `plan` falló con `expected template.0.custom_scale_rule.0.identity_id to be one of ["System"],
+got system`. azurerm 5.x cambió el valor; corregido en `queue_workers.tf`.
+
+## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
+
+| | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
+|---|---|---|---|---|
+| Estado remoto | Blob Storage con Entra ID (`use_azuread_auth`) | S3 con IAM | Cloud Storage con IAM | `backend` parcial + `-backend-config` |
+| Bloqueo | *Lease* del blob | Fichero de bloqueo en S3 (`use_lockfile`) | Objeto de bloqueo en el bucket | Lo pone el backend |
+| Versiones del estado | Versionado de Blob | Versionado de S3 | Versionado de objetos | — |
+| Registro de servicios | Resource providers (5.x: explícitos) | No hace falta | APIs por proyecto (`google_project_service`) | En el proveedor o como recurso |
+| Presupuesto por etiqueta | `filter.tag` en el presupuesto de la suscripción | `cost_filter` por etiqueta de asignación de costes | `labels` en el filtro del presupuesto | Un recurso por nube |
+| Barrido de costes | Functions Flex con temporizador | Lambda con EventBridge Scheduler | Cloud Run functions con Cloud Scheduler | `cloud_sweeper` (`SWEEPER__CLOUD`) |
+| Configuración y secretos | App Configuration Free + Key Vault | Parameter Store / AppConfig + Secrets Manager | Parameter Manager + Secret Manager | — |
+| Base vectorial gratis para siempre | Cosmos DB, capa gratuita (1000 RU/s y 25 GB, aprovisionado) | — (S3 Vectors cobra por uso) | Firestore (cuota diaria gratuita) | — |
+| Imágenes firmadas | Container Apps no verifica la firma: la verifica la CI | ECR + firma con AWS Signer o cosign | Binary Authorization | cosign / Sigstore |
+| Tope de logs | `daily_quota_gb` del workspace | Sin tope de ingesta: retención y filtros de suscripción | Exclusiones y cuota del bucket de logs | — |
+| MFA para escribir | Obligatoria en ARM (cuenta Microsoft: verificación en dos pasos) | Solo si la política de IAM la exige (`aws:MultiFactorAuthPresent`) | Según la cuenta de Google | — |
+
+## 4. Decisiones y límites
+
+- **`azurerm` 5.x al empezar, no a mitad de fase:** con el estado vacío no hay migración. Límite:
+  la carpeta principal (14 A, cerrada) también pasa a 5.x al fusionar. Su estado se actualiza solo
+  en el siguiente `plan`.
+- **Lista explícita de resource providers, no `legacy`:** se registra solo lo que el módulo usa
+  y se ve en el código. Límite: un servicio nuevo exige añadir su namespace o el `apply` falla con
+  `MissingSubscriptionRegistration`. El primer `plan` tarda más (6 min con `Microsoft.Storage`).
+- **El estado en un módulo y un grupo aparte:** un `destroy` de `azure` no se lleva el estado, y
+  `prevent_destroy` evita borrarlo sin querer. Límite: el barrido solo mira `rg-genaipocs-dev`; el
+  Storage del estado se vigila con el presupuesto de la capa base.
+- **El Storage del estado sin claves:** el backend usa Entra ID y el rol `Storage Blob Data
+  Contributor`. Límite: la CI necesitará ese rol para su identidad OIDC (`state_writers`) cuando
+  haga `plan` contra Azure.
+- **El presupuesto de 1 € avisa, no corta:** lo que corta es el barrido con el presupuesto de la
+  fase (90 %). Si la capa base pasara de 1 €, se decide a mano qué pasa a efímero.
+- **Los presupuestos van por mes natural:** el tope de 10 € es por fase, pero el presupuesto se
+  reinicia cada mes. Si la fase dura dos meses, la suma de los dos se lleva en este doc.
+- **Alertas de log fuera de la capa base (14 B.2):** son lo único de la observabilidad que cobra en
+  reposo (0,92 €/mes las dos), casi todo el presupuesto de 1 € de la capa base. Límite: entre
+  sesiones no hay alertas de coste de LLM ni de errores; las cubren el presupuesto de la fase y el
+  barrido, con 8–24 h de retraso.
+- **Paquete del barrido construido en local (14 B.2):** igual que en la 14 A; la 14 A propuso
+  hacerlo en la CI en la 14 B. Se deja para la subfase de Functions (14 B.6), junto con el paquete
+  de la revisión: un workflow solo de Azure que construya los dos zips.
+- **El `AzureWebJobsStorage` del `plan` no se aplica:** el cambio en sitio es el de la 14 A (la API
+  descarta el ajuste vacío). Aplicarlo no rompe nada; se aplicará con el siguiente cambio real del
+  barrido.
+- **Cosmos DB en la capa gratuita y no serverless (14 B.4, checkpoint S→13):** 0 € en reposo y
+  bajo carga mientras no pase de 1000 RU/s. Límite: por encima, `429` (no factura de más), y la
+  ingesta del corpus va más lenta que en serverless; cambiar de modo recrea la cuenta.
+- **Las 1000 RU/s en el contenedor y no en la base de datos (14 B.4):** el índice vectorial no
+  admite throughput compartido. Límite: un segundo contenedor necesitaría sus propias RU/s, fuera
+  de la capa gratuita.
+- **Capacidades de los modelos a la cuota de la suscripción (14 B.4):** 100 K TPM por modelo de
+  chat. Límite: las evals con concurrencia alta de la 14 A darán `429` antes; el gateway lo
+  gestiona con `LLM_GATEWAY__TOKENS_PER_MINUTE` por debajo.
+- **Firma comprobada fuera de la CI sin cosign (14 B.3):** identidad, emisor, sujeto y Rekor del
+  bundle, y la verificación criptográfica de la CI de `main`. Límite: no se verifica la cadena de
+  confianza en local hasta instalar `cosign`.
+- **Cuenta Microsoft personal con MFA propia:** el inicio de sesión con código de dispositivo, en
+  una ventana privada, fuerza el segundo factor. Las fases 13 y 15 no lo necesitan (otras nubes),
+  pero sí cualquier cuenta personal de Azure.
+
+## 5. Pendiente con coste
+
+Coste real de la capa base en Cost Management a las 24 h (esperado: < 0,01 €/día; desde la 14 B.2,
+con el barrido, App Configuration, Key Vault y la observabilidad, < 0,02 €/día). En la 14 A no se
+vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope.
+Desde la 14 B.4, Cosmos DB: si aparece throughput facturado, la capa gratuita no se está aplicando.
+Por decidir: quitar `cosmos_full_text_preview` en la suscripción personal (el `plan` lo propone
+siempre y el full-text en español funciona sin ella). La 14 B.5 se aplica en la PR siguiente:
+medir el arranque en frío desde cero réplicas, `/ask` y `/ask/stream` (tiempo hasta el primer
+trozo), el `429` anónimo con un `X-Forwarded-For` falso, la traza en App Insights por el sidecar y
+el coste real del balanceador y las IPs del entorno; destruirlo al cerrar la sesión. Lo que necesite
+la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
+
+## 6. Preguntas y respuestas
+
+Se añaden a [preguntas-y-respuestas.md](preguntas-y-respuestas.md) al cerrar la fase.

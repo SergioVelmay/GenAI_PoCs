@@ -158,3 +158,12 @@ output "app_config_keys" {
   description = "14 A.11: claves que publica Terraform (solo los nombres)."
   value       = sort(concat(keys(local.app_config_keys), keys(var.app_config_enabled ? var.app_config_secret_refs : {})))
 }
+
+# ---------- 14 B.5: servicios en Container Apps (null si container_apps_enabled = false) ----------
+
+output "container_apps" {
+  description = "URL HTTPS de cada servicio en Container Apps."
+  value = var.container_apps_enabled ? {
+    for name, app in azurerm_container_app.service : name => "https://${app.ingress[0].fqdn}"
+  } : null
+}

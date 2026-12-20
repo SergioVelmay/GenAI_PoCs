@@ -59,6 +59,41 @@ run "budget_follows_billing_period" {
   }
 }
 
+run "base_budget_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_consumption_budget_subscription.base) == 0
+    error_message = "Sin base_budget_limit_eur no hay presupuesto de la capa base (la 14 A no lo tiene)."
+  }
+}
+
+run "base_budget_counts_only_the_base_layer" {
+  # Fase 14 B.1: 1 € por periodo para lo que se queda entre sesiones, en toda la suscripción.
+  command = plan
+
+  variables {
+    base_budget_limit_eur = 1
+  }
+
+  assert {
+    condition = (
+      azurerm_consumption_budget_subscription.base[0].amount == 1
+      && azurerm_consumption_budget_subscription.base[0].subscription_id == "/subscriptions/00000000-0000-0000-0000-000000000003"
+    )
+    error_message = "El presupuesto de la capa base es de la suscripción, no del grupo."
+  }
+
+  assert {
+    condition = anytrue([
+      for f in azurerm_consumption_budget_subscription.base[0].filter : anytrue([
+        for t in f.tag : t.name == "layer" && tolist(t.values) == tolist(["base"])
+      ])
+    ])
+    error_message = "Filtra por la etiqueta layer = base: lo efímero cuenta en el presupuesto de la fase."
+  }
+}
+
 run "unknown_time_grain_is_rejected" {
   command = plan
 
