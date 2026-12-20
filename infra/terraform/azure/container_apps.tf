@@ -1,0 +1,258 @@
+# 14 B.5: servicios en Azure Container Apps (escala a cero) dentro de una VNet propia.
+# Desactivado por defecto (container_apps_enabled). Capa efímera: se destruye al cerrar la sesión.
+#
+# - Red: entorno con workload profiles (solo el perfil Consumption) en una subred /27 delegada,
+#   con service endpoint de Cosmos DB. La cuenta de Cosmos admite esa subred y la IP de quien
+#   despliega; las IPs de salida de un entorno sin VNet cambian y no se pueden fijar en su firewall.
+#   Sin private endpoint (cargo de gestión del plan dedicado). Coste medido en la 14 B.5: el
+#   balanceador estándar y las IPs públicas del grupo de infraestructura que crea el entorno.
+# - Cómputo: min_replicas = 0; sin peticiones no hay réplicas ni coste de cómputo (y la concesión
+#   gratuita mensual de la suscripción cubre las pruebas). Escala por peticiones concurrentes.
+# - Identidad: una identidad asignada por el sistema por aplicación, con roles de datos de Cosmos,
+#   Cognitive Services OpenAI User en Foundry y Monitoring Metrics Publisher en App Insights.
+# - Telemetría: collector OTLP como sidecar (infra/otel/collector-azure.yaml) que escribe en App
+#   Insights con la identidad: la ingesta solo admite Entra ID (local_authentication_disabled).
+# - Entrada: HTTPS de Container Apps, solo para container_apps_allowed_cidrs mientras no haya
+#   Front Door + WAF (14 B.9). Uvicorn confía en X-Forwarded-For solo si viene de la subred (Envoy).
+
+locals {
+  container_apps_on = var.container_apps_enabled
+  # El entorno y la red los usan también los workers de colas (queue_workers.tf).
+  apps_env = local.container_apps_on || var.queue_workers_enabled ? 1 : 0
+
+  apps_subnet_cidr = cidrsubnet(var.container_apps_vnet_cidr, 27 - tonumber(split("/", var.container_apps_vnet_cidr)[1]), 0)
+
+  collector_on = local.container_apps_on && var.observability_enabled
+
+  # Variables comunes de los servicios: Azure OpenAI y Cosmos DB con la identidad gestionada.
+  service_env = local.container_apps_on ? merge(
+    {
+      ENVIRONMENT                         = "dev"
+      LLM_PROVIDER                        = "azure"
+      AZURE_OPENAI__ENDPOINT              = "https://${local.foundry_subdomain}.openai.azure.com/"
+      AZURE_OPENAI__CHAT_DEPLOYMENT       = var.foundry_models.chat.name
+      AZURE_OPENAI__CHEAP_CHAT_DEPLOYMENT = var.foundry_models.cheap_chat.name
+      AZURE_OPENAI__EMBEDDING_DEPLOYMENT  = var.foundry_models.embedding.name
+      AZURE_OPENAI__JUDGE_DEPLOYMENT      = var.foundry_models.judge.name
+      RETRIEVAL__BACKEND                  = "cosmos"
+      RETRIEVAL__EMBEDDINGS               = "azure"
+      COSMOS__ENDPOINT                    = try(azurerm_cosmosdb_account.knowledge[0].endpoint, "")
+      COSMOS__DATABASE                    = try(azurerm_cosmosdb_sql_database.genaipocs[0].name, "")
+      COSMOS__CONTAINER                   = try(azapi_resource.cosmos_container[0].name, "")
+      TELEMETRY__LOG_FORMAT               = "json"
+    },
+    # El SDK exporta por OTLP/HTTP al sidecar (127.0.0.1:4318, el valor por defecto).
+    { TELEMETRY__EXPORTER = local.collector_on ? "otlp" : "none" },
+  ) : {}
+
+  container_apps = local.container_apps_on ? {
+    edge_api = {
+      short = "edge"
+      image = var.container_images.edge_api
+      cpu   = 0.5
+      # Solo el edge mira la IP del cliente (rate limit anónimo, fase 10): Envoy está en la subred.
+      args = ["--forwarded-allow-ips", local.apps_subnet_cidr]
+      env = {
+        EDGE__CASES_BACKEND = "disabled" # Los casos necesitan PostgreSQL (14 B.8).
+        EDGE__ANSWER_MODE   = var.edge_answer_mode
+        # Bearer opcional: sin token, anónimo por IP. Las App Registrations llegan en la 14 B.7.
+        EDGE__JWKS_URI = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys"
+        EDGE__ISSUER   = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/v2.0"
+      }
+    }
+    retrieval = {
+      short = "rtv"
+      image = var.container_images.retrieval
+      cpu   = 0.5
+      args  = []
+      env   = {}
+    }
+  } : {}
+}
+
+resource "azurerm_virtual_network" "apps" {
+  count               = local.apps_env
+  name                = "vnet-${local.caf_suffix}"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  address_space       = [var.container_apps_vnet_cidr]
+  tags                = local.ephemeral_tags
+}
+
+resource "azurerm_subnet" "apps" {
+  count                = local.apps_env
+  name                 = "snet-cae"
+  resource_group_name  = azurerm_resource_group.main.name
+  virtual_network_name = azurerm_virtual_network.apps[0].name
+  address_prefixes     = [local.apps_subnet_cidr] # /27: el mínimo con workload profiles.
+
+  delegation {
+    name = "container-apps"
+    service_delegation {
+      name    = "Microsoft.App/environments"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+
+  # Tráfico a Cosmos DB por la red troncal de Azure con la identidad de la subred (gratis).
+  service_endpoint {
+    service = "Microsoft.AzureCosmosDB"
+  }
+}
+
+moved {
+  from = azurerm_container_app_environment.workers
+  to   = azurerm_container_app_environment.main
+}
+
+resource "azurerm_container_app_environment" "main" {
+  count                    = local.apps_env
+  name                     = "cae-${local.caf_suffix}"
+  location                 = azurerm_resource_group.main.location
+  resource_group_name      = azurerm_resource_group.main.name
+  infrastructure_subnet_id = azurerm_subnet.apps[0].id
+  # Grupo que crea la plataforma (balanceador e IPs): con nombre propio para verlo en el inventario.
+  infrastructure_resource_group_name = "${azurerm_resource_group.main.name}-cae"
+  # Logs de consola y del sistema en Log Analytics (tope diario de la capa base); sin
+  # observabilidad, solo streaming.
+  logs_destination           = var.observability_enabled ? "log-analytics" : null
+  log_analytics_workspace_id = var.observability_enabled ? azurerm_log_analytics_workspace.main[0].id : null
+  tags                       = local.ephemeral_tags
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
+}
+
+resource "azurerm_container_app" "service" {
+  for_each                     = local.container_apps
+  name                         = "ca-${each.value.short}-${local.caf_suffix}"
+  container_app_environment_id = azurerm_container_app_environment.main[0].id
+  resource_group_name          = azurerm_resource_group.main.name
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+  tags                         = local.ephemeral_tags
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  dynamic "secret" {
+    for_each = local.collector_on ? [1] : []
+    content {
+      # Con local_authentication_disabled solo identifica el recurso; aun así, fuera de la vista.
+      name  = "appinsights-connection-string"
+      value = azurerm_application_insights.main[0].connection_string
+    }
+  }
+
+  ingress {
+    external_enabled           = true
+    target_port                = 8000
+    transport                  = "auto"
+    allow_insecure_connections = false
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+
+    dynamic "ip_security_restriction" {
+      for_each = var.container_apps_allowed_cidrs
+      content {
+        name             = "allow-${ip_security_restriction.key}"
+        action           = "Allow"
+        ip_address_range = ip_security_restriction.value
+      }
+    }
+  }
+
+  template {
+    min_replicas = 0
+    max_replicas = var.container_apps_max_replicas
+
+    http_scale_rule {
+      name                = "http-concurrency"
+      concurrent_requests = "10"
+    }
+
+    container {
+      name   = replace(each.key, "_", "-")
+      image  = each.value.image
+      cpu    = each.value.cpu
+      memory = "${each.value.cpu * 2}Gi"
+      args   = length(each.value.args) > 0 ? each.value.args : null
+
+      dynamic "env" {
+        for_each = merge(local.service_env, each.value.env)
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      startup_probe {
+        transport               = "HTTP"
+        path                    = "/health"
+        port                    = 8000
+        interval_seconds        = 3
+        failure_count_threshold = 10
+      }
+
+      readiness_probe {
+        transport = "HTTP"
+        path      = each.key == "edge_api" ? "/ready" : "/health"
+        port      = 8000
+      }
+    }
+
+    dynamic "container" {
+      for_each = local.collector_on ? [1] : []
+      content {
+        name   = "otel-collector"
+        image  = var.otel_collector_image
+        cpu    = 0.25
+        memory = "0.5Gi"
+        # La configuración viaja en una variable: sin volúmenes ni ficheros en el entorno.
+        args = ["--config=env:OTELCOL_CONFIG"]
+
+        env {
+          name  = "OTELCOL_CONFIG"
+          value = file("${path.module}/../../otel/collector-azure.yaml")
+        }
+        env {
+          name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+          secret_name = "appinsights-connection-string"
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.cosmos_enabled && var.foundry_enabled
+      error_message = "container_apps_enabled exige cosmos_enabled y foundry_enabled (retrieval contra Cosmos con embeddings de Foundry)."
+    }
+    precondition {
+      condition     = can(regex("^[a-z0-9./-]+(:[A-Za-z0-9._-]+)?(@sha256:[a-f0-9]{64})?$", each.value.image)) && each.value.image != ""
+      error_message = "container_images necesita la imagen de cada servicio (mejor fijada por digest)."
+    }
+  }
+}
+
+# Embeddings (retrieval) y modelos de chat (edge generativo) con Entra ID.
+resource "azurerm_role_assignment" "service_foundry_openai" {
+  for_each             = azurerm_container_app.service
+  scope                = azurerm_cognitive_account.foundry[0].id
+  role_definition_name = "Cognitive Services OpenAI User"
+  principal_id         = each.value.identity[0].principal_id
+}
+
+# El sidecar escribe trazas, métricas y logs con la identidad de la aplicación.
+resource "azurerm_role_assignment" "service_appinsights" {
+  for_each             = local.collector_on ? azurerm_container_app.service : {}
+  scope                = azurerm_application_insights.main[0].id
+  role_definition_name = "Monitoring Metrics Publisher"
+  principal_id         = each.value.identity[0].principal_id
+}

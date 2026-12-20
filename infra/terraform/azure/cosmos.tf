@@ -7,7 +7,8 @@
 # - Sin claves: `local_authentication_enabled = false` (solo Entra ID). Las identidades leen y
 #   escriben ítems con el rol de datos "Cosmos DB Built-in Data Contributor" (RBAC del plano de
 #   datos de Cosmos, distinto del de Azure). Ese rol no crea contenedores: los crea Terraform.
-# - Público solo para `cosmos_client_cidr` (`ip_range_filter`): no hay red privada hasta la fase 14.
+# - Público solo para `cosmos_client_cidr` (`ip_range_filter`) y, desde la 14 B.5, para la subred de
+#   Container Apps (service endpoint).
 # - Contenedor con `azapi`: azurerm 4.81 no modela las políticas vectorial y full-text. Las
 #   políticas salen de `container_definition` (adapters/cosmos.py) en `cosmos_container.json`
 #   (`scripts/provision_cosmos_container.py --write`; un test comprueba que coinciden). La política
@@ -32,6 +33,8 @@ locals {
   cosmos_data_principals = var.cosmos_enabled ? merge(
     { deployer = data.azurerm_client_config.current.object_id },
     { for index, principal in var.cosmos_data_principal_ids : "principal-${index}" => principal },
+    # 14 B.5: identidades de los servicios en Container Apps (container_apps.tf).
+    { for name, app in azurerm_container_app.service : "app-${name}" => app.identity[0].principal_id },
   ) : {}
 }
 
@@ -46,9 +49,11 @@ resource "azurerm_cosmosdb_account" "knowledge" {
   access_key_metadata_writes_enabled = false
   public_network_access_enabled      = true
   ip_range_filter                    = [var.cosmos_client_cidr]
-  minimal_tls_version                = "Tls12"
-  free_tier_enabled                  = var.cosmos_free_tier
-  tags                               = local.tags
+  # 14 B.5: además, la subred de Container Apps por service endpoint (sin private endpoint).
+  is_virtual_network_filter_enabled = local.apps_env == 1
+  minimal_tls_version               = "Tls12"
+  free_tier_enabled                 = var.cosmos_free_tier
+  tags                              = local.tags
 
   consistency_policy {
     consistency_level = "Session"
@@ -57,6 +62,13 @@ resource "azurerm_cosmosdb_account" "knowledge" {
   geo_location {
     location          = azurerm_resource_group.main.location
     failover_priority = 0
+  }
+
+  dynamic "virtual_network_rule" {
+    for_each = azurerm_subnet.apps[*].id
+    content {
+      id = virtual_network_rule.value
+    }
   }
 
   dynamic "capabilities" {

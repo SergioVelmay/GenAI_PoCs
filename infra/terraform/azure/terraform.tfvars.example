@@ -65,7 +65,18 @@ apim_enabled = false
 # Fase 10.6: workers de casos en Container Apps con KEDA (0 réplicas sin mensajes). Requiere la
 # imagen del orquestador en un registro (fase 14).
 queue_workers_enabled = false
-# queue_worker_image  = "<registro>.azurecr.io/genaipocs-agents:<versión>"
+# queue_worker_image  = "ghcr.io/<owner>/genaipocs-agents@sha256:<digest>"
+
+# 14 B.5: edge_api y retrieval en Container Apps (escala a cero) en una VNet con service endpoint
+# a Cosmos DB. Exige cosmos_enabled y foundry_enabled. Efímero: el balanceador y las IPs del
+# entorno cobran mientras existe. Imágenes de GHCR fijadas por digest.
+container_apps_enabled = false
+# container_images = {
+#   edge_api  = "ghcr.io/<owner>/genaipocs-edge-api@sha256:<digest>"
+#   retrieval = "ghcr.io/<owner>/genaipocs-retrieval@sha256:<digest>"
+# }
+# container_apps_allowed_cidrs = ["203.0.113.7/32"] # Tu IP hasta Front Door + WAF (14 B.9).
+# edge_answer_mode             = "extractive"       # generative: /ask/stream con el modelo (coste).
 
 # 14 A.7: solo las colas del flujo asíncrono (support.emails, case.triaged.*, case.outcomes), para
 # ejecutar los workers desde el portátil con Entra ID (por operación, ~0 € en reposo).
