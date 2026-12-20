@@ -12,7 +12,9 @@ sesiones. Sin código ni recursos creados. Rama `fase/13-14b-15-coordinacion` (1
 | S→13.2 | `357bf77` | Azure en pago por uso y facturación de GCP reabierta: las tres nubes desbloqueadas |
 | S→13.3 | `e09d85f` | Lo que deja la 13.1: región `eu-north-1`, actividades que cuentan con Terraform y tope de AWS recalculado a 31 € al mes |
 | S→13.4 | `4794930` | Lo que deja la 15.1: proyecto de GCP, capa base de coste 0, presupuestos con barrido por Pub/Sub, imágenes en GHCR y dos lecciones de Terraform en GCP |
-| S→13.5 | (este commit) | Lo que deja la 14 B.1: capa base de Azure, dos presupuestos (fase y capa base por etiqueta), sin servicios gratis de 12 meses, MFA para escribir en ARM y estado local de la 14 A al fusionar |
+| S→13.5 | `682774f` | Lo que deja la 14 B.1: capa base de Azure, dos presupuestos (fase y capa base por etiqueta), sin servicios gratis de 12 meses, MFA para escribir en ARM y estado local de la 14 A al fusionar |
+| Imágenes | PR #43 (fusionada) | Dockerfiles de `edge_api` y `retrieval`, smoke test `services-images` en cada PR y `publish-images` en `main`: cuatro imágenes en GHCR para x86 y ARM, firmadas con cosign sin claves |
+| Cierre | último commit de la PR #39 | Las tres nubes con su capa base (13.1, 14 B.1 y 15.1), preguntas y respuestas, README y estado |
 
 ## 1. Cómo se reparte el trabajo
 
@@ -204,9 +206,11 @@ como máximo (80 $)**.
    **Al fusionar la PR #42**, la carpeta principal (estado local de la 14 A, workspace `creditos`)
    necesita un `backend_override.tf` con `backend "local" {}` antes de cualquier `terraform`
    (detalle en `docs/fase-14-b-azure-personal.md`).
-4. Esta sesión actualiza este doc con lo que decidan las otras (estado de cada nube, crédito y
-   actividades) y cierra el checkpoint cuando las tres tengan su capa base.
+4. ~~Esta sesión actualiza este doc con lo que decidan las otras y cierra el checkpoint cuando las
+   tres tengan su capa base.~~ **Cerrado el 20-12-2026** con la 13.1, la 14 B.1 y la 15.1 hechas.
+   Desde aquí, cada fase sigue en su sesión y su PR (#40, #42 y #41). Lo común que surja (docs
+   compartidos, decisiones entre nubes) va a una rama de coordinación nueva desde `main`.
 
 ## Preguntas y respuestas
 
-Se añaden a [preguntas-y-respuestas.md](preguntas-y-respuestas.md) al cerrar el checkpoint.
+En [preguntas-y-respuestas.md](preguntas-y-respuestas.md#fase-13-s).
