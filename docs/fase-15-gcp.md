@@ -7,8 +7,8 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 15.1 | (este commit) | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
-| 15.2 | | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run con Scheduler y el aviso del presupuesto |
+| 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
+| 15.2 | (en curso) | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run con Scheduler y el aviso del presupuesto |
 | 15.3 | | Firestore como base vectorial sin coste (`find_nearest`) con los embeddings de Gemini |
 | 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
@@ -118,6 +118,52 @@ Conclusión: en un proyecto nuevo, todo recurso de una API que habilita el propi
 | Estado remoto | `gs://<proyecto>-tfstate/infra/gcp/default.tfstate` | ✅ |
 | Suplantación desde local | `gcloud auth print-access-token --impersonate-service-account=genaipocs-dev-app@...` responde | ✅ |
 | Coste real del día | Se mira en la facturación pasadas 24 h | ⏳ |
+
+## 15.2 · Red de seguridad en Cloud Run
+
+La misma regla que en Azure (`policy.py`, 14 A.9) con otro adaptador: borra lo efímero caducado y,
+si el gasto de la fase pasa del 90 %, toda la capa efímera. El núcleo multinube (selector
+`SWEEPER__CLOUD`, contrato `build_ports`) llegó a `main` en la PR #46; aquí va solo lo de GCP.
+
+| Pieza | Azure (14 A.9) | GCP (15.2) |
+|---|---|---|
+| Listar | ARM: recursos del grupo | Cloud Asset Inventory: `searchAllResources` con `labels.layer:*` |
+| Borrar | `DELETE` genérico por ID con la `api-version` del tipo | Tabla nombre completo → REST de cada servicio; tipo desconocido = rechazado |
+| Gasto | `currentSpend` del presupuesto (se consulta) | Aviso del presupuesto por Pub/Sub (`costAmount` / `budgetAmount`), solo el de la fase |
+| Disparo | Function App con temporizador | Cloud Run: `POST /run` (Scheduler, cada hora) y `POST /pubsub` (push del aviso) |
+| Identidad | Identidad gestionada | Cuenta de servicio de Cloud Run (servidor de metadatos); en local, `gcloud` con suplantación |
+| Seguro por defecto | Simulacro salvo `SWEEPER__APPLY=true` o el flag | Igual; además, nunca el proyecto |
+
+Por qué así:
+
+- **Solo lo etiquetado.** Sin filtro, el inventario del proyecto trae cientos de recursos sin
+  coste ni etiquetas (cuentas de servicio, roles, APIs). Un recurso creado a mano sin `layer` no
+  aparece: ese hueco lo cubre el presupuesto.
+- **La Budget API no da el gasto actual**: solo lo trae el aviso. La pasada programada mira
+  caducidades y el aviso decide el modo presupuesto. El aviso del presupuesto mensual (1 €) va al
+  mismo tema y se confirma sin barrer.
+- **Sin `google-auth` ni `google-cloud-*`**: REST con `httpx` y el token del servidor de metadatos.
+  El paquete sigue pequeño y no cambia `uv.lock`, que es común a las tres fases.
+- **Un aviso ilegible se confirma (204)**; un fallo de la API de GCP da 502 para que Scheduler lo
+  apunte y Pub/Sub reintente.
+
+| Pieza | Dónde vive |
+|---|---|
+| Adaptador (`AssetInventory`, `NotificationBudget`, `build_ports`) | `services/cloud_sweeper/src/cloud_sweeper/gcp.py` |
+| Servicio HTTP (`/run`, `/pubsub`) | `services/cloud_sweeper/src/cloud_sweeper/gcp_http.py` |
+| Tests (transporte HTTP falso) | `services/cloud_sweeper/tests/test_sweeper_gcp.py` y `test_sweeper_gcp_http.py` |
+
+### Resultados en local (medido el 20-12-2026)
+
+| Prueba | Resultado | |
+|---|---|---|
+| Tests del `cloud_sweeper` | 103 en verde (25 de `gcp.py`, 9 de `gcp_http.py`) | ✅ |
+| Servicio en `127.0.0.1:8095`, aviso del presupuesto mensual | 204, sin barrer | ✅ |
+| Aviso ilegible / ruta desconocida | 204 / 404 | ✅ |
+| `POST /run` contra el proyecto real | 502: Cloud Asset API sin habilitar (403 `has not been used in project <n>`) | ⚠️ |
+
+El 403 es el esperado: la API `cloudasset.googleapis.com` y los permisos de la cuenta del barrido
+llegan con el Terraform de esta subfase.
 
 ## Verificación previa (19-12-2026)
 
