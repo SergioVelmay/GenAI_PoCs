@@ -2079,3 +2079,61 @@ confirmadas en la pasada (fases 0–12, cerrada en la 12.G6), salvo lo que falta
    objetos de toda la organización que no se borran con la suscripción. Se dejó todo listo (código,
    Terraform con 5 planes en la CI y procedimiento) y la prueba va a la 14 B. Saber dónde no tocar
    también es una decisión técnica.
+
+<a id="fase-13-s"></a>
+
+## Checkpoint S→13 · Capa sin coste y tres nubes en paralelo ([doc](fase-13-s-checkpoint.md))
+
+### Técnicas
+
+1. **¿Qué criterio usas para decidir qué se queda levantado "sin coste" en una nube?** Que tenga
+   una capa gratuita permanente o cobre solo por uso, y que sin tráfico se quede en céntimos;
+   nada que cobre por hora encendido (IPv4 pública y NAT en AWS, ACR, Cloud SQL, clústeres). Y no
+   me fío de la etiqueta "gratis": en la 14 A, dos alertas de log que parecían gratis costaban
+   0,084 €/día, y en la 14 B las alertas de log se comían casi todo el euro de la capa base, así
+   que solo se encienden en las sesiones efímeras. Se confirma en la factura a las 24 h, recurso
+   por recurso.
+2. **¿Cómo separas en el presupuesto lo que es base de lo que es efímero?** Con dos presupuestos y
+   una etiqueta: `layer = base` en lo persistente, con un presupuesto de 1 € filtrado por esa
+   etiqueta, y otro de la fase (o mensual) que lee el barrido y, al 90 %, borra toda la capa
+   efímera. Es el mismo patrón en las tres nubes: AWS Budgets con filtro de etiqueta, presupuesto
+   de suscripción de Azure filtrado por etiqueta y presupuesto de GCP con aviso por Pub/Sub. Un
+   presupuesto solo avisa: lo que corta el gasto es el barrido.
+3. **¿Por qué tres worktrees y no una sola sesión que cambie de rama?** Porque así las tres fases
+   avanzan en paralelo y cada contexto contiene una sola nube. Además, cambiar de rama con trabajo
+   a medias obliga a hacer `stash` o commits intermedios. Un worktree es solo otra carpeta en
+   disco; lo que gasta memoria es Docker, y el despliegue no lo necesita. Con el estado de
+   Terraform hay que tener cuidado: los worktrees no comparten el estado local, así que cada fase
+   lo pasó a un *backend* remoto en su primera subfase (S3, Storage y Cloud Storage).
+4. **¿Dónde publicas las imágenes si despliegas en tres nubes?** En un solo registro neutral:
+   GHCR, gratis con el repo público. Se publican para x86 y ARM (el runtime de AgentCore es
+   ARM64), se firman con cosign sin claves y llevan la procedencia y el SBOM. Cloud Run, Container
+   Apps y ECS las leen de ahí; Lambda y AgentCore exigen ECR, así que en AWS hay que copiarlas o
+   usar la caché de GHCR, conservando la firma. Va en el `ci.yml` común y en una PR aparte (#43),
+   porque si la hace una de las fases, las otras dos chocan al fusionar.
+5. **Antes de un `apply`, ¿qué compruebas que no sea el `plan`? (Azure)** Que la identidad pueda
+   escribir. En la 14 B el `plan` funcionaba y el `apply` fallaba con `RequestDisallowedByAzure`
+   porque ARM exige MFA para escribir y no para leer. Con una cuenta Microsoft personal, se resuelve
+   con `az login --use-device-code` en una ventana privada y comprobando que el token trae `mfa` en
+   el claim `amr`. En GCP pasa algo parecido con Terraform, que no lee `CLOUDSDK_CONFIG` para el
+   ADC: un `gcloud` que funciona no garantiza que Terraform tenga credenciales.
+
+### Negocio y stakeholders
+
+1. **Tienes un crédito gratuito de AWS que caduca. ¿Cómo lo gastas?** Como un presupuesto con
+   fecha de caducidad: crédito restante dividido entre los meses que quedan, menos un 15 % de
+   margen (salen 31 € al mes), y recalculado cada vez que el crédito cambia. Dos matices: agotarlo
+   antes de tiempo suspende la cuenta, y hay actividades que dan crédito extra (20 $ cada una).
+   Las que la fase iba a hacer de todos modos (el presupuesto, DynamoDB, Lambda, Aurora) se hacen
+   primero; las demás, solo si cuestan céntimos.
+2. **¿Cómo explicas a dirección que una parte del sistema esté siempre encendida si el plan era
+   efímero?** Con el coste: lo que se queda cuesta céntimos al mes y tiene un tope de 1 € por nube;
+   a cambio, cada sesión empieza en minutos en lugar de recrear identidades, presupuestos y estado,
+   y la medición del coste pasivo es real y no una estimación. Lo caro (bases de datos, búsqueda
+   vectorial, clústeres) sigue efímero y con su propio tope.
+3. **¿Qué te llevas de coordinar tres equipos (sesiones) en paralelo?** Que cada recurso común
+   necesita un dueño. Los docs comunes (plan, estado, pendientes, lecciones) los toca solo la
+   coordinación, y cada fase toca su nube y su doc. Cuando dos fases necesitaron lo mismo (las
+   imágenes), se sacó a una PR común en lugar de que lo hiciera la primera que llegara. A la sesión
+   de GCP le pasó: escribió en su rama dos lecciones que ya estaban en la de coordinación, y las
+   quitó para no chocar al fusionar.
