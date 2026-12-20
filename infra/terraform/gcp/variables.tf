@@ -75,7 +75,45 @@ variable "services" {
     "telemetry.googleapis.com", # 11.G1: OTLP de trazas y logs (collector-gcp.yaml)
     "vectorsearch.googleapis.com",
     "workflows.googleapis.com",
+    # 15.2: barrido de costes en Cloud Run functions (inventario, construcción desde fuente y
+    # disparo programado).
+    "artifactregistry.googleapis.com",
+    "cloudasset.googleapis.com",
+    "cloudbuild.googleapis.com",
+    "cloudfunctions.googleapis.com",
+    "cloudscheduler.googleapis.com",
   ]
+}
+
+# ---------- Barrido de costes (sweeper.tf, 15.2) ----------
+
+variable "sweeper_enabled" {
+  description = "Despliega el barrido en Cloud Run functions (capa base, coste 0 en la capa gratuita). Apagado en la CI."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_apply" {
+  description = "Borra de verdad (SWEEPER__APPLY). Por defecto, simulacro: solo informa en los logs."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_kill_ratio" {
+  description = "Gasto / presupuesto de la fase a partir del cual cae toda la capa efímera."
+  type        = number
+  default     = 0.9
+
+  validation {
+    condition     = var.sweeper_kill_ratio > 0 && var.sweeper_kill_ratio <= 2
+    error_message = "sweeper_kill_ratio debe estar en (0, 2], como SWEEPER__KILL_RATIO."
+  }
+}
+
+variable "sweeper_schedule" {
+  description = "Cron (UTC) de la pasada que borra lo caducado."
+  type        = string
+  default     = "0 * * * *"
 }
 
 # ---------- Cola de indexación (pubsub.tf) ----------

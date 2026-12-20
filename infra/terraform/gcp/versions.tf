@@ -11,6 +11,11 @@ terraform {
       source  = "hashicorp/google-beta"
       version = "~> 8.10"
     }
+    # 15.2: zip del código del barrido para Cloud Run functions.
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 
   # Fase 15.1: estado en Cloud Storage, con bloqueo nativo del backend gcs (en AWS, S3 con

@@ -39,6 +39,11 @@ variables {
 run "monthly_budget_by_default" {
   command = plan
 
+  # Explícito: terraform test también lee el terraform.tfvars local, que sí define la fase.
+  variables {
+    phase_budget = null
+  }
+
   assert {
     condition     = google_billing_budget.monthly.amount[0].specified_amount[0].units == "1"
     error_message = "La capa sin coste del checkpoint S→13: 1 € por mes natural."

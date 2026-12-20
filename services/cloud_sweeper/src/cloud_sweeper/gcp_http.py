@@ -9,7 +9,9 @@ Sin framework (solo la biblioteca estándar): el paquete debe ser pequeño, como
 autenticación la hace Cloud Run (sin acceso público; Scheduler y Pub/Sub llaman con un token OIDC
 de una cuenta con `roles/run.invoker`), así que aquí no se valida el token.
 
-Uso en el contenedor: `python -m cloud_sweeper.gcp_http` (escucha en `$PORT`).
+Despliegue (15.2): Cloud Run functions desde el código fuente (`gcp/main.py` → `function_entry`,
+con el Functions Framework que pone el runtime). En un contenedor propio o en local:
+`python -m cloud_sweeper.gcp_http` (escucha en `$PORT`).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import logging
 import os
 from collections.abc import Callable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -67,6 +69,21 @@ def _sweep(run: Runner, env: Mapping[str, str], **kwargs: Any) -> tuple[int, dic
     summary = report.summary()
     logger.info("sweeper: %s", json.dumps(summary, ensure_ascii=False))
     return 200, summary
+
+
+class FunctionRequest(Protocol):
+    """Lo que se usa del `flask.Request` del Functions Framework."""
+
+    path: str
+
+    def get_data(self) -> bytes: ...
+
+
+def function_entry(request: FunctionRequest) -> tuple[str, int, dict[str, str]]:
+    """Punto de entrada de Cloud Run functions: (cuerpo, estado, cabeceras), como en Flask."""
+    status, payload = handle(request.path, request.get_data(), os.environ)
+    body = json.dumps(payload, ensure_ascii=False) if payload else ""
+    return body, status, {"Content-Type": "application/json"}
 
 
 class _Handler(BaseHTTPRequestHandler):

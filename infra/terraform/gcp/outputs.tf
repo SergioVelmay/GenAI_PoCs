@@ -236,3 +236,12 @@ output "online_eval" {
     state   = google_vertex_ai_online_evaluator.booking[0].state
   } : null
 }
+
+output "sweeper" {
+  description = "Barrido de costes (15.2): URL de la función, su cuenta y si borra o solo informa."
+  value = var.sweeper_enabled ? {
+    url             = google_cloudfunctions2_function.sweeper[0].service_config[0].uri
+    service_account = google_service_account.sweeper[0].email
+    apply           = var.sweeper_apply
+  } : null
+}

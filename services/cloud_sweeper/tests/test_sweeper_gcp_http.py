@@ -77,3 +77,18 @@ def test_gcp_api_failure_is_a_5xx_so_it_is_retried() -> None:
 
 def test_unknown_path() -> None:
     assert handle("/", b"", ENV, run=FakeRun())[0] == 404
+
+
+class FakeFlaskRequest:
+    path = "/pubsub"
+
+    def get_data(self) -> bytes:
+        return b"no es json"
+
+
+def test_function_entry_returns_a_flask_style_tuple(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cloud_sweeper.gcp_http import function_entry
+
+    for key, value in ENV.items():
+        monkeypatch.setenv(key, value)
+    assert function_entry(FakeFlaskRequest()) == ("", 204, {"Content-Type": "application/json"})
