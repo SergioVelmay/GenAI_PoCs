@@ -3,6 +3,14 @@
 
 locals {
   name = "${var.project}-${var.environment}"
+
+  # Fase 13.3: lo que cobra solo por existir sobrescribe la etiqueta layer = base de default_tags.
+  # El barrido (sweeper.tf) lo borra al caducar expires_on o si el gasto pasa del umbral; sin
+  # expires_on lo trata como caducado. Las mismas etiquetas que en Azure (14 A.9).
+  ephemeral_tags = merge(
+    { layer = "ephemeral" },
+    var.ephemeral_expires_on == "" ? {} : { expires_on = var.ephemeral_expires_on },
+  )
 }
 
 data "aws_caller_identity" "current" {}
@@ -112,8 +120,9 @@ resource "aws_iam_policy" "indexer_worker" {
 
 # Fase 13.1 (checkpoint S→13): dos presupuestos mensuales, los dos en BRUTO.
 #
-#   monthly  todo el gasto: 1 € de la capa base + 25 € de la efímera (crédito del plan Free).
-#            Es el que leerá el barrido (13.3) para borrar la capa efímera por encima del umbral.
+#   monthly  todo el gasto: 1 € de la capa base + 31 € de la efímera (crédito del plan Free,
+#            recalculado en la 13.2). Lo lee el barrido (sweeper.tf) para borrar la capa
+#            efímera por encima del umbral; sus avisos reales también lo despiertan por SNS.
 #   base     solo lo etiquetado layer = base: el 1 € por periodo de la capa sin coste persistente.
 #
 # En bruto (include_credit = false): con el plan Free, el crédito deja el coste neto en 0 y las
@@ -161,6 +170,8 @@ resource "aws_budgets_budget" "this" {
       threshold_type             = "PERCENTAGE"
       notification_type          = "ACTUAL"
       subscriber_email_addresses = [var.budget_email]
+      # 13.3: el aviso del total despierta al barrido sin esperar a su hora.
+      subscriber_sns_topic_arns = each.key == "monthly" && var.sweeper_enabled ? [aws_sns_topic.sweeper_budget[0].arn] : null
     }
   }
 
@@ -171,6 +182,9 @@ resource "aws_budgets_budget" "this" {
     notification_type          = "FORECASTED"
     subscriber_email_addresses = [var.budget_email]
   }
+
+  # Budgets comprueba que puede publicar en el tema al guardar el aviso.
+  depends_on = [aws_sns_topic_policy.sweeper_budget]
 }
 
 # El filtro por etiqueta del presupuesto base solo ve gasto con `layer` activada como etiqueta de

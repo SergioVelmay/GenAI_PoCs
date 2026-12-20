@@ -9,7 +9,8 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | Subfase | Commit | Qué |
 |---|---|---|
 | 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
-| 13.2 | (este commit) | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
+| 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
+| 13.3 | (este commit) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
 
 ## Arquitectura
 
@@ -25,6 +26,9 @@ flowchart LR
   AWS -.->|"flags *_enabled (13.3 en adelante)"| EF["Capa efímera: layer = ephemeral + expires_on"]
   GH["GitHub Actions (terraform-aws.yml)"] -->|"OIDC: rol de plan (PR) o de apply (aws-apply)"| AWS
   BS --> OIDC["Proveedor OIDC y roles de la CI"]
+  SCH["EventBridge Scheduler (cada hora)"] --> SW["Lambda del barrido"]
+  BUD -->|"aviso real (SNS)"| SW
+  SW -.->|"borra solo layer = ephemeral"| EF
 ```
 
 | Pieza | Dónde vive |
@@ -35,6 +39,7 @@ flowchart LR
 | Variables personales (perfil, correo de las alertas) | `infra/terraform/aws/terraform.tfvars` (ignorado; plantilla `terraform.tfvars.example`) |
 | OIDC de GitHub y roles de plan y apply | `infra/terraform/aws-bootstrap/github_oidc.tf` (test: `tests/bootstrap.tftest.hcl`) |
 | Workflow de plan y apply | `.github/workflows/terraform-aws.yml` y `infra/terraform/aws/ci/plan_summary.py` (test: `evals/tests/test_terraform_plan_summary.py`) |
+| Barrido de AWS (adaptador, Lambda, horario y SNS) | `services/cloud_sweeper/src/cloud_sweeper/aws.py`, `build_lambda.py` e `infra/terraform/aws/sweeper.tf` (tests: `test_sweeper_aws.py` y `tests/sweeper.tftest.hcl`) |
 | Región por defecto | `infra/terraform/aws/variables.tf`, `genaipocs_core/config.py`, `orchestrator/settings.py` y `.env.example` |
 
 ## 1. Qué se construye
@@ -79,10 +84,10 @@ solo admite USD: el tope se fija en euros y se convierte con `eur_per_usd` (0,91
 14 A.4).
 
 **Etiqueta `layer`.** El provider pone `layer = base` en todo por defecto (`default_tags`); lo que
-cobre por existir lo sobrescribirá con `layer = ephemeral` y `expires_on` en la 13.3, antes de que
-se aplique nada efímero. Para que el presupuesto base vea gasto, `layer` tiene que estar activada
-como etiqueta de asignación de costes, y AWS solo deja activarla cuando ya la ha visto en algún
-recurso (hasta 24 h): `cost_allocation_tags_enabled = true` en un segundo `apply`.
+cobre por existir lo sobrescribe con `layer = ephemeral` y `expires_on` (13.3). Para que el
+presupuesto base vea gasto, `layer` tiene que estar activada como etiqueta de asignación de costes.
+En esta cuenta no se puede: la activa la cuenta pagadora de la organización (ver resultados de la
+13.3).
 
 **Lo que crea el primer `apply` del módulo.** Además de los presupuestos, `main.tf` y `lane_a.tf`
 crean siempre (sin flag, desde la fase 3) las colas SQS con su DLQ, el bucket y los índices de
@@ -183,6 +188,45 @@ terraform -chdir=infra/terraform/aws-bootstrap output -raw github_plan_role_arn 
 terraform -chdir=infra/terraform/aws-bootstrap output -raw github_apply_role_arn | gh secret set AWS_APPLY_ROLE_ARN --env aws-apply
 ```
 
+### 13.3 · Barrido de AWS
+
+**La misma red de seguridad que en Azure (14 A.9), con piezas de AWS.** La regla es común
+(`cloud_sweeper.policy`, PR #46): se borra lo que lleva `layer = ephemeral` y ha caducado
+(`expires_on`), o todo lo efímero si el gasto del mes pasa del 90 % del presupuesto `monthly`. Lo
+que cambia por nube es el adaptador (`SWEEPER__CLOUD=aws` → `cloud_sweeper/aws.py`):
+
+| Puerto | Azure (14 A.9) | AWS (13.3) |
+|---|---|---|
+| Inventario | Resource Graph | Resource Groups Tagging API (`tag:GetResources` con `project` y `environment`) |
+| Borrado | `DELETE` de ARM por ID | La API de cada servicio, por tipo de ARN (tabla `_DELETERS`) |
+| Gasto | Cost Management del grupo | `budgets:DescribeBudget` del presupuesto `monthly` |
+| Dónde corre | Function App Flex Consumption | Lambda Python 3.12 arm64, desplegada como zip |
+| Cada hora | Timer de la Function | EventBridge Scheduler `rate(1 hour)` |
+| Al pasar el presupuesto | Grupo de acciones con la clave de la función | Tema SNS en los avisos reales del presupuesto (sin claves) |
+| Interruptor de borrado | Flag `sweeper-apply` de App Configuration | Variable `sweeper_apply` de Terraform (`SWEEPER__APPLY`) |
+
+**Qué sabe borrar.** Aurora (clúster sin instantánea final e instancia), MSK, ECS (servicio y
+clúster), EKS (*node group* y clúster), ALB, NAT Gateway, Elastic IP y AgentCore Runtime. Un tipo
+que no está en la tabla sale en el informe como rechazado: el barrido no adivina cómo borrarlo. Un
+test comprueba que las acciones IAM de `sweeper.tf` son exactamente las que el código sabe usar.
+
+**El rol solo borra lo efímero.** Las acciones de borrado llevan la condición
+`aws:ResourceTag/layer = ephemeral`: aunque el código se equivocara, la capa base no se puede
+borrar desde la Lambda. Aurora y MSK, lo efímero que ya existía en el módulo, llevan ahora
+`layer = ephemeral` y `expires_on` (`local.ephemeral_tags`).
+
+**El zip.** `build_lambda.py` instala solo `httpx` y `boto3` (las versiones de `uv.lock`) para
+arm64 con `uv pip install --target`, añade `cloud_sweeper` y genera un zip determinista
+(`services/cloud_sweeper/build/lambda.zip`, ignorado por Git). Va desde el código de la rama: la
+imagen de GHCR no hace falta para una Lambda de zip, y `ci.yml` no cambia.
+
+```bash
+uv run python services/cloud_sweeper/build_lambda.py        # zip para la Lambda
+terraform -chdir=infra/terraform/aws plan -out=sweeper.tfplan  # sweeper_enabled = true en tfvars
+terraform -chdir=infra/terraform/aws apply sweeper.tfplan
+aws lambda invoke --function-name genaipocs-dev-sweeper --payload '{}' out.json   # simulacro
+```
+
 ## 2. Resultados
 
 ### 13.1 (medido el 19-12-2026)
@@ -248,6 +292,34 @@ test del resumen del plan (5/5) en verde.
 
 **Coste de la 13.2:** 0 € (IAM y los environments de GitHub no cobran).
 
+### 13.3 (medido el 20-12-2026)
+
+| Paso | Resultado | |
+|---|---|---|
+| Zip de la Lambda | 17,3 MB; dos construcciones seguidas, la misma huella SHA-256 | ✅ |
+| Operaciones y parámetros contra los modelos de botocore | Todas existen (11 borrados, inventario y presupuesto) | ✅ |
+| `apply` del barrido | 11 creados (Lambda, log group, 2 roles, 2 políticas, horario, tema SNS con política, suscripción y permiso), 1 cambiado en su sitio (`monthly` añade el tema SNS), 0 borrados | ✅ |
+| Horario | `rate(1 hour)`, `ENABLED` | ✅ |
+| Suscripción del tema del presupuesto | Protocolo `lambda` | ✅ |
+| Invocación manual en simulacro | `apply = false`, gasto 0 %, 11 recursos con motivo `base`, 0 a borrar, 0 rechazados | ✅ |
+| Duración de la invocación | 6,1 s, 88 MB de 256 MB | ✅ |
+| Etiquetas de asignación de costes (`list-cost-allocation-tags`) | `Linked account doesn't have access to cost allocation tags` | ❌ |
+
+**Qué pasó con las etiquetas de costes.** La cuenta de la nueva experiencia es miembro de una
+organización que gestiona AWS, y las etiquetas de asignación de costes solo las activa la cuenta
+pagadora. Consecuencias: el filtro `user:layer$base` del presupuesto `base` no verá gasto nunca y
+`cost_allocation_tags_enabled` no se puede aplicar. El presupuesto `monthly`, que es el que lee el
+barrido, no filtra por etiqueta y funciona. Qué hacer con el `base` lo decide la sesión
+coordinadora (la sección de presupuesto es común).
+
+**Calidad:** `pytest` de `cloud_sweeper` 95 (20 nuevos, con clientes falsos), `terraform test`
+43/43 en `aws` (6 nuevos), `ruff` y `mypy` en verde.
+
+**Coste de la 13.3:** ~0 €. Cada hora, 6 s con 256 MB: ~1.100 GB-s al mes, frente a los 400.000
+gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita. La Lambda no cumple la actividad
+de crédito "Create a web app using AWS Lambda", que pide una *function URL*: el barrido no debe
+tener un endpoint público.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
 | Pieza | Azure (14 A / 14 B) | AWS (13) | GCP (15) |
@@ -260,6 +332,9 @@ test del resumen del plan (5/5) en verde.
 | CI sin claves | *Federated credential* de Entra ID | Proveedor OIDC de IAM + `AssumeRoleWithWebIdentity` | Workload Identity Federation (pool + proveedor) |
 | Quién obtiene credenciales | (la 14 B) | Rol de plan: PR del repo y `main`; rol de apply: solo el environment `aws-apply` | Solo `main` (condición por IDs numéricos del repo y del dueño) |
 | Aprobación del apply | Environment de GitHub | Environment `aws-apply` con revisor y huella del plan | Environment de GitHub (la 15) |
+| Barrido programado | Function App (timer) | Lambda en zip + EventBridge Scheduler | (la 15) |
+| Barrido al pasar el presupuesto | Grupo de acciones con la clave de la función | Tema SNS en los avisos reales, sin claves | (la 15) |
+| Que el barrido no toque la base | Lo filtra el código | Condición `aws:ResourceTag/layer` en el rol, además del código | (la 15) |
 
 ## 4. Decisiones y límites
 
@@ -272,7 +347,8 @@ test del resumen del plan (5/5) en verde.
   `prevent_destroy` evita que un `destroy` del módulo se lleve el estado de todo lo demás.
 - **Sufijo del bucket generado por S3:** el nombre de un bucket es global; en lugar del ID de la
   cuenta (que no se escribe en el repo público), un sufijo que no se versiona.
-- **Límite:** el presupuesto base no ve gasto hasta activar la etiqueta `layer` (segundo `apply`).
+- **Límite:** el presupuesto base no puede ver gasto: en una cuenta miembro de una organización,
+  las etiquetas de asignación de costes las activa la cuenta pagadora (13.3).
 - **Plan en las PR con credenciales (difiere de GCP):** ver el plan antes de fusionar es el valor
   del workflow, así que el rol de plan confía en las PR del propio repositorio; los forks no
   reciben token. GCP solo da credenciales a `main`.
@@ -284,11 +360,19 @@ test del resumen del plan (5/5) en verde.
   estado va en `Deny` explícitos; el siguiente paso sería un *permissions boundary*.
 - **El plan no viaja entre jobs:** el apply lo repite y compara huellas; la huella cubre acción y
   recurso, no los valores, que es lo que se puede mostrar en un repositorio público.
+- **Barrido en zip y no en contenedor:** una Lambda de zip arranca en 80 ms y no necesita ECR ni
+  copiar la imagen de GHCR; el zip sale del código de la rama y es reproducible.
+- **El borrado, acotado en IAM y no solo en el código:** la condición por etiqueta en el rol es la
+  segunda llave; en Azure solo la tiene el código.
+- **Borrar con la API de cada servicio:** AWS no tiene un `DELETE` genérico por ID como ARM; Cloud
+  Control API es lo más parecido, pero no cubre todos los tipos y cada uno tiene sus opciones.
+- **Simulacro por defecto:** `sweeper_apply = false` hasta que haya algo efímero que probar.
 
 ## 5. Pendientes
 
-- Segundo `apply` con `cost_allocation_tags_enabled = true` cuando AWS haya visto la etiqueta
-  `layer` (a partir del 20-12-2026).
+- Presupuesto `base`: decisión de la sesión coordinadora (la etiqueta de costes no se puede
+  activar en esta cuenta; propuesta: quitarlo y documentar el límite).
+- Barrido con `sweeper_apply = true`: probar un borrado real con el primer recurso efímero.
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
 - Lo que necesite nube y no quepa en el tope de la sesión, en

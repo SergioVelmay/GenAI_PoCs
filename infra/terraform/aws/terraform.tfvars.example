@@ -2,9 +2,14 @@
 profile      = "genaipocs"        # aws login --region eu-north-1 --profile genaipocs
 budget_email = "<tu-correo>"      # recibe las alertas de los presupuestos (50, 90 y 100 % y previsión)
 
-# Presupuestos en bruto (checkpoint S→13): 1 € de capa base + 25 € de capa efímera al mes.
-# budget_limit_eur      = 26
+# Presupuestos en bruto (checkpoint S→13): 1 € de capa base + 31 € de capa efímera al mes (13.2).
+# budget_limit_eur      = 32
 # base_budget_limit_eur = 1
 
-# Segundo apply, cuando AWS ya haya visto la etiqueta layer (hasta 24 h tras el primero):
-# cost_allocation_tags_enabled = true
+# 13.3: red de seguridad de costes (Lambda cada hora). Antes del apply:
+#   uv run python services/cloud_sweeper/build_lambda.py
+sweeper_enabled = true
+# sweeper_apply = true   # false (por defecto) = simulacro: solo deja en el log lo que borraría
+
+# Caducidad de la capa efímera de la sesión (sin ella, el barrido la trata como caducada):
+# ephemeral_expires_on = "2026-12-21T20:00:00Z"

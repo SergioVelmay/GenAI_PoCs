@@ -117,3 +117,22 @@ run "serverless_aurora_with_iam_tls_and_a_single_ip" {
     error_message = "El output da POSTGRES__HOST y POSTGRES__USER."
   }
 }
+
+# Fase 13.3: el almacenamiento de Aurora cobra aunque esté en pausa: capa efímera con caducidad.
+run "aurora_is_ephemeral_with_expiry" {
+  command = plan
+
+  variables {
+    vector_db_enabled     = true
+    vector_db_client_cidr = "203.0.113.7/32"
+    ephemeral_expires_on  = "2026-12-21T20:00:00Z"
+  }
+
+  assert {
+    condition = alltrue([
+      for tags in [aws_rds_cluster.vector_db[0].tags, aws_rds_cluster_instance.vector_db[0].tags] :
+      tags["layer"] == "ephemeral" && tags["expires_on"] == "2026-12-21T20:00:00Z"
+    ])
+    error_message = "Clúster e instancia con layer = ephemeral y expires_on (los borra el barrido)."
+  }
+}
