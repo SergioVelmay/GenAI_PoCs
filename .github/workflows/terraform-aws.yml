@@ -1,0 +1,193 @@
+name: terraform-aws
+
+# Fase 13.2: plan de infra/terraform/aws en cada PR y apply aprobado a mano, con OIDC (sin claves).
+#
+#   PR que toca infra/terraform/aws  → job plan (rol de solo lectura) → resumen en la ejecución
+#   Run workflow en main (apply=true) → plan → aprobación de Sergio en el environment aws-apply
+#                                     → apply: vuelve a planificar y aplica solo si el plan es el
+#                                       aprobado (misma huella) y sin destroy salvo allow_destroy
+#
+# Repositorio público: el log no muestra el plan, solo acción y recurso (ci/plan_summary.py); el
+# ID de la cuenta va enmascarado y los ARN de los roles, el bucket y el correo son secretos.
+# Secretos: AWS_PLAN_ROLE_ARN, AWS_TFSTATE_BUCKET y AWS_BUDGET_EMAIL en el repositorio, y
+# AWS_APPLY_ROLE_ARN solo en el environment aws-apply (salen de infra/terraform/aws-bootstrap).
+#
+# Lo desplegado se fija aquí y no en el terraform.tfvars de quien aplica en local (13.3): las
+# variables TF_VAR_* de abajo y el zip del barrido, que se construye antes de cada plan (es
+# reproducible: el mismo que en local, así que no cambia la Lambda si el código no cambia).
+
+on:
+  pull_request:
+    paths:
+      - infra/terraform/aws/**
+      - services/cloud_sweeper/src/**
+      - services/cloud_sweeper/build_lambda.py
+      - uv.lock
+      - .github/workflows/terraform-aws.yml
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Aplicar tras el plan (pide aprobación en el environment aws-apply)"
+        type: boolean
+        default: false
+      allow_destroy:
+        description: "Permitir destroy o reemplazo (solo si se ha aprobado ese cambio)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Un solo plan o apply a la vez contra el estado (el bloqueo .tflock lo garantizaría igualmente,
+# pero así no falla un job por esperar), sin cancelar uno en marcha: un apply cortado deja estado
+# a medias.
+concurrency:
+  group: terraform-aws-state
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  AWS_REGION: eu-north-1
+  # La versión del estado no puede ir por delante de la de quien aplica en local.
+  TERRAFORM_VERSION: "<1.17.0"
+  # Capa base desplegada (debe coincidir con infra/terraform/aws/terraform.tfvars en local).
+  TF_VAR_sweeper_enabled: "true"
+
+jobs:
+  plan:
+    # Ni PR de forks (sin secretos ni token OIDC) ni Dependabot (usa otros secretos).
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write # token OIDC de GitHub → STS
+    defaults:
+      run:
+        working-directory: infra/terraform/aws
+    env:
+      TF_VAR_budget_email: ${{ secrets.AWS_BUDGET_EMAIL }}
+    outputs:
+      changes: ${{ steps.summary.outputs.changes }}
+      digest: ${{ steps.summary.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false # el wrapper repetiría la salida del plan en el log
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Zip de la Lambda del barrido
+        run: python3 ../../../services/cloud_sweeper/build_lambda.py
+      - name: Credenciales del rol de plan (OIDC, 1 h)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+          role-session-name: plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: init (backend S3)
+        env:
+          TFSTATE_BUCKET: ${{ secrets.AWS_TFSTATE_BUCKET }}
+        run: >-
+          terraform init -no-color
+          -backend-config="bucket=$TFSTATE_BUCKET"
+          -backend-config="key=aws/terraform.tfstate"
+          -backend-config="region=$AWS_REGION"
+          -backend-config="use_lockfile=true"
+          -backend-config="encrypt=true" > init.log
+          || { tail -20 init.log; exit 1; }
+      - name: plan (sin valores en el log)
+        run: |
+          set +e
+          terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan > plan.log 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -eq 1 ]; then
+            grep -E -A15 '^(│ )?Error' plan.log | sed -E 's/[0-9]{12}/<cuenta>/g'
+            exit 1
+          fi
+          grep -E '^(Plan:|No changes)' plan.log || true
+      - name: Resumen (acción y recurso)
+        id: summary
+        env:
+          PLAN_TITLE: "${{ github.event_name == 'pull_request' && format('PR #{0}', github.event.pull_request.number) || 'antes de aprobar' }}"
+        run: terraform show -json tfplan | python3 ci/plan_summary.py
+
+  apply:
+    needs: plan
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.apply &&
+      github.ref == 'refs/heads/main' && needs.plan.outputs.changes != '0'
+    runs-on: ubuntu-26.04
+    # Aprobación de Sergio y solo la rama main; el rol de apply solo confía en este environment.
+    environment: aws-apply
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/terraform/aws
+    env:
+      TF_VAR_budget_email: ${{ secrets.AWS_BUDGET_EMAIL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Zip de la Lambda del barrido
+        run: python3 ../../../services/cloud_sweeper/build_lambda.py
+      - name: Credenciales del rol de apply (OIDC, 1 h)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          role-session-name: apply-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: init (backend S3)
+        env:
+          TFSTATE_BUCKET: ${{ secrets.AWS_TFSTATE_BUCKET }}
+        run: >-
+          terraform init -no-color
+          -backend-config="bucket=$TFSTATE_BUCKET"
+          -backend-config="key=aws/terraform.tfstate"
+          -backend-config="region=$AWS_REGION"
+          -backend-config="use_lockfile=true"
+          -backend-config="encrypt=true" > init.log
+          || { tail -20 init.log; exit 1; }
+      # El plan aprobado no viaja como artefacto (en un repo público cualquiera podría bajarlo y
+      # lleva valores): se repite aquí y se exige la misma huella.
+      - name: plan de nuevo
+        run: |
+          terraform plan -no-color -lock-timeout=5m -out=tfplan > plan.log 2>&1 \
+            || { grep -E -A15 '^(│ )?Error' plan.log | sed -E 's/[0-9]{12}/<cuenta>/g'; exit 1; }
+          grep -E '^(Plan:|No changes)' plan.log || true
+      - name: Resumen
+        id: summary
+        env:
+          PLAN_TITLE: el que se aplica
+        run: terraform show -json tfplan | python3 ci/plan_summary.py
+      - name: Es el plan aprobado
+        env:
+          APPROVED: ${{ needs.plan.outputs.digest }}
+          CURRENT: ${{ steps.summary.outputs.digest }}
+        run: |
+          if [ "$APPROVED" != "$CURRENT" ]; then
+            echo "::error::El plan ha cambiado desde el que se aprobó: vuelve a lanzar el workflow."
+            exit 1
+          fi
+      - name: Sin destroy ni reemplazo no aprobado
+        if: steps.summary.outputs.destroys != '0' && !inputs.allow_destroy
+        run: |
+          echo "::error::El plan borra o reemplaza ${{ steps.summary.outputs.destroys }} recursos; relanza con allow_destroy si ese cambio está aprobado."
+          exit 1
+      - name: apply del plan leído
+        run: |
+          terraform apply -no-color -lock-timeout=5m tfplan > apply.log 2>&1 && rc=0 || rc=$?
+          grep -E '(complete after|Error|Apply complete)' apply.log | sed -E 's/[0-9]{12}/<cuenta>/g; s/\[id=[^]]*\]//' || true
+          exit "$rc"

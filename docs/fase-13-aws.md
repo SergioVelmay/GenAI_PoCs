@@ -1,0 +1,442 @@
+# Fase 13 · Despliegue en AWS (nube principal de Genaipocs)
+
+**Objetivo:** llevar Genaipocs a AWS con IaC y CI/CD en dos capas
+([checkpoint S→13](fase-13-s-checkpoint.md#presupuesto)): una **capa base sin coste persistente**
+(1 € por periodo de facturación, en bruto) y una **capa efímera** que se crea, se prueba y se
+destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en la 13.2). Sesión propia en el worktree
+`../GenAI_PoCs-13`, rama `fase/13`; la coordinación con la 14 B y la 15, en la sesión coordinadora.
+
+| Subfase | Commit | Qué |
+|---|---|---|
+| 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
+| 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
+| 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  Dev["Portátil (aws login, perfil genaipocs)"] -->|"terraform apply (estado local)"| BS["aws-bootstrap"]
+  BS --> ST["Bucket S3 del estado (versionado, solo TLS)"]
+  Dev -->|"terraform plan / apply"| AWS["Módulo aws"]
+  AWS -->|"estado + .tflock"| ST
+  AWS --> BASE["Capa base: layer = base"]
+  BASE --> BUD["Presupuesto en bruto: monthly 32 €"]
+  BASE --> PAY["SQS, S3 Vectors y Knowledge Base (pago por uso)"]
+  AWS -.->|"flags *_enabled (13.3 en adelante)"| EF["Capa efímera: layer = ephemeral + expires_on"]
+  GH["GitHub Actions (terraform-aws.yml)"] -->|"OIDC: rol de plan (PR) o de apply (aws-apply)"| AWS
+  BS --> OIDC["Proveedor OIDC y roles de la CI"]
+  SCH["EventBridge Scheduler (cada hora)"] --> SW["Lambda del barrido"]
+  BUD -->|"aviso real (SNS)"| SW
+  SW -.->|"borra solo layer = ephemeral"| EF
+```
+
+| Pieza | Dónde vive |
+|---|---|
+| Bucket del estado remoto (estado propio, local) | `infra/terraform/aws-bootstrap` (test: `tests/bootstrap.tftest.hcl`) |
+| Backend S3 con configuración parcial | `infra/terraform/aws/versions.tf` y `backend.s3.tfbackend` (ignorado; plantilla `.example`) |
+| Presupuesto | `infra/terraform/aws/main.tf` (`aws_budgets_budget.this`; test: `tests/budgets.tftest.hcl`) |
+| Variables personales (perfil, correo de las alertas) | `infra/terraform/aws/terraform.tfvars` (ignorado; plantilla `terraform.tfvars.example`) |
+| OIDC de GitHub y roles de plan y apply | `infra/terraform/aws-bootstrap/github_oidc.tf` (test: `tests/bootstrap.tftest.hcl`) |
+| Workflow de plan y apply | `.github/workflows/terraform-aws.yml` y `infra/terraform/aws/ci/plan_summary.py` (test: `evals/tests/test_terraform_plan_summary.py`) |
+| Barrido de AWS (adaptador, Lambda, horario y SNS) | `services/cloud_sweeper/src/cloud_sweeper/aws.py`, `build_lambda.py` e `infra/terraform/aws/sweeper.tf` (tests: `test_sweeper_aws.py` y `tests/sweeper.tftest.hcl`) |
+| Región por defecto | `infra/terraform/aws/variables.tf`, `genaipocs_core/config.py`, `orchestrator/settings.py` y `.env.example` |
+
+## 1. Qué se construye
+
+### 13.1 · Región, credenciales, presupuestos y backend
+
+**Región `eu-north-1` (cambio del plan).** La cuenta es de la nueva experiencia de AWS: un proyecto
+con una sola región, la asignada al país. Activar las funciones avanzadas (Organizations e Identity
+Center) es irreversible y no aporta nada a una cuenta de aprendizaje, así que el repo pasa de
+`eu-west-1` a `eu-north-1`: valores por defecto de la configuración, `.env.example`, variable de
+Terraform y tests que daban la región por hecha. El AWS Emulator sigue en `eu-west-1` (la fija su
+test) porque no depende de la cuenta.
+
+**Terraform con `aws login`.** El perfil `genaipocs` no guarda claves: tiene un `login_session` que
+renueva la CLI. El provider `hashicorp/aws` 6.75 lo acepta tal cual (`plan` y `apply` del bootstrap
+con `profile = "genaipocs"`), sin `credential_process` ni `export-credentials`.
+
+**Backend remoto.** Equivale a mover el estado de la 14 A (local, workspace `creditos`) a un sitio
+compartido entre portátil, CI y worktrees:
+
+| | Azure (14 A) | AWS (13.1) | GCP (15) |
+|---|---|---|---|
+| Dónde | Carpeta local, workspace `creditos` | Bucket S3 con versionado | Bucket de Cloud Storage |
+| Bloqueo | Fichero local | `use_lockfile = true` (fichero `.tflock` en el bucket, sin DynamoDB desde Terraform 1.10) | Nativo del backend `gcs` |
+| Quién crea el contenedor | — | `aws-bootstrap`, con estado local y `prevent_destroy` | (la 15) |
+
+El nombre del bucket lleva un sufijo que genera S3 (`bucket_prefix`) y no se versiona: va en
+`backend.s3.tfbackend`, como el `terraform.tfvars`. La CI y los tests siguen con
+`init -backend=false`.
+
+**Presupuestos en bruto.** Con el plan Free el crédito deja el coste neto en 0, así que un
+presupuesto normal no avisaría nunca, y agotar el crédito suspende la cuenta. Los presupuestos
+excluyen créditos y reembolsos (`include_credit = false`), como el de GCP (`EXCLUDE_ALL_CREDITS`):
+
+| Presupuesto | Qué mide | Tope | Para qué |
+|---|---|---|---|
+| `genaipocs-dev-monthly` | Todo el gasto | 32 € (35,16 $; 26 € en la 13.1) | Total del mes; el barrido de la 13.3 lo leerá para borrar la capa efímera por encima del umbral |
+| `genaipocs-dev-base` | Solo `layer = base` (`user:layer$base`) | 1 € (1,10 $) | El tope de la capa sin coste persistente; **quitado en la 13.3** (no puede ver gasto en esta cuenta) |
+
+Avisan por correo al 50, 90 y 100 % del gasto real y al 100 % de la previsión. AWS Budgets
+solo admite USD: el tope se fija en euros y se convierte con `eur_per_usd` (0,91, el tipo del
+14 A.4).
+
+**Etiqueta `layer`.** El provider pone `layer = base` en todo por defecto (`default_tags`); lo que
+cobre por existir lo sobrescribe con `layer = ephemeral` y `expires_on` (13.3). La etiqueta sirve
+al barrido, no a la facturación: para filtrar el gasto por ella habría que activarla como etiqueta
+de asignación de costes, y en esta cuenta solo puede la cuenta pagadora de la organización
+(resultados de la 13.3).
+
+**Lo que crea el primer `apply` del módulo.** Además de los presupuestos, `main.tf` y `lane_a.tf`
+crean siempre (sin flag, desde la fase 3) las colas SQS con su DLQ, el bucket y los índices de
+S3 Vectors, la Knowledge Base con su bucket de documentos y las políticas IAM. Todo es pago por uso
+y queda en la capa base; se usa en la 13.4.
+
+```bash
+# bootstrap (una vez): bucket del estado
+export AWS_PROFILE=genaipocs
+terraform -chdir=infra/terraform/aws-bootstrap init
+terraform -chdir=infra/terraform/aws-bootstrap plan -var profile=genaipocs -out=bootstrap.tfplan
+terraform -chdir=infra/terraform/aws-bootstrap apply bootstrap.tfplan
+
+# módulo aws con el backend S3
+cd infra/terraform/aws
+cp backend.s3.tfbackend.example backend.s3.tfbackend   # bucket = output state_bucket del bootstrap
+cp terraform.tfvars.example terraform.tfvars           # perfil y correo de las alertas
+terraform init -backend-config=backend.s3.tfbackend
+terraform plan -out=base.tfplan && terraform apply base.tfplan
+```
+
+**Créditos de AWS.** El presupuesto era una de las [actividades](fase-13-s-checkpoint.md#creditos-aws)
+de 20 $. Creado con Terraform, sin pasar por la consola guiada, AWS lo dio por hecho en minutos:
+las actividades que quedan se pueden cumplir también desde el código.
+
+### 13.2 · OIDC de GitHub Actions, plan en las PR y apply aprobado
+
+**Sin claves en GitHub.** Lo mismo que una *federated credential* de Entra ID: GitHub firma un
+token OIDC por job (`permissions: id-token: write`) y STS lo cambia por credenciales de 1 h de un
+rol si el token cumple su política de confianza. La política mira tres cosas: el emisor (el
+proveedor OIDC de `token.actions.githubusercontent.com`), la audiencia (`sts.amazonaws.com`) y el
+`sub`, que dice qué repositorio y qué contexto pide las credenciales. Sin la condición de `sub`,
+cualquier repositorio de GitHub podría asumir el rol.
+
+El repositorio usa el **`sub` inmutable** de GitHub (`use_immutable_subject`): lleva el ID numérico
+del dueño y del repositorio junto a sus nombres. Un repositorio homónimo creado tras un renombrado
+o un borrado tiene otros IDs y no hereda el acceso, lo mismo que consigue GCP con su condición por
+IDs.
+
+| Rol | Quién lo asume (`sub`) | Permisos |
+|---|---|---|
+| `genaipocs-dev-github-plan` | `repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:pull_request` y `…:ref:refs/heads/main` | `ReadOnlyAccess`, escribir solo el `.tflock` del estado y `Deny` de lo que cobra o consume |
+| `genaipocs-dev-github-apply` | `repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:environment:aws-apply` | `AdministratorAccess` con cuatro `Deny` explícitos |
+
+Los dos van en el **bootstrap**, no en el módulo `aws`: la identidad de la CI no puede depender
+del estado que esa misma CI planifica (el mismo motivo que separa `azure-identity` de `azure`).
+
+**Solo lectura no es lo mismo que sin coste.** La política gestionada `ReadOnlyAccess` (versión
+193) incluye acciones que cobran o tienen efectos: consultar la Knowledge Base
+(`bedrock:Retrieve`) y S3 Vectors (`s3vectors:QueryVectors`), comprobar guardrails, invocar modelos
+con clave de API (`CallWithBearerToken`) y recibir mensajes de SQS, que los oculta a sus
+consumidores durante el *visibility timeout*. El plan no necesita ninguna, así que el rol lleva una
+política `sin-coste-ni-efectos` que las deniega.
+
+**Los límites del apply.** Un `Deny` explícito gana a cualquier `Allow`, también al de
+`AdministratorAccess`:
+
+| Denegación | Qué evita |
+|---|---|
+| `NoTocarLaIdentidadDeLaCI` | Que la CI amplíe su propia confianza o borre los roles (todo salvo `Get*`/`List*` sobre el proveedor OIDC y los dos roles) |
+| `NoTocarElBucketDelEstado` | Borrar el bucket o cambiar su política, versionado, ciclo de vida o cifrado |
+| `NoBorrarVersionesDelEstado` | Borrar la copia de seguridad del estado (las versiones caducan solas a los 30 días) |
+| `NoCredencialesNiCuenta` | Crear usuarios, claves de acceso o contraseñas, y cambios de cuenta, organización o plan Free |
+
+**El workflow `terraform-aws.yml`.** Va aparte de `ci.yml`, que sigue sin secretos ni nube:
+
+- **En cada PR** que toca `infra/terraform/aws`: `init` con el backend S3, `plan` con el rol de
+  plan y un resumen en la ejecución. Las PR de forks no reciben token OIDC ni secretos, y las de
+  Dependabot usan otros secretos, así que no se ejecuta en ninguna de las dos.
+- **Para aplicar**: *Run workflow* en `main` con `apply = true`. El job de plan publica el resumen
+  y el job de apply espera la aprobación de Sergio en el environment `aws-apply` (solo rama `main`).
+  Al aprobarlo, el job vuelve a planificar con el rol de apply y solo aplica si la **huella** del
+  plan (SHA-256 de la lista de acción y recurso) es la del plan aprobado. Si el plan borra o
+  reemplaza algo, se para salvo que se haya lanzado con `allow_destroy`. Es la regla de "un apply
+  cada vez, revisado" llevada a la CI.
+- **Repositorio público.** Cualquiera lee los logs, así que el plan no se imprime: solo la acción y
+  el recurso (`ci/plan_summary.py`). El ID de la cuenta va enmascarado (`mask-aws-account-id`), los
+  ARN de los roles, el bucket y el correo son secretos, y `budget_email` pasa a `sensitive`. El
+  plan aprobado tampoco viaja como artefacto, que se podría descargar y lleva valores: se repite.
+
+| Secreto | Dónde | De dónde sale |
+|---|---|---|
+| `AWS_PLAN_ROLE_ARN` | Repositorio | `terraform output github_plan_role_arn` del bootstrap |
+| `AWS_TFSTATE_BUCKET` | Repositorio | `terraform output state_bucket` del bootstrap |
+| `AWS_BUDGET_EMAIL` | Repositorio | `budget_email` de `terraform.tfvars` |
+| `AWS_APPLY_ROLE_ARN` | Solo el environment `aws-apply` | `terraform output github_apply_role_arn` del bootstrap |
+
+**Presupuesto `monthly` a 32 €.** La sesión coordinadora recalculó la capa efímera con el crédito
+que dejó la actividad de Budgets: 31 €/mes (crédito restante ÷ meses hasta el 04-04-2027, a
+0,91 €/$, menos un 15 %). Con el euro de la capa base, el total pasa de 26 € a 32 € (35,16 $).
+
+```bash
+export AWS_PROFILE=genaipocs
+terraform -chdir=infra/terraform/aws-bootstrap plan -var profile=genaipocs -out=oidc.tfplan
+terraform -chdir=infra/terraform/aws-bootstrap apply oidc.tfplan
+# secretos desde los outputs, sin mostrarlos
+terraform -chdir=infra/terraform/aws-bootstrap output -raw github_plan_role_arn | gh secret set AWS_PLAN_ROLE_ARN
+terraform -chdir=infra/terraform/aws-bootstrap output -raw github_apply_role_arn | gh secret set AWS_APPLY_ROLE_ARN --env aws-apply
+```
+
+### 13.3 · Barrido de AWS
+
+**La misma red de seguridad que en Azure (14 A.9), con piezas de AWS.** La regla es común
+(`cloud_sweeper.policy`, PR #46): se borra lo que lleva `layer = ephemeral` y ha caducado
+(`expires_on`), o todo lo efímero si el gasto del mes pasa del 90 % del presupuesto `monthly`. Lo
+que cambia por nube es el adaptador (`SWEEPER__CLOUD=aws` → `cloud_sweeper/aws.py`):
+
+| Puerto | Azure (14 A.9) | AWS (13.3) |
+|---|---|---|
+| Inventario | Resource Graph | Resource Groups Tagging API (`tag:GetResources` con `project` y `environment`) |
+| Borrado | `DELETE` de ARM por ID | La API de cada servicio, por tipo de ARN (tabla `_DELETERS`) |
+| Gasto | Cost Management del grupo | `budgets:DescribeBudget` del presupuesto `monthly` |
+| Dónde corre | Function App Flex Consumption | Lambda Python 3.12 arm64, desplegada como zip |
+| Cada hora | Timer de la Function | EventBridge Scheduler `rate(1 hour)` |
+| Al pasar el presupuesto | Grupo de acciones con la clave de la función | Tema SNS en los avisos reales del presupuesto (sin claves) |
+| Interruptor de borrado | Flag `sweeper-apply` de App Configuration | Variable `sweeper_apply` de Terraform (`SWEEPER__APPLY`) |
+
+**Qué sabe borrar.** Aurora (clúster sin instantánea final e instancia), MSK, ECS (servicio y
+clúster), EKS (*node group* y clúster), ALB, NAT Gateway, Elastic IP y AgentCore Runtime. Un tipo
+que no está en la tabla sale en el informe como rechazado: el barrido no adivina cómo borrarlo. Un
+test comprueba que las acciones IAM de `sweeper.tf` son exactamente las que el código sabe usar.
+
+**El rol solo borra lo efímero.** Las acciones de borrado llevan la condición
+`aws:ResourceTag/layer = ephemeral`: aunque el código se equivocara, la capa base no se puede
+borrar desde la Lambda. Aurora y MSK, lo efímero que ya existía en el módulo, llevan ahora
+`layer = ephemeral` y `expires_on` (`local.ephemeral_tags`).
+
+**El zip.** `build_lambda.py` instala solo `httpx` y `boto3` (las versiones de `uv.lock`) para
+arm64 con `uv pip install --target`, añade `cloud_sweeper` y genera un zip determinista
+(`services/cloud_sweeper/build/lambda.zip`, ignorado por Git). Va desde el código de la rama: la
+imagen de GHCR no hace falta para una Lambda de zip, y `ci.yml` no cambia.
+
+```bash
+uv run python services/cloud_sweeper/build_lambda.py        # zip para la Lambda
+terraform -chdir=infra/terraform/aws plan -out=sweeper.tfplan  # sweeper_enabled = true en tfvars
+terraform -chdir=infra/terraform/aws apply sweeper.tfplan
+aws lambda invoke --function-name genaipocs-dev-sweeper --payload '{}' out.json   # simulacro
+```
+
+## 2. Resultados
+
+### 13.1 (medido el 19-12-2026)
+
+**Verificación previa en `eu-north-1`:**
+
+| Comprobado | Resultado | Consecuencia |
+|---|---|---|
+| S3 Vectors, Knowledge Bases y AgentCore | ✅ Las tres APIs responden | La región sirve para los carriles A, B y C |
+| Modelos | ✅ Nova (Micro, Lite, Pro, Nova 2 Lite), Titan Embed v2, Claude Haiku 4.5 y 5.5, Sonnet 5.5 y Opus 5.5 (`eu.` y `global.`) | Hay modelo `strong` y juez; la elección de Haiku 5.5 va en la 13.4 |
+| Rerank de Bedrock | ❌ Ningún modelo de rerank | Sin rerank gestionado en AWS: rerank por LLM o sin rerank (la cuenta no admite otra región) |
+| Bedrock Data Automation | ❌ Sin endpoint (`Could not connect to the endpoint URL`) | `DOCUMENTS__PARSER=aws` no funciona en esta cuenta: `document_parsing_enabled` se queda en `false` |
+| Router gestionado de Bedrock | ❌ No está (ya se sabía desde la 2.P) | Routing por código |
+| Terraform con `aws login` | ✅ Provider 6.75 con `login_session` | Sin claves ni `credential_process` |
+
+**Despliegue:**
+
+| Paso | Resultado | |
+|---|---|---|
+| `apply` del bootstrap | 7 recursos creados, 0 cambios, 0 borrados | ✅ |
+| `init` del módulo con el backend S3 | `Successfully configured the backend "s3"` | ✅ |
+| `apply` de la capa base | 15 recursos creados, 0 cambios, 0 borrados | ✅ |
+| Estado remoto | `aws/terraform.tfstate` en el bucket (72,8 KB) | ✅ |
+| Presupuestos (`describe-budgets`) | `base` 1,10 $ con `TagKeyValue = user:layer$base` y `monthly` 28,57 $, los dos con `IncludeCredit = false`; gasto 0 | ✅ |
+| Actividad "Set up a cost budget using AWS Budgets" | `NOT_STARTED` → `COMPLETED` | ✅ |
+| Crédito del plan Free (`get-account-plan-state`) | **+20 $** (≈ 18,20 € a 0,91 €/$), el importe de la actividad | ✅ |
+
+**Calidad:** `terraform test` 37/37 en `aws` (2 nuevos) y 1/1 en `aws-bootstrap`; `ruff`, `mypy` y
+`pytest` (2280) en verde.
+
+**Coste de la 13.1:** 0 € de momento (Budgets es gratis; el estado y los recursos de pago por uso, sin
+tráfico, quedan en céntimos). Se mide en Cost Explorer a las 24 h.
+
+### 13.2 (medido el 20-12-2026)
+
+| Paso | Resultado | |
+|---|---|---|
+| `apply` del bootstrap | 8 recursos creados (proveedor OIDC, 2 roles, 2 políticas gestionadas y 3 en línea), 0 cambios, 0 borrados | ✅ |
+| Confianza del rol de plan (`get-role`) | `aud = sts.amazonaws.com` y `sub` exacto de las PR del repo y de `main` | ✅ |
+| Simulador de IAM (`simulate-principal-policy`) | `explicitDeny` por la organización en todo, también para el rol de la propia sesión, que sí funciona: `AllowedByOrganizations = false` | ⚠️ |
+| `apply` del presupuesto | 0 creados, 2 cambiados en su sitio (`monthly` 28,57 $ → 35,16 $; `base` solo marca sus avisos como sensibles), 0 borrados | ✅ |
+| Environment `aws-apply` | Revisor obligatorio (Sergio) y solo la rama `main` | ✅ |
+| Secretos | 3 en el repositorio y 1 en el environment, creados desde los outputs sin mostrarlos | ✅ |
+| Primer plan en la PR #40 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | ❌ |
+| `apply` del arreglo (`sub` inmutable) | 0 creados, 2 cambiados en su sitio (confianza de los dos roles), 0 borrados | ✅ |
+| Plan en la PR #40, relanzado ([run 50603345208](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/50603345208)) | Rol de plan asumido; `No changes. Your infrastructure matches the configuration.` en 10 s | ✅ |
+| Log público del plan | 0 IDs de cuenta, 0 nombres del bucket; correo, ARN y token como `***` | ✅ |
+
+**Qué pasó con el primer plan.** El repositorio ya emitía el `sub` **inmutable** de GitHub
+(`use_immutable_subject`, visible con `gh api repos/<dueño>/<repo>/actions/oidc/customization/sub`):
+`repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:pull_request`. Los roles esperaban el formato
+clásico, `repo:SergioVelmay/GenAI_PoCs:pull_request`, y STS rechazó el token. El arreglo
+(`d477f78`) construye el `sub` con los IDs; antes de escribir una condición de `sub`, hay que mirar
+qué formato emite el repositorio.
+
+**Qué pasó con el simulador.** La cuenta de la nueva experiencia está dentro de una organización
+que gestiona AWS, y el simulador no evalúa bien sus políticas de control: deniega `s3:GetObject`
+incluso al rol con el que funcionan los `apply`. No sirve para probar los roles en esta cuenta; la
+prueba es la ejecución real del workflow.
+
+**Calidad:** `terraform test` 2/2 en `aws-bootstrap` y 37/37 en `aws`; `actionlint`, `ruff` y el
+test del resumen del plan (5/5) en verde.
+
+**Coste de la 13.2:** 0 € (IAM y los environments de GitHub no cobran).
+
+### 13.3 (medido el 20-12-2026)
+
+| Paso | Resultado | |
+|---|---|---|
+| Zip de la Lambda | 17,3 MB; dos construcciones seguidas, la misma huella SHA-256 | ✅ |
+| Operaciones y parámetros contra los modelos de botocore | Todas existen (11 borrados, inventario y presupuesto) | ✅ |
+| `apply` del barrido | 11 creados (Lambda, log group, 2 roles, 2 políticas, horario, tema SNS con política, suscripción y permiso), 1 cambiado en su sitio (`monthly` añade el tema SNS), 0 borrados | ✅ |
+| Horario | `rate(1 hour)`, `ENABLED` | ✅ |
+| Suscripción del tema del presupuesto | Protocolo `lambda` | ✅ |
+| Invocación manual en simulacro | `apply = false`, gasto 0 %, 11 recursos con motivo `base`, 0 a borrar, 0 rechazados | ✅ |
+| Duración de la invocación | 6,1 s, 88 MB de 256 MB | ✅ |
+| Etiquetas de asignación de costes (`list-cost-allocation-tags`) | `Linked account doesn't have access to cost allocation tags` | ❌ |
+| Primer plan de la CI con el barrido | 0 a crear, 1 a cambiar, **11 a borrar** (sin `sweeper_enabled` ni zip en la CI) | ❌ |
+| Huella del zip, local → CI (mismas versiones) | `009b049a…` → `e0d91309…`: distinta (zlib-ng frente a zlib) | ❌ |
+| Huella del contenido, local → CI | `k8v8AUMR…` → `k8v8AUMR…`: la misma | ✅ |
+| `apply` del arreglo | 0 creados, 1 cambiado (código de la Lambda), 1 borrado (presupuesto `base`) | ✅ |
+| Plan local y de la CI tras el arreglo ([run 50663761915](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/50663761915)) | `No changes. Your infrastructure matches the configuration.` | ✅ |
+
+**Qué pasó con las etiquetas de costes.** La cuenta de la nueva experiencia es miembro de una
+organización que gestiona AWS, y las etiquetas de asignación de costes solo las activa la cuenta
+pagadora. El filtro `user:layer$base` del presupuesto `base` no vería gasto nunca, así que Sergio
+decidió quitarlo (con `cost_allocation_tags_enabled`) y medir la capa base en Cost Explorer por
+servicio, un día sin nada efímero encendido. El presupuesto `monthly`, que es el que lee el barrido,
+no filtra por etiqueta y funciona.
+
+**Qué pasó con el primer plan de la CI.** El plan de la PR salió con 11 recursos a borrar: el
+barrido estaba encendido solo en el `terraform.tfvars` local, y la CI no tenía ni esa variable ni el
+zip. Si alguien hubiera aplicado desde la CI, el job de apply se habría parado (no admite borrados
+sin `allow_destroy`), pero la causa era que lo desplegado no estaba versionado. Arreglo: el workflow
+fija `TF_VAR_sweeper_enabled` y construye el zip antes de cada plan, y el zip pasa a ser idéntico en
+Windows y en Linux: fuera `bin/` (lanzadores `.exe` con la ruta del Python local) y los `RECORD`;
+todas las dependencias con la versión de `uv.lock`, no solo `httpx` y `boto3` (el zip desplegado
+llevaba `anyio` 4.16.0 frente a la 4.15.1 del candado), y las entradas ordenadas por su ruta en
+texto (ordenar objetos `Path` no distingue mayúsculas en Windows y sí en Linux). Aun así, los bytes
+comprimidos dependen de la zlib de quien construye (zlib-ng en el Python del portátil, zlib en la
+CI): `source_code_hash` es la huella del **contenido** (nombre y SHA-256 de cada fichero,
+`build/lambda.content.sha256`), no la del zip.
+El mismo `terraform.tfvars` local lo carga también `terraform test`: los tests se pasan sin él, como
+en la CI.
+
+**Calidad:** `pytest` de `cloud_sweeper` 95 (20 nuevos, con clientes falsos), `terraform test`
+42/42 en `aws` (6 nuevos; el de la etiqueta de costes, quitado), `ruff` y `mypy` en verde.
+
+**Coste de la 13.3:** ~0 €. Cada hora, 6 s con 256 MB: ~1.100 GB-s al mes, frente a los 400.000
+gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita. La Lambda no cumple la actividad
+de crédito "Create a web app using AWS Lambda", que pide una *function URL*: el barrido no debe
+tener un endpoint público.
+
+## 3. Comparativa Azure ↔ AWS ↔ GCP
+
+| Pieza | Azure (14 A / 14 B) | AWS (13) | GCP (15) |
+|---|---|---|---|
+| Credenciales de Terraform en local | `az login` con perfil aislado (`AZURE_CONFIG_DIR`) | `aws login` (`login_session` en el perfil, sin claves) | ADC de usuario con `CLOUDSDK_CONFIG` aislado |
+| Estado remoto | Local por workspace (14 A); remoto en la 14 B | S3 + `use_lockfile` | Cloud Storage |
+| Presupuesto en bruto | `consumption_budget` del grupo (los créditos no descuentan) | `aws_budgets_budget` con `include_credit = false` | `google_billing_budget` con `EXCLUDE_ALL_CREDITS` |
+| Presupuesto de una capa | Grupo de recursos propio | Filtro `TagKeyValue` (etiqueta activada para costes) | Filtro por etiqueta o proyecto |
+| Moneda del presupuesto | Euros | Solo USD (se convierte) | La de la cuenta de facturación (EUR) |
+| CI sin claves | *Federated credential* de Entra ID | Proveedor OIDC de IAM + `AssumeRoleWithWebIdentity` | Workload Identity Federation (pool + proveedor) |
+| Quién obtiene credenciales | (la 14 B) | Rol de plan: PR del repo y `main`; rol de apply: solo el environment `aws-apply` | Solo `main` (condición por IDs numéricos del repo y del dueño) |
+| Aprobación del apply | Environment de GitHub | Environment `aws-apply` con revisor y huella del plan | Environment de GitHub (la 15) |
+| Barrido programado | Function App (timer) | Lambda en zip + EventBridge Scheduler | (la 15) |
+| Barrido al pasar el presupuesto | Grupo de acciones con la clave de la función | Tema SNS en los avisos reales, sin claves | (la 15) |
+| Que el barrido no toque la base | Lo filtra el código | Condición `aws:ResourceTag/layer` en el rol, además del código | (la 15) |
+
+## 4. Decisiones y límites
+
+- **`eu-north-1` y no Organizations:** una región basta para aprender y el cambio de tipo de cuenta
+  es irreversible. El coste: sin rerank gestionado ni Bedrock Data Automation en AWS, lo que se
+  documenta como diferencia de paridad en lugar de forzar otra región.
+- **Un presupuesto y no dos (13.3):** el total protege el crédito (la cuenta se suspende si se
+  agota) y es el que lee el barrido. El de la capa base iba a comprobar la promesa de "céntimos al
+  mes", pero no puede ver gasto en esta cuenta: esa promesa se mide en Cost Explorer.
+- **Bootstrap aparte con estado local:** el bucket del estado no puede guardarse en sí mismo;
+  `prevent_destroy` evita que un `destroy` del módulo se lleve el estado de todo lo demás.
+- **Sufijo del bucket generado por S3:** el nombre de un bucket es global; en lugar del ID de la
+  cuenta (que no se escribe en el repo público), un sufijo que no se versiona.
+- **Límite:** sin etiquetas de asignación de costes (las activa la cuenta pagadora de la
+  organización), el gasto no se puede separar por capa; se separa por servicio.
+- **Lo desplegado, versionado en el workflow:** las variables de la capa base desplegada van como
+  `TF_VAR_*` en `terraform-aws.yml`; el `terraform.tfvars` local solo añade lo personal (perfil y
+  correo) y debe coincidir.
+- **Plan en las PR con credenciales (difiere de GCP):** ver el plan antes de fusionar es el valor
+  del workflow, así que el rol de plan confía en las PR del propio repositorio; los forks no
+  reciben token. GCP solo da credenciales a `main`.
+- **`sub` inmutable con IDs:** IAM solo condiciona por los claims estándar (`aud`, `sub`), pero el
+  repositorio ya emite el `sub` inmutable, que lleva los IDs numéricos; la condición exacta sobre
+  él da la misma garantía que la de GCP sin personalizar nada.
+- **`AdministratorAccess` con denegaciones y no permisos a medida:** el módulo crea IAM, S3, SQS,
+  KB, AgentCore, Step Functions...; acotar cada acción sería frágil. Lo que protege la CI y el
+  estado va en `Deny` explícitos; el siguiente paso sería un *permissions boundary*.
+- **El plan no viaja entre jobs:** el apply lo repite y compara huellas; la huella cubre acción y
+  recurso, no los valores, que es lo que se puede mostrar en un repositorio público.
+- **Barrido en zip y no en contenedor:** una Lambda de zip arranca en 80 ms y no necesita ECR ni
+  copiar la imagen de GHCR; el zip sale del código de la rama y es reproducible.
+- **El borrado, acotado en IAM y no solo en el código:** la condición por etiqueta en el rol es la
+  segunda llave; en Azure solo la tiene el código.
+- **Borrar con la API de cada servicio:** AWS no tiene un `DELETE` genérico por ID como ARM; Cloud
+  Control API es lo más parecido, pero no cubre todos los tipos y cada uno tiene sus opciones.
+- **Simulacro por defecto:** `sweeper_apply = false` hasta que haya algo efímero que probar.
+
+## 5. Pendientes
+
+- Coste de la capa base en Cost Explorer por servicio, un día sin nada efímero encendido.
+- Actividad de crédito de Lambda: una Lambda mínima y efímera con *function URL*
+  (`AuthType = AWS_IAM`), detrás de un flag y destruida al comprobar la actividad.
+- Barrido con `sweeper_apply = true`: probar un borrado real con el primer recurso efímero.
+- Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
+  apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
+- Lo que necesite nube y no quepa en el tope de la sesión, en
+  [pendientes-cloud.md](pendientes-cloud.md).
+
+## 6. Parte sin coste (PR #40)
+
+La fase se fusiona en dos PR: esta, con lo que no tiene coste persistente y ya está aplicado, y otra
+de la misma fase con lo efímero (13.4 en adelante). Lo que queda en `main` coincide con lo aplicado:
+el plan de `terraform-aws.yml` sobre `main` no tiene cambios pendientes.
+
+| Queda en `main` | Estado en la cuenta |
+|---|---|
+| Bootstrap: bucket del estado, proveedor OIDC y roles de plan y apply | Aplicado (13.1 y 13.2) |
+| Presupuesto `monthly` en bruto, 32 € (35,16 $) | Aplicado; avisos por correo y por SNS al barrido |
+| SQS con DLQ, S3 Vectors, Knowledge Base y políticas IAM (desde la fase 3) | Aplicado, sin tráfico |
+| Workflow `terraform-aws.yml`: plan en las PR y apply aprobado | Plan probado en la PR #40; el apply se prueba ya en `main` |
+| Barrido: Lambda, Scheduler cada hora, tema SNS y roles | Aplicado, en simulacro (`sweeper_apply = false`) |
+| Aurora, MSK, ECS, EKS, AgentCore y el resto de lo que cobra por existir | En el código, apagado (`*_enabled = false`); Aurora y MSK ya con etiquetas efímeras |
+
+**Medido:** los resultados de la 13.1, la 13.2 y la 13.3 (sección 2): bootstrap, presupuesto, OIDC
+con el `sub` inmutable, plan en la PR sin valores en el log y barrido en simulacro.
+
+**Coste esperado de la capa base:** céntimos al mes, por debajo del euro del checkpoint S→13.
+
+| Pieza | Por qué cuesta (o no) | Esperado al mes |
+|---|---|---|
+| Bucket del estado (S3, versionado) | Unos KB y pocas peticiones por plan | < 0,01 € |
+| SQS, S3 Vectors y Knowledge Base | Pago por uso, sin tráfico | 0 € |
+| Lambda del barrido | ~1.100 GB-s al mes frente a 400.000 gratuitos | 0 € |
+| Scheduler, SNS y CloudWatch Logs (14 días) | Dentro de la capa gratuita | 0 € |
+| Budgets, IAM y OIDC | No cobran | 0 € |
+
+Sin presupuesto por capa (13.3), la comprobación es medir en Cost Explorer, por servicio, un día
+sin nada efímero encendido.
+
+**Pendiente para la siguiente PR:** esa medición, la actividad de crédito de Lambda (13.3b), el
+primer apply desde la CI en `main`, un borrado real del barrido y las subfases 13.4 a 13.11.
+
+## Preguntas y respuestas
+
+En [preguntas-y-respuestas.md](preguntas-y-respuestas.md#fase-13) (se añaden al cerrar la fase).

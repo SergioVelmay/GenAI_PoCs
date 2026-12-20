@@ -41,6 +41,8 @@ resource "aws_security_group" "event_log" {
 resource "aws_msk_serverless_cluster" "log" {
   count        = local.event_log
   cluster_name = "${local.name}-log"
+  # 13.3: ~0,75 $/h solo por existir; el barrido lo borra al caducar.
+  tags = local.ephemeral_tags
 
   vpc_config {
     subnet_ids         = data.aws_subnets.default[0].ids
