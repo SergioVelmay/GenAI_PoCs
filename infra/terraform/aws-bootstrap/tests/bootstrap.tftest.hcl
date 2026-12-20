@@ -83,14 +83,14 @@ run "github_oidc_roles" {
 
   assert {
     condition = jsondecode(aws_iam_role.github_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:SergioVelmay/GenAI_PoCs:pull_request",
-      "repo:SergioVelmay/GenAI_PoCs:ref:refs/heads/main",
+      "repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:pull_request",
+      "repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:ref:refs/heads/main",
     ]
-    error_message = "El plan solo lo asumen las PR del repositorio y la rama main (sub exacto, sin comodines)."
+    error_message = "El plan solo lo asumen las PR del repositorio y la rama main (sub inmutable exacto, con IDs, sin comodines)."
   }
 
   assert {
-    condition     = jsondecode(aws_iam_role.github_apply.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == ["repo:SergioVelmay/GenAI_PoCs:environment:aws-apply"]
+    condition     = jsondecode(aws_iam_role.github_apply.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == ["repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:environment:aws-apply"]
     error_message = "El apply solo lo asume un job del environment aws-apply (con aprobación)."
   }
 

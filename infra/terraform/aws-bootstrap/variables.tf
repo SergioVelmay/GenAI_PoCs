@@ -34,6 +34,19 @@ variable "github_repository" {
   default     = "SergioVelmay/GenAI_PoCs"
 }
 
+# Los nombres se pueden renombrar o volver a registrar; los IDs numéricos, no (los mismos que en GCP).
+variable "github_repository_id" {
+  description = "gh api repos/<owner>/<repo> --jq .id"
+  type        = string
+  default     = "1405357932"
+}
+
+variable "github_owner_id" {
+  description = "gh api repos/<owner>/<repo> --jq .owner.id"
+  type        = string
+  default     = "42042494"
+}
+
 variable "github_apply_environment" {
   description = "Environment de GitHub (con aprobación y solo main) del único job que puede asumir el rol de apply."
   type        = string

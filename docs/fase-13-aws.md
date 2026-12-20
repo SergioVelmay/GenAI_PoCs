@@ -117,10 +117,15 @@ proveedor OIDC de `token.actions.githubusercontent.com`), la audiencia (`sts.ama
 `sub`, que dice qué repositorio y qué contexto pide las credenciales. Sin la condición de `sub`,
 cualquier repositorio de GitHub podría asumir el rol.
 
+El repositorio usa el **`sub` inmutable** de GitHub (`use_immutable_subject`): lleva el ID numérico
+del dueño y del repositorio junto a sus nombres. Un repositorio homónimo creado tras un renombrado
+o un borrado tiene otros IDs y no hereda el acceso, lo mismo que consigue GCP con su condición por
+IDs.
+
 | Rol | Quién lo asume (`sub`) | Permisos |
 |---|---|---|
-| `genaipocs-dev-github-plan` | `repo:SergioVelmay/GenAI_PoCs:pull_request` y `…:ref:refs/heads/main` | `ReadOnlyAccess`, escribir solo el `.tflock` del estado y `Deny` de lo que cobra o consume |
-| `genaipocs-dev-github-apply` | `repo:SergioVelmay/GenAI_PoCs:environment:aws-apply` | `AdministratorAccess` con cuatro `Deny` explícitos |
+| `genaipocs-dev-github-plan` | `repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:pull_request` y `…:ref:refs/heads/main` | `ReadOnlyAccess`, escribir solo el `.tflock` del estado y `Deny` de lo que cobra o consume |
+| `genaipocs-dev-github-apply` | `repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:environment:aws-apply` | `AdministratorAccess` con cuatro `Deny` explícitos |
 
 Los dos van en el **bootstrap**, no en el módulo `aws`: la identidad de la CI no puede depender
 del estado que esa misma CI planifica (el mismo motivo que separa `azure-identity` de `azure`).
@@ -260,10 +265,9 @@ test del resumen del plan (5/5) en verde.
 - **Plan en las PR con credenciales (difiere de GCP):** ver el plan antes de fusionar es el valor
   del workflow, así que el rol de plan confía en las PR del propio repositorio; los forks no
   reciben token. GCP solo da credenciales a `main`.
-- **`sub` por nombre del repositorio y no por ID:** IAM solo condiciona por los claims estándar
-  (`aud`, `sub`); personalizar el `sub` de GitHub para incluir el ID numérico cambiaría el formato
-  para todos los workflows del repo, también los de GCP. Riesgo aceptado: que alguien recree un
-  repositorio con el mismo nombre tras borrarlo.
+- **`sub` inmutable con IDs:** IAM solo condiciona por los claims estándar (`aud`, `sub`), pero el
+  repositorio ya emite el `sub` inmutable, que lleva los IDs numéricos; la condición exacta sobre
+  él da la misma garantía que la de GCP sin personalizar nada.
 - **`AdministratorAccess` con denegaciones y no permisos a medida:** el módulo crea IAM, S3, SQS,
   KB, AgentCore, Step Functions...; acotar cada acción sería frágil. Lo que protege la CI y el
   estado va en `Deny` explícitos; el siguiente paso sería un *permissions boundary*.

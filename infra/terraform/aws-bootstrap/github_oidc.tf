@@ -21,8 +21,12 @@
 locals {
   github_oidc_host = "token.actions.githubusercontent.com"
 
-  # Formato del claim `sub` de GitHub (sin personalizar): repo:<dueño>/<repo>:<contexto>.
-  github_sub_prefix = "repo:${var.github_repository}"
+  # El repo usa el `sub` inmutable de GitHub (use_immutable_subject, `gh api
+  # repos/<dueño>/<repo>/actions/oidc/customization/sub`): repo:<dueño>@<id>/<repo>@<id>:<contexto>.
+  # Con los IDs numéricos, un repositorio homónimo creado tras un renombrado no hereda el acceso
+  # (lo mismo que la condición por IDs de GCP).
+  github_repo_parts = split("/", var.github_repository)
+  github_sub_prefix = "repo:${local.github_repo_parts[0]}@${var.github_owner_id}/${local.github_repo_parts[1]}@${var.github_repository_id}"
   plan_subjects = [
     "${local.github_sub_prefix}:pull_request",
     "${local.github_sub_prefix}:ref:refs/heads/main",
