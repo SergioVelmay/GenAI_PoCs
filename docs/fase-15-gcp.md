@@ -8,7 +8,7 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 | Subfase | Commit | Qué |
 |---|---|---|
 | 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
-| 15.2 | (en curso) | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run con Scheduler y el aviso del presupuesto |
+| 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
 | 15.3 | | Firestore como base vectorial sin coste (`find_nearest`) con los embeddings de Gemini |
 | 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
@@ -23,7 +23,8 @@ flowchart LR
   Dev -.->|"flags *_enabled (por sesión)"| EF["Capa efímera"]
   PRJ --> BUD["Presupuestos (mes y fase)"]
   BUD -->|"aviso"| PS["Tema de Pub/Sub"]
-  PS -.->|"15.2"| SW["Barrido"]
+  PS -->|"push OIDC: /pubsub"| SW["Barrido (Cloud Run functions)"]
+  SCH["Scheduler (cada hora)"] -->|"OIDC: /run"| SW
   SW -.->|"borra lo caducado o todo al 90 %"| EF
 ```
 
@@ -165,6 +166,72 @@ Por qué así:
 El 403 es el esperado: la API `cloudasset.googleapis.com` y los permisos de la cuenta del barrido
 llegan con el Terraform de esta subfase.
 
+### Despliegue desde el código fuente
+
+Sin imagen en GHCR (decidido con la coordinación): Terraform empaqueta el código en un zip y
+**Cloud Run functions** (`google_cloudfunctions2_function`, GA) lo construye con Cloud Build y guarda
+la imagen en un Artifact Registry propio. Se descartó `google_cloud_run_v2_service` con
+`build_config`: ese bloque describe el build, pero Terraform no lo lanza.
+
+| Pieza | Decisión |
+|---|---|
+| Función | Python 3.12, 1 instancia como máximo, 256 MB, escala a cero, simulacro (`sweeper_apply = false`) |
+| Identidad de ejecución | Cuenta `genaipocs-dev-sweeper` con el rol propio `cloudSweeper`: buscar en Cloud Asset y 27 permisos `.delete`; nada de proyecto, facturación ni IAM |
+| Identidad del build | Cuenta `genaipocs-dev-sweeper-build`: logs, lectura de las fuentes y escritura en su repositorio |
+| Disparos | Scheduler (`0 * * * *`, UTC) y suscripción push al tema del presupuesto, los dos con OIDC; sin acceso anónimo |
+| Imágenes | Repositorio `genaipocs-dev-sweeper`: guarda las 2 últimas y borra las de más de 1 día |
+
+| Pieza | Dónde vive |
+|---|---|
+| Función, identidades, Scheduler y suscripción | `infra/terraform/gcp/sweeper.tf` |
+| Entrada de la función (`sweeper = function_entry`) | `services/cloud_sweeper/gcp/main.py` y `requirements.txt` |
+| Tests (desactivado por defecto, mínimo privilegio, simulacro) | `infra/terraform/gcp/tests/sweeper.tftest.hcl` |
+
+### Resultados en la nube (medido el 20-12-2026)
+
+**`apply` en cuatro pasos**
+
+| Paso | Qué pasó | |
+|---|---|---|
+| 1.er `apply` (19 altas) | 15 creadas; el build falla: `Access to bucket gcf-v2-sources-<n>-europe-west4 denied. You must grant Storage Object Viewer permission to genaipocs-dev-sweeper-build@...` | ❌ |
+| 2.º: lectura de ese bucket con condición IAM | El mismo error: el permiso se concedió 10 s antes del build | ❌ |
+| 3.º: `time_sleep` de 120 s tras los permisos del build | Build en 25,4 s, función, Scheduler y suscripción creados | ✅ |
+| 4.º: arreglo de logs | El resumen de cada pasada llega a Cloud Logging | ✅ |
+
+Conclusiones:
+
+- **Cloud Run functions copia el zip a su propio bucket** (`gcf-v2-sources-<número>-<región>`, lo crea
+  el servicio en el primer despliegue), y el build lee de ahí, no del bucket propio. El permiso va
+  con una condición sobre el nombre de ese bucket para que no haga falta que ya exista.
+- **IAM no es inmediato**: un permiso recién concedido puede tardar en valer. La espera solo corre
+  cuando cambia algún permiso del build.
+- **El runtime ya deja configurado el logging**: sin `force=True`, `basicConfig` no hace nada y las
+  peticiones dan 200 sin ninguna línea del barrido.
+
+**Comprobaciones**
+
+| Prueba | Resultado | |
+|---|---|---|
+| `POST /run` sin identidad | 403 `The request was not authenticated` | ✅ |
+| Scheduler forzado (`gcloud scheduler jobs run`) | 200 en 2,6 s | ✅ |
+| `POST /run` con identidad | 200 en 2,2 s: 39 recursos `base`, 0 para borrar, `apply: false` | ✅ |
+| Aviso simulado de la fase al 95 % (10,5 de 11 EUR) | 200: `budget_exceeded: true`, `spend_ratio: 0.9545`, nada efímero que borrar | ✅ |
+| Aviso simulado del presupuesto mensual | 204, sin barrer | ✅ |
+| Resumen en Cloud Logging | `sweeper: {"apply": false, ..., "reasons": {"base": 39}, ...}` | ✅ |
+
+**Coste**
+
+| Concepto | Medido | Capa gratuita (por cuenta de facturación) | Coste |
+|---|---|---|---|
+| Cloud Build | 4 builds: 19,8 + 15,4 (fallidos) + 25,4 + 20,4 s | 2.500 min al mes | 0 € |
+| Artifact Registry | Imagen de 6,2 MB + 4,4 MB de caché | 0,5 GiB | 0 € |
+| Scheduler | 1 trabajo | 3 trabajos | 0 € |
+| Cloud Run functions | 24 pasadas al día de ~2 s con 256 MB | 180.000 vCPU-s y 360.000 GiB-s al mes | 0 € |
+| Zip del código en `europe-west4` | 19 KB en el bucket propio y una copia en el del servicio | Sin capa gratuita en Europa | < 0,01 €/mes |
+
+Fuera de la capa gratuita, Cloud Build cuesta 0,006 $/min (0,0055 €/min con 1 $ = 0,91 €,
+08-12-2026): un despliegue del barrido, menos de 0,01 €.
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |
@@ -177,7 +244,7 @@ llegan con el Terraform de esta subfase.
 | Cloud Storage | Capa gratuita solo en EE. UU.; en `europe-west4`, 0,018 €/GiB-mes | Estado por menos de 0,01 €/mes | ⚠️ |
 | Scheduler, Secret Manager, Artifact Registry | 3 trabajos, 6 versiones y 0,5 GiB gratis **por cuenta de facturación** | Vigilar el total | ⚠️ |
 | Presupuestos | Aviso por Pub/Sub varias veces al día (el primero puede tardar horas); no cortan el gasto | El barrido actúa al 90 % (15.2) | ⚠️ |
-| *Spend caps* de Cloud Run y Agent Platform | Pausan el servicio con retraso (a veces más de 24 h); sin recurso en el provider 8.12 | Se valoran en la 15.2 con `gcloud` | ⚠️ |
+| *Spend caps* de Cloud Run y Agent Platform | Pausan el servicio con retraso (a veces más de 24 h); sin recurso en el provider 8.12 | Se valoran con `gcloud` en la PR siguiente | ⚠️ |
 
 Precios de Google en dólares, convertidos con 1 $ = 0,91 € (08-12-2026).
 
@@ -190,6 +257,33 @@ Precios de Google en dólares, convertidos con 1 $ = 0,91 € (08-12-2026).
   de Google): es un tope real, pero para también la capa base y puede acabar borrando datos.
 - **El proyecto y el bucket del estado se crean con `gcloud`**, no con Terraform: sin organización
   no hay dónde anidar un módulo de arranque, y son dos recursos de coste 0 que no se destruyen.
+
+## Parte sin coste (PR #41)
+
+La PR #41 lleva a `main` la capa base, que se queda levantada entre sesiones. Lo efímero (15.3 en
+adelante) irá en una PR nueva de la misma fase. Lo que hay en `main` coincide con lo aplicado: los
+cuatro `apply` de la 15.2 salieron de planes revisados.
+
+| Queda en `main` | Estado en la nube | |
+|---|---|---|
+| 15.1: proyecto, estado remoto, etiquetas, presupuestos de 1 € (mes) y 11 € (fase) con avisos por Pub/Sub, capa base de 128 recursos | Aplicado el 19-12-2026 | ✅ |
+| 15.2: barrido en Cloud Run functions con Scheduler y el aviso del presupuesto, en simulacro | Aplicado el 20-12-2026 | ✅ |
+| Todo lo que tiene coste, tras un flag `*_enabled` apagado por defecto | Nada efímero encendido | ✅ |
+
+| Coste esperado de la capa base | Al mes |
+|---|---|
+| Recursos sin coste en reposo (APIs, Pub/Sub sin tráfico, cuentas, presupuestos, RAG Engine sin aprovisionar) | 0 € |
+| Barrido: Cloud Run functions, Scheduler, builds y la imagen, dentro de la capa gratuita | 0 € |
+| Cloud Storage en `europe-west4` (estado y zip, sin capa gratuita en Europa) | < 0,01 € |
+| **Total** | **< 0,01 €**, por debajo del presupuesto mensual de 1 € |
+
+Pendiente para la PR siguiente:
+
+- Coste real de la facturación pasadas 24 h (15.1 y 15.2).
+- Pasar el barrido a `sweeper_apply = true` cuando haya capa efímera que vigilar, con el visto
+  bueno de Sergio.
+- Valorar los *spend caps* de Cloud Run y Agent Platform con `gcloud`.
+- 15.3 a 15.6+, con las imágenes `gcp-` de GHCR por *digest* para los servicios de la 15.4.
 
 ## Pendiente con coste
 

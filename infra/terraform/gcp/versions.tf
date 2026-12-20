@@ -16,6 +16,11 @@ terraform {
       source  = "hashicorp/archive"
       version = "~> 2.7"
     }
+    # 15.2: espera a que se propaguen los permisos del build antes de crear la función.
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.13"
+    }
   }
 
   # Fase 15.1: estado en Cloud Storage, con bloqueo nativo del backend gcs (en AWS, S3 con

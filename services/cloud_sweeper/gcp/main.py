@@ -9,7 +9,10 @@ import logging
 
 from cloud_sweeper.gcp_http import function_entry
 
-# Cloud Logging recoge la salida estándar: el resumen de cada pasada, con nivel INFO.
-logging.basicConfig(level=logging.INFO, format="%(message)s")
+# Cloud Logging recoge la salida estándar: el resumen de cada pasada, con nivel INFO. `force`
+# porque el runtime ya deja el logging configurado y, sin él, basicConfig no hace nada y el
+# resumen no llega a los logs (medido en la 15.2: peticiones 200 sin ninguna línea del barrido).
+logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 sweeper = function_entry

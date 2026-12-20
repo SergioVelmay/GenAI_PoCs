@@ -101,6 +101,23 @@ resource "google_project_iam_member" "sweeper_build_logs" {
   member  = google_service_account.sweeper_build[0].member
 }
 
+# Cloud Run functions copia el zip a su propio bucket (gcf-v2-sources-<número>-<región>, lo crea
+# el servicio en el primer despliegue) y el build lo lee de ahí: lectura solo en ese bucket, con
+# una condición sobre el prefijo para no depender de que ya exista (medido en la 15.2).
+resource "google_project_iam_member" "sweeper_build_gcf_sources" {
+  count = local.sweeper
+
+  project = var.project_id
+  role    = "roles/storage.objectViewer"
+  member  = google_service_account.sweeper_build[0].member
+
+  condition {
+    title       = "gcf-v2-sources"
+    description = "Solo el bucket de fuentes de Cloud Run functions"
+    expression  = "resource.name.startsWith(\"projects/_/buckets/gcf-v2-sources-${data.google_project.current.number}-${var.region}\")"
+  }
+}
+
 # ---------- Código fuente e imagen ----------
 
 resource "google_storage_bucket" "sweeper_source" {
@@ -238,11 +255,22 @@ resource "google_cloudfunctions2_function" "sweeper" {
     }
   }
 
-  depends_on = [
-    google_project_iam_member.sweeper_build_logs,
-    google_storage_bucket_iam_member.sweeper_build_source,
-    google_artifact_registry_repository_iam_member.sweeper_build_images,
-  ]
+  depends_on = [time_sleep.sweeper_build_iam]
+}
+
+# Los permisos de IAM tardan en propagarse: con el build lanzado 10 s después de conceder la
+# lectura, el paso "fetch" falló con "Access to bucket gcf-v2-sources-... denied" (medido en la
+# 15.2). La espera solo corre cuando cambia algún permiso del build, no en cada apply.
+resource "time_sleep" "sweeper_build_iam" {
+  count = local.sweeper
+
+  create_duration = "120s"
+  triggers = {
+    logs    = google_project_iam_member.sweeper_build_logs[0].id
+    gcf     = google_project_iam_member.sweeper_build_gcf_sources[0].id
+    sources = google_storage_bucket_iam_member.sweeper_build_source[0].id
+    images  = google_artifact_registry_repository_iam_member.sweeper_build_images[0].id
+  }
 }
 
 # Sin acceso público: solo la cuenta del barrido puede llamarla (Scheduler y Pub/Sub la usan).
