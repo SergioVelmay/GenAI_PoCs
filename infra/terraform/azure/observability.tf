@@ -11,6 +11,9 @@
 
 locals {
   observability = var.observability_enabled ? 1 : 0
+  # 14 B.2: las reglas de log cobran por evaluación con o sin tráfico; el workspace, el action
+  # group y Application Insights no cuestan en reposo y se quedan en la capa base.
+  log_alerts = var.observability_enabled && var.log_alerts_enabled ? 1 : 0
 }
 
 resource "azurerm_log_analytics_workspace" "main" {
@@ -69,10 +72,10 @@ resource "azurerm_monitor_action_group" "oncall" {
 
 # Las mismas alertas que en Prometheus (domain/slo.py), en KQL. Dos de muestra: el resto sale del
 # mismo catálogo cuando se despliegue (fase 14). Las métricas OTel llegan a `customMetrics` con
-# los atributos en `customDimensions`.
+# los atributos en `customDimensions`. Detrás de log_alerts_enabled (14 B.2).
 
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_cost_runaway" {
-  count                = local.observability
+  count                = local.log_alerts
   name                 = "alert-llm-cost-runaway-${local.caf_suffix}"
   resource_group_name  = azurerm_resource_group.main.name
   location             = azurerm_resource_group.main.location
@@ -102,7 +105,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_cost_runaway" {
 }
 
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "llm_error_burn" {
-  count                = local.observability
+  count                = local.log_alerts
   name                 = "alert-llm-error-burn-${local.caf_suffix}"
   resource_group_name  = azurerm_resource_group.main.name
   location             = azurerm_resource_group.main.location

@@ -42,13 +42,13 @@ resource "azurerm_role_assignment" "event_grid_sends_to_indexer" {
 }
 
 resource "azurerm_eventgrid_system_topic_event_subscription" "document_published" {
-  count                         = local.document_events
-  name                          = "document-published"
-  system_topic                  = azurerm_eventgrid_system_topic.documents[0].name
-  resource_group_name           = azurerm_resource_group.main.name
-  service_bus_queue_endpoint_id = azurerm_servicebus_queue.knowledge.id
-  event_delivery_schema         = "CloudEventSchemaV1_0"
-  included_event_types          = ["Microsoft.Storage.BlobCreated", "Microsoft.Storage.BlobDeleted"]
+  count                 = local.document_events
+  name                  = "document-published"
+  system_topic          = azurerm_eventgrid_system_topic.documents[0].name
+  resource_group_name   = azurerm_resource_group.main.name
+  service_bus_queue_id  = azurerm_servicebus_queue.knowledge.id # azurerm 5.x (antes _endpoint_id)
+  event_delivery_schema = "CloudEventSchemaV1_0"
+  included_event_types  = ["Microsoft.Storage.BlobCreated", "Microsoft.Storage.BlobDeleted"]
 
   # Solo el contenedor de documentos (el del carril A, knowledge-docs, no avisa).
   subject_filter {

@@ -197,7 +197,7 @@ resource "azurerm_role_assignment" "sweeper_app_config" {
 }
 
 # Las referencias usan la identidad del sistema salvo que `keyVaultReferenceIdentity` diga otra
-# (vale también para App Configuration). azurerm 4.81 no la expone en Flex Consumption.
+# (vale también para App Configuration). azurerm 5.16 sigue sin exponerla en Flex Consumption.
 resource "azapi_update_resource" "sweeper_reference_identity" {
   count       = local.sweeper_app_config
   type        = "Microsoft.Web/sites@2025-03-01"

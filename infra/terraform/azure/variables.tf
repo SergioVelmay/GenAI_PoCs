@@ -186,6 +186,18 @@ variable "budget_limit_eur" {
   default     = 100
 }
 
+variable "base_budget_limit_eur" {
+  # Fase 14 B.1: tope de la capa sin coste persistente (checkpoint S→13: 1 € por nube y periodo).
+  # 0 = sin este presupuesto (la 14 A no lo tiene).
+  description = "Presupuesto mensual de lo etiquetado layer=base en la suscripción (0 = no se crea)."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.base_budget_limit_eur >= 0
+    error_message = "base_budget_limit_eur no puede ser negativo."
+  }
+}
+
 variable "budget_alert_thresholds" {
   description = "Porcentajes de gasto real que envían alerta (además de la previsión al 100 %)."
   type        = list(number)
@@ -407,6 +419,65 @@ variable "queue_worker_messages_per_replica" {
   default     = 8
 }
 
+# ---------- 14 B.5: servicios en Container Apps (container_apps.tf) ----------
+
+variable "container_apps_enabled" {
+  description = "14 B.5: edge_api y retrieval en Container Apps (escala a cero) en una VNet con service endpoint a Cosmos DB. Exige cosmos_enabled y foundry_enabled. Efímero: el balanceador del entorno cobra mientras existe."
+  type        = bool
+  default     = false
+}
+
+variable "container_images" {
+  description = "Imágenes de los servicios (GHCR, públicas), fijadas por digest: ghcr.io/<owner>/genaipocs-edge-api@sha256:..."
+  type = object({
+    edge_api  = string
+    retrieval = string
+  })
+  default = { edge_api = "", retrieval = "" }
+}
+
+variable "container_apps_vnet_cidr" {
+  description = "Espacio de la VNet de Container Apps; la subred del entorno es su primer /27."
+  type        = string
+  default     = "10.40.0.0/24"
+  validation {
+    condition     = can(cidrhost(var.container_apps_vnet_cidr, 0)) && tonumber(split("/", var.container_apps_vnet_cidr)[1]) <= 27
+    error_message = "Un CIDR con máscara /27 o más amplia (p. ej. 10.40.0.0/24)."
+  }
+}
+
+variable "container_apps_allowed_cidrs" {
+  description = "IPs que pueden llamar a los servicios (restricción de la ingress). Vacío = abiertos a internet; hasta Front Door + WAF (14 B.9), solo la de quien prueba."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.container_apps_allowed_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "CIDRs válidos (203.0.113.7/32), nunca 0.0.0.0/0: para abrir, lista vacía."
+  }
+}
+
+variable "container_apps_max_replicas" {
+  description = "Techo de réplicas por servicio (escala por peticiones concurrentes; mínimo 0)."
+  type        = number
+  default     = 2
+}
+
+variable "edge_answer_mode" {
+  description = "EDGE__ANSWER_MODE del edge desplegado: extractive (sin modelo, coste 0), llm-extractive o generative (streaming, coste por token)."
+  type        = string
+  default     = "extractive"
+  validation {
+    condition     = contains(["extractive", "llm-extractive", "generative"], var.edge_answer_mode)
+    error_message = "extractive, llm-extractive o generative."
+  }
+}
+
+variable "otel_collector_image" {
+  description = "Imagen del collector sidecar (misma versión que docker-compose; réplica de GHCR para no depender del límite de descargas anónimas de Docker Hub)."
+  type        = string
+  default     = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0"
+}
+
 # ---------- Fase 11.7: observabilidad (observability.tf) ----------
 
 variable "observability_enabled" {
@@ -431,6 +502,12 @@ variable "observability_daily_cap_gb" {
   description = "Tope diario de ingesta (GB) en Log Analytics y Application Insights: freno ante un bucle."
   type        = number
   default     = 0.5
+}
+
+variable "log_alerts_enabled" {
+  description = "14 B.2: alertas de log (consultas programadas) de observability.tf. Cobran por evaluación aunque no haya datos (~0,46 €/mes por regla a PT15M), así que van apagadas por defecto y se encienden solo en las sesiones con tráfico. Necesita observability_enabled."
+  type        = bool
+  default     = false
 }
 
 variable "log_alert_evaluation_frequency" {
@@ -564,6 +641,12 @@ variable "vector_db_admin_principal_name" {
 
 variable "cosmos_enabled" {
   description = "Pasada 4.P5: Cosmos DB for NoSQL serverless (pago por RU, sin coste fijo) solo con Entra ID, con el contenedor de CosmosRetrieval. Efímero."
+  type        = bool
+  default     = false
+}
+
+variable "cosmos_free_tier" {
+  description = "14 B.4: capa gratuita de Cosmos DB (1000 RU/s y 25 GB para siempre, una cuenta por suscripción). Aprovisionada con 1000 RU/s en el contenedor (el índice vectorial no admite throughput compartido); false = serverless (pago por RU, lo de la 14 A). Cambiarlo recrea la cuenta."
   type        = bool
   default     = false
 }
