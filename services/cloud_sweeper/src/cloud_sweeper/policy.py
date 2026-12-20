@@ -4,7 +4,8 @@ Cada recurso lleva dos etiquetas que pone Terraform:
 
 - `layer`: `base` (coste 0 en reposo; nunca se borra) o `ephemeral` (cobra solo por existir).
 - `expires_on`: hasta cuándo puede vivir un recurso efímero (`2026-12-11` = medianoche UTC de ese
-  día, o con hora: `2026-12-11T18:00:00Z`).
+  día, o con hora: `2026-12-11T18:00:00Z`). GCP no admite `:` ni mayúsculas en los valores de las
+  etiquetas, así que allí la hora va como `2026-12-11t18-00z` (siempre UTC); vale en las tres nubes.
 
 La decisión es determinista y conservadora con lo que no entiende: un recurso sin `layer` (creado
 a mano o por el propio servicio) no se toca, solo se informa. Un efímero sin caducidad legible sí
@@ -15,6 +16,7 @@ Es la misma regla para Azure, AWS y GCP: solo cambia el adaptador que lista y bo
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -22,6 +24,8 @@ from enum import StrEnum
 
 LAYER_TAG = "layer"
 EXPIRES_TAG = "expires_on"
+# Formato de GCP (checkpoint S→13): `AAAA-MM-DDtHH-MMz`, en UTC.
+_LABEL_INSTANT = re.compile(r"(\d{4}-\d{2}-\d{2})t(\d{2})-(\d{2})z", re.IGNORECASE)
 
 
 class Layer(StrEnum):
@@ -56,10 +60,14 @@ class Decision:
 
 
 def parse_expiry(value: str | None) -> datetime | None:
-    """Fecha (`AAAA-MM-DD`, medianoche UTC) o instante ISO 8601; `None` si no se entiende."""
+    """Fecha (`AAAA-MM-DD`, medianoche UTC), instante ISO 8601 o instante en formato de etiqueta de
+    GCP (`AAAA-MM-DDtHH-MMz`, UTC); `None` si no se entiende."""
     if not value:
         return None
     text = value.strip()
+    if match := _LABEL_INSTANT.fullmatch(text):
+        day, hour, minute = match.groups()
+        text = f"{day}T{hour}:{minute}:00+00:00"
     try:
         if len(text) == 10:
             return datetime.combine(date.fromisoformat(text), datetime.min.time(), tzinfo=UTC)
