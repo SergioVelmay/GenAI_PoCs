@@ -246,6 +246,73 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"GetTask","params":{"id":"x"}}')" = 200 \
             || { docker logs agent; exit 1; }
 
+  services-images:
+    # edge_api y retrieval como contenedores (checkpoint S→13): la imagen construye, arranca con el
+    # corpus sintético montado (no va dentro) y responde sin LLM ni coste.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Corpus sintético pequeño
+        run: uv run python scripts/generate_synthetic_data.py --scale small --out /tmp/synthetic
+
+      - run: docker build -f services/retrieval/Dockerfile -t genaipocs-retrieval:ci .
+      - run: docker build -f services/edge_api/Dockerfile -t genaipocs-edge-api:ci .
+
+      - name: Smoke test de retrieval (health con el corpus cargado)
+        run: |
+          docker run -d --name retrieval -p 127.0.0.1:8010:8000 \
+            -v /tmp/synthetic:/app/data/synthetic:ro genaipocs-retrieval:ci
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8010/health && exit 0; sleep 1; done
+          docker logs retrieval; exit 1
+
+      - name: Smoke test de edge_api (health y POST /ask extractivo, anónimo)
+        run: |
+          docker run -d --name edge -p 127.0.0.1:8200:8000 \
+            -v /tmp/synthetic:/app/data/synthetic:ro \
+            -e EDGE__AUTH=none -e EDGE__CASES_BACKEND=memory genaipocs-edge-api:ci
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8200/health && break; sleep 1; done
+          test "$(curl -s -o /tmp/ask.json -w '%{http_code}' -X POST http://127.0.0.1:8200/ask \
+            -H 'content-type: application/json' \
+            -d '{"question":"¿Cómo pido un reembolso?"}')" = 200 \
+            || { cat /tmp/ask.json; docker logs edge; exit 1; }
+          cat /tmp/ask.json
+
+  images-multiarch:
+    # Las cuatro imágenes de publish-images para linux/amd64 y linux/arm64, sin publicar: un fallo
+    # de ARM (una dependencia sin wheel, p. ej.) se ve en la PR y no al llegar a main. Deja la caché
+    # de BuildKit que publish-images reutiliza en main.
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: genaipocs-edge-api
+            dockerfile: services/edge_api/Dockerfile
+          - image: genaipocs-retrieval
+            dockerfile: services/retrieval/Dockerfile
+          - image: genaipocs-mcp-servers
+            dockerfile: services/mcp_servers/Dockerfile
+          - image: genaipocs-agents
+            dockerfile: services/orchestrator/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Construir para linux/amd64 y linux/arm64 (sin publicar)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
   terraform:
     runs-on: ubuntu-26.04
     strategy:
@@ -442,7 +509,7 @@ jobs:
     # Gate obligatorio de despliegue (fase 12.1): un único check que resume todos los demás. Los
     # workflows de despliegue (fases 13 y 14) dependerán de él, no de cada job por separado.
     if: always()
-    needs: [quality, supply-chain, evals, mcp-image, agents-image, terraform, integration, aws-emulator]
+    needs: [quality, supply-chain, evals, mcp-image, agents-image, services-images, images-multiarch, terraform, integration, aws-emulator]
     runs-on: ubuntu-26.04
     steps:
       - name: Todos los jobs en verde
@@ -453,3 +520,78 @@ jobs:
           for result in $RESULTS; do
             [ "$result" = "success" ] || { echo "::error::Gate de despliegue: algún job no está en verde"; exit 1; }
           done
+
+  publish-images:
+    # Imágenes comunes a las tres nubes (checkpoint S→13): solo al llegar a main y con el gate en
+    # verde. GHCR público (gratis con el repo público): Cloud Run, Container Apps y ECS las leen de
+    # ahí; Lambda y AgentCore exigen ECR (copia o caché de GHCR en la fase 13). x86 y ARM: el
+    # runtime de AgentCore es ARM64. Firmadas con cosign sin claves (OIDC de GitHub, S.6: LLM04 y
+    # ASI04), con procedencia y SBOM de BuildKit adjuntos en el registro.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [release-gate]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # firma sin claves de cosign
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: genaipocs-edge-api
+            dockerfile: services/edge_api/Dockerfile
+          - image: genaipocs-retrieval
+            dockerfile: services/retrieval/Dockerfile
+          - image: genaipocs-mcp-servers
+            dockerfile: services/mcp_servers/Dockerfile
+          - image: genaipocs-agents
+            dockerfile: services/orchestrator/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Nombre de la imagen (GHCR exige minúsculas)
+        id: name
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "ref=ghcr.io/${owner}/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+          echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Construir y publicar (linux/amd64 y linux/arm64)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.name.outputs.ref }}:sha-${{ steps.name.outputs.short }}
+            ${{ steps.name.outputs.ref }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Firmar por digest (cosign sin claves)
+        env:
+          IMAGE: ${{ steps.name.outputs.ref }}@${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "$IMAGE"
+          cosign verify "$IMAGE" \
+            --certificate-identity-regexp "^${{ github.server_url }}/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "Firmada y verificada: $IMAGE"

@@ -26,6 +26,8 @@ updates:
   # Imágenes base de los Dockerfile, fijadas por digest (S.6): Dependabot actualiza el digest.
   - package-ecosystem: docker
     directories:
+      - /services/edge_api
+      - /services/retrieval
       - /services/mcp_servers
       - /services/orchestrator
       - /loadtests
