@@ -1940,14 +1940,29 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+aws = [
+    { name = "genaipocs-core", extra = ["aws"] },
+]
+azure = [
+    { name = "genaipocs-core", extra = ["azure"] },
+]
+gcp = [
+    { name = "genaipocs-core", extra = ["gcp"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "genaipocs-core", extras = ["aws"], marker = "extra == 'aws'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["azure"], marker = "extra == 'azure'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["gcp"], marker = "extra == 'gcp'", editable = "packages/genaipocs_core" },
     { name = "genaipocs-core", extras = ["postgres", "redis", "telemetry"], editable = "packages/genaipocs_core" },
     { name = "mcp-servers", editable = "services/mcp_servers" },
     { name = "retrieval", editable = "services/retrieval" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
+provides-extras = ["azure", "aws", "gcp"]
 
 [[package]]
 name = "email-validator"
@@ -4806,12 +4821,27 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+aws = [
+    { name = "genaipocs-core", extra = ["aws"] },
+]
+azure = [
+    { name = "genaipocs-core", extra = ["azure"] },
+]
+gcp = [
+    { name = "genaipocs-core", extra = ["gcp"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "fastmcp", specifier = ">=4.1,<5" },
+    { name = "genaipocs-core", extras = ["aws"], marker = "extra == 'aws'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["azure"], marker = "extra == 'azure'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["gcp"], marker = "extra == 'gcp'", editable = "packages/genaipocs_core" },
     { name = "genaipocs-core", extras = ["telemetry", "tools"], editable = "packages/genaipocs_core" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
+provides-extras = ["azure", "aws", "gcp"]
 
 [[package]]
 name = "mcp-types"
@@ -5805,10 +5835,24 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
+[package.optional-dependencies]
+aws = [
+    { name = "genaipocs-core", extra = ["aws"] },
+]
+azure = [
+    { name = "genaipocs-core", extra = ["azure"] },
+]
+gcp = [
+    { name = "genaipocs-core", extra = ["gcp"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "a2a-sdk", extras = ["fastapi"], specifier = ">=1.2,<2" },
     { name = "booking-agent", editable = "services/booking_agent" },
+    { name = "genaipocs-core", extras = ["aws"], marker = "extra == 'aws'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["azure"], marker = "extra == 'azure'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["gcp"], marker = "extra == 'gcp'", editable = "packages/genaipocs_core" },
     { name = "genaipocs-core", extras = ["postgres", "rabbitmq", "retrieval", "telemetry", "tools"], editable = "packages/genaipocs_core" },
     { name = "google-adk", specifier = ">=2.14,<3" },
     { name = "harness", editable = "packages/harness" },
@@ -5818,6 +5862,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
+provides-extras = ["azure", "aws", "gcp"]
 
 [[package]]
 name = "orderedmultidict"
@@ -7459,12 +7504,27 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+aws = [
+    { name = "genaipocs-core", extra = ["aws"] },
+]
+azure = [
+    { name = "genaipocs-core", extra = ["azure"] },
+]
+gcp = [
+    { name = "genaipocs-core", extra = ["gcp"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "genaipocs-core", extras = ["aws"], marker = "extra == 'aws'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["azure"], marker = "extra == 'azure'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["gcp"], marker = "extra == 'gcp'", editable = "packages/genaipocs_core" },
     { name = "genaipocs-core", extras = ["llamaindex", "postgres", "retrieval", "telemetry"], editable = "packages/genaipocs_core" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
+provides-extras = ["azure", "aws", "gcp"]
 
 [[package]]
 name = "review-functions"

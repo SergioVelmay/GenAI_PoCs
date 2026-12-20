@@ -14,6 +14,7 @@ sesiones. Sin código ni recursos creados. Rama `fase/13-14b-15-coordinacion` (1
 | S→13.4 | `4794930` | Lo que deja la 15.1: proyecto de GCP, capa base de coste 0, presupuestos con barrido por Pub/Sub, imágenes en GHCR y dos lecciones de Terraform en GCP |
 | S→13.5 | `682774f` | Lo que deja la 14 B.1: capa base de Azure, dos presupuestos (fase y capa base por etiqueta), sin servicios gratis de 12 meses, MFA para escribir en ARM y estado local de la 14 A al fusionar |
 | Imágenes | PR #43 (fusionada) | Dockerfiles de `edge_api` y `retrieval`, smoke test `services-images` en cada PR y `publish-images` en `main`: cuatro imágenes en GHCR para x86 y ARM, firmadas con cosign sin claves |
+| Imágenes por nube | PR propia (`ci/imagenes-por-nube`) | La 14 B.5 vio que las imágenes no llevaban ningún SDK de nube (solo respondían al `/health` en la nube). Extras `azure`, `aws` y `gcp` en los cuatro servicios, `ARG CLOUD` en los Dockerfiles y una variante por nube en GHCR (`azure-sha-<7>`...), además de la base; job `cloud-extras` en cada PR |
 | `cloud_sweeper` | PR propia (`feat/cloud-sweeper-multinube`) | Núcleo multinube del barrido: `SWEEPER__CLOUD`, adaptador por módulo (`build_ports`), gasto del presupuesto pasado por el disparador de eventos y caducidad en formato de etiqueta de GCP. La 13 y la 15 añaden `aws.py` y `gcp.py` encima |
 | Cierre | último commit de la PR #39 | Las tres nubes con su capa base (13.1, 14 B.1 y 15.1), preguntas y respuestas, README y estado |
 
@@ -166,7 +167,7 @@ como máximo (80 $)**.
 |---|---|---|---|---|
 | Presupuesto con AWS Budgets | Sí | `aws_budgets_budget` en `infra/terraform/aws/main.tf` | Primera subfase (capa base, coste 0) | ✅ |
 | Primera tabla de DynamoDB | No (el repo solo la cita como alternativa) | — | Checkpointer de LangGraph con DynamoDB (`langgraph-checkpoint-aws`) o tabla de prueba; coste 0 | ⚠️ |
-| Web app con Lambda | Sí, con otro uso | Lambda para los *triggers* de indexación (sin Terraform aún) | Lambda con URL de función o detrás de API Gateway; coste 0 | ⚠️ |
+| Web app con Lambda | Sí, con otro uso | Lambda para los *triggers* de indexación (sin Terraform aún) | Lambda mínima y efímera con URL de función (`AuthType AWS_IAM`, no pública), solo para la actividad: el barrido de la 13.3 no lleva URL ni debe llevarla (decidido el 20-12-2026); coste 0 | ⚠️ |
 | Base de datos Aurora o RDS | Sí | `aws_rds_cluster.vector_db` en `infra/terraform/aws/vector_db.tf` | Subfase del carril B de retrieval, efímera | ✅ |
 | Lanzar una instancia de EC2 | No | — | Solo si el tope permite más de 4: `t4g.micro` unos minutos y se termina (céntimos) | ❌ |
 | Web full-stack con Amplify | No | — | Solo si el tope permite más de 4; céntimos y se borra | ❌ |
@@ -203,7 +204,9 @@ como máximo (80 $)**.
    `002` (los nombres globales con `001` siguen ocupados por la capa base de la 14 A). **Dos
    presupuestos:** el de la fase (10 €, grupo de recursos, el que lee el barrido) y el de la capa
    base (1 €, suscripción, filtrado por la etiqueta `layer = base`), con avisos al 50, 90 y 100 %.
-   Es el patrón para las tres nubes: la 13 ya filtra por `layer = base`.
+   Es el patrón de Azure y GCP. **En AWS no se puede** (13.3, 20-12-2026): la cuenta del plan Free
+   no puede activar etiquetas de asignación de costes y el presupuesto `base` no vería gasto; se
+   quita y la capa base se mide en Cost Explorer por servicio ([plan](plan-fases.md#presupuesto-despliegues)).
    **Al fusionar la PR #42**, la carpeta principal (estado local de la 14 A, workspace `creditos`)
    necesita un `backend_override.tf` con `backend "local" {}` antes de cualquier `terraform`
    (detalle en `docs/fase-14-b-azure-personal.md`).
