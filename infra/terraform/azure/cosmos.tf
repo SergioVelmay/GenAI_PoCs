@@ -12,14 +12,22 @@
 #   políticas salen de `container_definition` (adapters/cosmos.py) en `cosmos_container.json`
 #   (`scripts/provision_cosmos_container.py --write`; un test comprueba que coinciden). La política
 #   vectorial es inmutable: cambiarla recrea el contenedor (y hay que reindexar).
+# - 14 B.4, capa gratuita (cosmos_free_tier): 1000 RU/s y 25 GB gratis para siempre, una cuenta por
+#   suscripción. Solo con throughput aprovisionado (en serverless no existe): la cuenta pierde
+#   `EnableServerless` y el contenedor reserva 1000 RU/s, justo lo que cubre la capa. En el
+#   contenedor y no en la base de datos: con throughput compartido, Cosmos rechaza el índice
+#   vectorial ("Vector Indexing is not supported for shared throughput offer", 14 B.4). Cambiarlo
+#   recrea la cuenta (y hay que reindexar).
 # - Full-text en español (es-ES): preview; se activa con la capability
 #   `EnableNoSQLFullTextSearchPreviewFeatures` (`cosmos_full_text_preview`, con azapi: azurerm no la
 #   admite; nombre visto en ejemplos de la comunidad, no en la documentación). La búsqueda vectorial
 #   viene activada por defecto en la cuenta.
 
 locals {
-  cosmos           = var.cosmos_enabled ? 1 : 0
-  cosmos_container = jsondecode(file("${path.module}/cosmos_container.json"))
+  cosmos = var.cosmos_enabled ? 1 : 0
+  # Serverless o capa gratuita (aprovisionada): son excluyentes.
+  cosmos_capabilities = var.cosmos_free_tier ? [] : ["EnableServerless"]
+  cosmos_container    = jsondecode(file("${path.module}/cosmos_container.json"))
   # Identidades con el rol de datos: quien despliega (pruebas e ingesta local) y las que se pasen.
   cosmos_data_principals = var.cosmos_enabled ? merge(
     { deployer = data.azurerm_client_config.current.object_id },
@@ -39,6 +47,7 @@ resource "azurerm_cosmosdb_account" "knowledge" {
   public_network_access_enabled      = true
   ip_range_filter                    = [var.cosmos_client_cidr]
   minimal_tls_version                = "Tls12"
+  free_tier_enabled                  = var.cosmos_free_tier
   tags                               = local.tags
 
   consistency_policy {
@@ -50,8 +59,11 @@ resource "azurerm_cosmosdb_account" "knowledge" {
     failover_priority = 0
   }
 
-  capabilities {
-    name = "EnableServerless"
+  dynamic "capabilities" {
+    for_each = local.cosmos_capabilities
+    content {
+      name = capabilities.value
+    }
   }
 
   lifecycle {
@@ -67,7 +79,8 @@ resource "azurerm_cosmosdb_account" "knowledge" {
 
 # Full-text en español (preview): azurerm 4.81 valida las capabilities contra una lista cerrada que
 # no incluye `EnableNoSQLFullTextSearchPreviewFeatures`, así que se añade por ARM. La lista se
-# envía entera (es un PATCH de la propiedad): sin `EnableServerless` la cuenta no sería válida.
+# envía entera (es un PATCH de la propiedad): en serverless, sin `EnableServerless` la cuenta no
+# sería válida. azurerm 5.16 sigue sin admitirla.
 resource "azapi_update_resource" "cosmos_full_text_preview" {
   count       = var.cosmos_enabled && var.cosmos_full_text_preview ? 1 : 0
   type        = "Microsoft.DocumentDB/databaseAccounts@2026-03-15"
@@ -75,15 +88,16 @@ resource "azapi_update_resource" "cosmos_full_text_preview" {
 
   body = {
     properties = {
-      capabilities = [
-        { name = "EnableServerless" },
-        { name = "EnableNoSQLFullTextSearchPreviewFeatures" },
-      ]
+      capabilities = concat(
+        [for name in local.cosmos_capabilities : { name = name }],
+        [{ name = "EnableNoSQLFullTextSearchPreviewFeatures" }],
+      )
     }
   }
 }
 
-# Serverless: sin throughput (ni compartido ni por contenedor).
+# Sin throughput compartido: en serverless no existe y, en la capa gratuita, el índice vectorial lo
+# rechaza (las 1000 RU/s van en el contenedor).
 resource "azurerm_cosmosdb_sql_database" "genaipocs" {
   count               = local.cosmos
   name                = var.cosmos_database
@@ -112,6 +126,8 @@ resource "azapi_resource" "cosmos_container" {
         vectorEmbeddingPolicy = local.cosmos_container.vector_embedding_policy
         fullTextPolicy        = local.cosmos_container.full_text_policy
       }
+      # Capa gratuita: 1000 RU/s dedicadas (serverless no admite throughput).
+      options = var.cosmos_free_tier ? { throughput = 1000 } : {}
     }
   }
 }

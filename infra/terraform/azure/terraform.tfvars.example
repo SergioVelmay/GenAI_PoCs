@@ -114,6 +114,8 @@ vector_db_location             = "" # Vacío = la del grupo; otra si no hay capa
 cosmos_enabled           = false
 cosmos_client_cidr       = "" # Tu IP pública /32
 cosmos_full_text_preview = true # Full-text en español (preview)
+# 14 B.4: capa gratuita (1000 RU/s y 25 GB, una por suscripción; aprovisionada). false = serverless.
+cosmos_free_tier = false
 
 # Fase 14 A.9: red de seguridad de costes. Caducidad de la capa efímera (AI Search, PostgreSQL,
 # Event Hubs, APIM, Container Apps): AAAA-MM-DD o con hora y zona. Vacío = sin etiqueta, y el

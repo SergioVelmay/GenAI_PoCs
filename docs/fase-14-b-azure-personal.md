@@ -8,7 +8,8 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 | Subfase | Commit | Qué |
 |---|---|---|
 | 14 B.1 | `6206d01` | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
-| 14 B.2 | (este commit) | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
+| 14 B.2 | `35bdb35` | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
+| 14 B.3 y 14 B.4 | (este commit) | Imágenes de GHCR comprobadas (plataformas y firma); Foundry por token, Content Safety, Language y Document Intelligence F0, y Cosmos DB en la capa gratuita con 1000 RU/s en el contenedor |
 
 ## Arquitectura
 
@@ -22,6 +23,9 @@ flowchart LR
   SWP -.->|"lee el gasto"| B10
   SWP -.->|"lee el flag sweeper-apply"| APPCS["App Configuration Free"]
   SWP -->|"logs con Entra ID"| APPI["App Insights y Log Analytics (0,1 GB/día)"]
+  RG --> AIF["Foundry (pago por token) y F0"]
+  RG --> COS["Cosmos DB, capa gratuita (1000 RU/s)"]
+  GHCR["Imágenes en GHCR (firmadas)"] -.->|"14 B.5"| RG
   SUB["Suscripción personal"] --> B1["Presupuesto de la capa base"]
   B1 -.->|"layer = base"| RG
   B1 -.->|"layer = base"| ST
@@ -36,7 +40,8 @@ flowchart LR
 | Presupuesto de la capa base (1 €, `layer = base` en la suscripción) | `azurerm_consumption_budget_subscription.base` en `infra/terraform/azure/main.tf` |
 | Variables de la 14 B (suscripción, correo, instancia `002`, flags) | `infra/terraform/azure/default.tfvars` (`-var-file`, desde la 14 B.2) y `infra/terraform/azure-state/terraform.tfvars` (ignorados por Git) |
 | Barrido, App Configuration y observabilidad | `sweeper.tf`, `app_config.tf` y `observability.tf` (de la 14 A; en la 14 B.2, `log_alerts_enabled`) |
-| Tests simulados | `infra/terraform/azure-state/tests/state.tftest.hcl` e `infra/terraform/azure/tests/{workspace,log_alerts}.tftest.hcl` |
+| Cosmos DB en la capa gratuita | `cosmos.tf` (`cosmos_free_tier`, 14 B.4) |
+| Tests simulados | `infra/terraform/azure-state/tests/state.tftest.hcl` e `infra/terraform/azure/tests/{workspace,log_alerts,cosmos}.tftest.hcl` |
 
 ## 1. Qué se construye
 
@@ -132,6 +137,32 @@ az functionapp deployment source config-zip -g rg-genaipocs-dev -n func-swp-gena
 # el host de Flex lleva un sufijo propio: az resource show ... --query properties.defaultHostName
 ```
 
+### 14 B.3 · Imágenes de GHCR
+
+Las publica y firma la CI de `main` (PR #43 y #45 de coordinación; aquí no se toca `ci.yml`). La
+14 B.3 comprueba desde fuera lo que va a usar Container Apps en la 14 B.5: que cada imagen trae
+las dos arquitecturas y que la firma es de este repo y de `main`. Sin coste: GHCR es público y la
+API del registro no pide credenciales para leer.
+
+- **Plataformas:** el índice OCI de `latest` (`/v2/<repo>/manifests/latest`).
+- **Firma:** cosign 3 ya no deja una etiqueta `.sig`, sino un *bundle* de Sigstore v0.3 como
+  *referrer* OCI. GHCR no implementa la API de referrers (`404`), así que se lee la etiqueta de
+  reserva `sha256-<digest>` y, de ahí, el bundle: sobre DSSE con una declaración in-toto, el
+  certificado de Fulcio y la entrada de Rekor.
+
+### 14 B.4 · Foundry, servicios F0 y Cosmos DB en la capa gratuita
+
+- **Foundry por token** (`foundry_enabled = true`): cuenta AI Services S0, proyecto y los 4
+  despliegues DataZoneStandard de la 14 A. La suscripción personal tiene **100 K TPM por modelo**
+  (no 1.100 K como la de la 14 A), así que `default.tfvars` baja las capacidades a 100 K (chat,
+  barato y juez) y 50 K (embeddings). La capacidad solo limita: no se paga.
+- **F0** (`content_safety_enabled`, `language_enabled`, `document_parsing_enabled`): uno de cada
+  por suscripción, gratis con su cuota mensual.
+- **Cosmos DB en la capa gratuita** (`cosmos_free_tier`, nuevo, `false` por defecto): 1000 RU/s y
+  25 GB gratis para siempre, una cuenta por suscripción. Solo existe con throughput aprovisionado,
+  así que la cuenta deja de ser serverless. Las 1000 RU/s van **en el contenedor**: en la base de
+  datos (compartidas), Cosmos rechaza el índice vectorial.
+
 ## 2. Resultados
 
 ### 14 B.1 (medido el 19-12-2026)
@@ -223,6 +254,80 @@ devuelve vacío y el primer `curl` acabó en `Could not resolve host`. El nombre
 `properties.defaultHostName` del recurso (`az resource show`) y lleva un sufijo único tras el
 nombre de la app.
 
+### 14 B.3 (medido el 20-12-2026)
+
+| Imagen (`latest` = `sha-cc920e4`) | Plataformas | Firma (bundle) | Verificada |
+|---|---|---|---|
+| `genaipocs-edge-api` (`sha256:17e1ce40…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+| `genaipocs-retrieval` (`sha256:048e451b…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+| `genaipocs-mcp-servers` (`sha256:068e90c0…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+| `genaipocs-agents` (`sha256:bba7b30a…`) | linux/amd64, linux/arm64 | DSSE, sujeto = digest, Rekor | ✅ CI · ⚠️ local |
+
+En los 4 certificados: identidad
+`https://github.com/SergioVelmay/GenAI_PoCs/.github/workflows/ci.yml@refs/heads/main`, emisor
+`https://token.actions.githubusercontent.com`, emitido por `sigstore-intermediate`. La CI de `main`
+(ejecución `50596928576`) dejó `Firmada y verificada` con `cosign verify` sobre los mismos 4
+digests.
+
+**Qué pasó con la verificación en local:** sin `cosign` instalado, se probó `sigstore-python` 4.6
+(`uvx`, sin instalar nada en el equipo):
+
+```text
+sigstore verify github --bundle edge-api.sigstore.json --repository SergioVelmay/GenAI_PoCs \
+  --ref refs/heads/main --trigger push sha256:17e1ce40…
+ERROR  malformed in-toto statement: subject.0.name  Field required
+```
+
+cosign firma la imagen con un sujeto in-toto sin `name` (solo el digest), y `sigstore-python` lo
+exige. La verificación criptográfica completa en local necesita `cosign` (decisión aparcada: no se
+instala software sin preguntar).
+
+### 14 B.4 (medido el 20-12-2026)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Cuota de modelos | `az cognitiveservices usage list`: 100 K TPM por modelo Data Zone (luna, terra, sol); 1.000 K embeddings | — | Capacidades bajadas en `default.tfvars` | ⚠️ |
+| `plan` | 33 a crear, 1 en sitio (el de siempre del barrido) | 37 s | — | ✅ |
+| `apply` | Foundry (6 min 34 s), F0 (13 min 13 s cada uno, en paralelo), Cosmos (1 min 59 s) | 844 s | ❌ 30 de 33: el contenedor de Cosmos falla | ❌ |
+| `plan` de corrección | Base de datos recreada (`-replace`, vacía) y 1000 RU/s en el contenedor | — | 16 a crear, 2 en sitio, 1 baja (aprobada) | ⚠️ |
+| `apply` de corrección | Base de datos, contenedor y 14 claves de App Configuration | 168 s | `Apply complete! Resources: 16 added, 2 changed, 1 destroyed` | ✅ |
+
+**Qué pasó con el contenedor:**
+
+```text
+BadRequest: The Vector Indexing is not supported for shared throughput offer.
+Request URI: /dbs/genaipocs/colls
+```
+
+La primera versión ponía las 1000 RU/s en la base de datos (compartidas por sus contenedores).
+Cosmos no admite el índice vectorial en un contenedor con throughput compartido. Y una base de
+datos con throughput compartido no puede quitárselo: había que recrearla (estaba vacía). Con las
+1000 RU/s en el contenedor y la base de datos sin throughput, la cuenta se queda en 1000 RU/s.
+Dejarlas en las dos habría sumado 2000: 1000 fuera de la capa gratuita (~2 €/día).
+
+| Comprobación (tras la corrección) | Resultado | |
+|---|---|---|
+| `enableFreeTier` de la cuenta | `true` | ✅ |
+| Throughput de la base de datos | No tiene (`NotFound` al leer la oferta) | ✅ |
+| Throughput del contenedor | 1000 RU/s | ✅ |
+| Despliegues de Foundry | 4 `Succeeded` (DataZoneStandard: 100, 100, 50 y 100 K TPM) | ✅ |
+| Servicios F0 | Content Safety, Language y Document Intelligence `Succeeded` | ✅ |
+| Barrido en simulacro | 17 recursos de la capa base, 1 sin etiqueta (*Smart Detection*, lo crea App Insights) y nada que borrar | ✅ |
+| `plan` de comprobación | 2 cambios en sitio: el del barrido y la capability de full-text | ⚠️ |
+
+**Full-text en español sin la capability de la preview.** El PATCH de
+`EnableNoSQLFullTextSearchPreviewFeatures` termina bien, pero la cuenta no la muestra
+(`capabilities` vacío), y por eso el `plan` lo propone en cada ejecución. El contenedor se creó
+con la política `es-ES` igualmente. Prueba con un ítem (dentro de la capa gratuita, borrado al
+terminar):
+
+| Consulta `FullTextContains` | Texto indexado | Coincide | |
+|---|---|---|---|
+| `text_es`, `reembolsos` | «Solicitud de reembolsos por cancelación del evento» | Sí | ✅ |
+| `text_es`, `cancelaciones` | (plural de «cancelación») | Sí: análisis en español | ✅ |
+| `text_es`, `reembolso` | (singular de «reembolsos») | No | ⚠️ |
+| `text_en`, `refunds` y `cancel` | «Refund request for a cancelled event» | Sí | ✅ |
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
@@ -234,6 +339,8 @@ nombre de la app.
 | Presupuesto por etiqueta | `filter.tag` en el presupuesto de la suscripción | `cost_filter` por etiqueta de asignación de costes | `labels` en el filtro del presupuesto | Un recurso por nube |
 | Barrido de costes | Functions Flex con temporizador | Lambda con EventBridge Scheduler | Cloud Run functions con Cloud Scheduler | `cloud_sweeper` (`SWEEPER__CLOUD`) |
 | Configuración y secretos | App Configuration Free + Key Vault | Parameter Store / AppConfig + Secrets Manager | Parameter Manager + Secret Manager | — |
+| Base vectorial gratis para siempre | Cosmos DB, capa gratuita (1000 RU/s y 25 GB, aprovisionado) | — (S3 Vectors cobra por uso) | Firestore (cuota diaria gratuita) | — |
+| Imágenes firmadas | Container Apps no verifica la firma: la verifica la CI | ECR + firma con AWS Signer o cosign | Binary Authorization | cosign / Sigstore |
 | Tope de logs | `daily_quota_gb` del workspace | Sin tope de ingesta: retención y filtros de suscripción | Exclusiones y cuota del bucket de logs | — |
 | MFA para escribir | Obligatoria en ARM (cuenta Microsoft: verificación en dos pasos) | Solo si la política de IAM la exige (`aws:MultiFactorAuthPresent`) | Según la cuenta de Google | — |
 
@@ -265,6 +372,18 @@ nombre de la app.
 - **El `AzureWebJobsStorage` del `plan` no se aplica:** el cambio en sitio es el de la 14 A (la API
   descarta el ajuste vacío). Aplicarlo no rompe nada; se aplicará con el siguiente cambio real del
   barrido.
+- **Cosmos DB en la capa gratuita y no serverless (14 B.4, checkpoint S→13):** 0 € en reposo y
+  bajo carga mientras no pase de 1000 RU/s. Límite: por encima, `429` (no factura de más), y la
+  ingesta del corpus va más lenta que en serverless; cambiar de modo recrea la cuenta.
+- **Las 1000 RU/s en el contenedor y no en la base de datos (14 B.4):** el índice vectorial no
+  admite throughput compartido. Límite: un segundo contenedor necesitaría sus propias RU/s, fuera
+  de la capa gratuita.
+- **Capacidades de los modelos a la cuota de la suscripción (14 B.4):** 100 K TPM por modelo de
+  chat. Límite: las evals con concurrencia alta de la 14 A darán `429` antes; el gateway lo
+  gestiona con `LLM_GATEWAY__TOKENS_PER_MINUTE` por debajo.
+- **Firma comprobada fuera de la CI sin cosign (14 B.3):** identidad, emisor, sujeto y Rekor del
+  bundle, y la verificación criptográfica de la CI de `main`. Límite: no se verifica la cadena de
+  confianza en local hasta instalar `cosign`.
 - **Cuenta Microsoft personal con MFA propia:** el inicio de sesión con código de dispositivo, en
   una ventana privada, fuerza el segundo factor. Las fases 13 y 15 no lo necesitan (otras nubes),
   pero sí cualquier cuenta personal de Azure.
@@ -273,7 +392,10 @@ nombre de la app.
 
 Coste real de la capa base en Cost Management a las 24 h (esperado: < 0,01 €/día; desde la 14 B.2,
 con el barrido, App Configuration, Key Vault y la observabilidad, < 0,02 €/día). En la 14 A no se
-vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope. Lo que necesite
+vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope.
+Desde la 14 B.4, Cosmos DB: si aparece throughput facturado, la capa gratuita no se está aplicando.
+Por decidir: quitar `cosmos_full_text_preview` en la suscripción personal (el `plan` lo propone
+siempre y el full-text en español funciona sin ella). Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
 
 ## 6. Preguntas y respuestas

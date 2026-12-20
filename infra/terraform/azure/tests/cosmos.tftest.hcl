@@ -56,6 +56,52 @@ run "cosmos_needs_a_client_ip" {
   expect_failures = [azurerm_cosmosdb_account.knowledge]
 }
 
+run "free_tier_is_provisioned_with_1000_rus_in_the_container" {
+  command = plan
+
+  variables {
+    cosmos_enabled     = true
+    cosmos_client_cidr = "203.0.113.7/32"
+    cosmos_free_tier   = true
+  }
+
+  assert {
+    condition     = azurerm_cosmosdb_account.knowledge[0].free_tier_enabled && length(azurerm_cosmosdb_account.knowledge[0].capabilities) == 0
+    error_message = "Capa gratuita: free_tier_enabled y sin EnableServerless (son excluyentes)."
+  }
+
+  assert {
+    condition     = azapi_resource.cosmos_container[0].body.properties.options.throughput == 1000
+    error_message = "El contenedor reserva exactamente las 1000 RU/s de la capa gratuita (el índice vectorial no admite throughput compartido en la base de datos)."
+  }
+
+  assert {
+    condition     = [for capability in azapi_update_resource.cosmos_full_text_preview[0].body.properties.capabilities : capability.name] == ["EnableNoSQLFullTextSearchPreviewFeatures"]
+    error_message = "El PATCH de la preview no vuelve a poner EnableServerless en la capa gratuita."
+  }
+}
+
+run "serverless_by_default_without_shared_throughput" {
+  command = plan
+
+  variables {
+    cosmos_enabled     = true
+    cosmos_client_cidr = "203.0.113.7/32"
+  }
+
+  assert {
+    # throughput es opcional y calculado: con el proveedor simulado sale un valor inventado, así que
+    # se comprueba la capability (serverless no admite throughput).
+    condition     = !azurerm_cosmosdb_account.knowledge[0].free_tier_enabled && [for capability in azurerm_cosmosdb_account.knowledge[0].capabilities : capability.name] == ["EnableServerless"]
+    error_message = "Por defecto, serverless (lo de la 14 A): sin capa gratuita y con EnableServerless."
+  }
+
+  assert {
+    condition     = [for capability in azapi_update_resource.cosmos_full_text_preview[0].body.properties.capabilities : capability.name] == ["EnableServerless", "EnableNoSQLFullTextSearchPreviewFeatures"]
+    error_message = "En serverless, el PATCH envía la lista entera con EnableServerless."
+  }
+}
+
 run "serverless_entra_only_account_with_the_python_policies" {
   command = plan
 

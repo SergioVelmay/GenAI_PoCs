@@ -586,6 +586,12 @@ variable "cosmos_enabled" {
   default     = false
 }
 
+variable "cosmos_free_tier" {
+  description = "14 B.4: capa gratuita de Cosmos DB (1000 RU/s y 25 GB para siempre, una cuenta por suscripción). Aprovisionada con 1000 RU/s en el contenedor (el índice vectorial no admite throughput compartido); false = serverless (pago por RU, lo de la 14 A). Cambiarlo recrea la cuenta."
+  type        = bool
+  default     = false
+}
+
 variable "cosmos_client_cidr" {
   description = "Pasada 4.P5: tu IP pública con máscara (203.0.113.7/32), la única en el ip_range_filter de la cuenta mientras no haya red privada (fase 14)."
   type        = string
