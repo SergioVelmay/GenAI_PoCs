@@ -30,6 +30,11 @@ def res(name: str, **tags: str) -> CloudResource:
         ("2026-12-11T18:30:00Z", datetime(2026, 12, 11, 18, 30, tzinfo=UTC)),
         ("2026-12-11T19:30:00+01:00", datetime(2026, 12, 11, 18, 30, tzinfo=UTC)),
         ("2026-12-11T18:30:00", None),  # sin zona: no se adivina
+        # Formato de etiqueta de GCP (sin ":" ni mayúsculas), siempre UTC (checkpoint S→13).
+        ("2026-12-11t18-30z", datetime(2026, 12, 11, 18, 30, tzinfo=UTC)),
+        ("2026-12-11T18-30Z", datetime(2026, 12, 11, 18, 30, tzinfo=UTC)),
+        ("2026-12-11t25-00z", None),
+        ("2026-12-11t18-30", None),
         ("mañana", None),
         ("", None),
         (None, None),

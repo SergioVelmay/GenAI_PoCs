@@ -38,9 +38,10 @@ def test_every_setting_the_app_reads_is_provisioned() -> None:
         "APP_CONFIG_ENDPOINT",
         "APPLY_FLAG",
     )
-    assert read == {PREFIX + n for n in names}
+    # CLOUD (checkpoint S→13) vale `azure` por defecto: el despliegue de Azure no la necesita.
+    assert read == {PREFIX + n for n in (*names, "CLOUD")}
     schedule = re.findall(r'schedule="%([A-Z_]+)%"', FUNCTION_APP)
-    assert read | set(schedule) <= _app_settings()
+    assert (read - {PREFIX + "CLOUD"}) | set(schedule) <= _app_settings()
 
 
 def test_the_tags_terraform_writes_are_the_ones_the_policy_reads() -> None:
