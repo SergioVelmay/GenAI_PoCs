@@ -21,7 +21,7 @@ flowchart LR
   Dev -->|"terraform plan / apply"| AWS["Módulo aws"]
   AWS -->|"estado + .tflock"| ST
   AWS --> BASE["Capa base: layer = base"]
-  BASE --> BUD["Presupuestos en bruto: monthly 32 € y base 1 €"]
+  BASE --> BUD["Presupuesto en bruto: monthly 32 €"]
   BASE --> PAY["SQS, S3 Vectors y Knowledge Base (pago por uso)"]
   AWS -.->|"flags *_enabled (13.3 en adelante)"| EF["Capa efímera: layer = ephemeral + expires_on"]
   GH["GitHub Actions (terraform-aws.yml)"] -->|"OIDC: rol de plan (PR) o de apply (aws-apply)"| AWS
@@ -35,7 +35,7 @@ flowchart LR
 |---|---|
 | Bucket del estado remoto (estado propio, local) | `infra/terraform/aws-bootstrap` (test: `tests/bootstrap.tftest.hcl`) |
 | Backend S3 con configuración parcial | `infra/terraform/aws/versions.tf` y `backend.s3.tfbackend` (ignorado; plantilla `.example`) |
-| Presupuestos y etiqueta de asignación de costes | `infra/terraform/aws/main.tf` (`aws_budgets_budget.this`, `aws_ce_cost_allocation_tag.layer`; test: `tests/budgets.tftest.hcl`) |
+| Presupuesto | `infra/terraform/aws/main.tf` (`aws_budgets_budget.this`; test: `tests/budgets.tftest.hcl`) |
 | Variables personales (perfil, correo de las alertas) | `infra/terraform/aws/terraform.tfvars` (ignorado; plantilla `terraform.tfvars.example`) |
 | OIDC de GitHub y roles de plan y apply | `infra/terraform/aws-bootstrap/github_oidc.tf` (test: `tests/bootstrap.tftest.hcl`) |
 | Workflow de plan y apply | `.github/workflows/terraform-aws.yml` y `infra/terraform/aws/ci/plan_summary.py` (test: `evals/tests/test_terraform_plan_summary.py`) |
@@ -71,23 +71,23 @@ El nombre del bucket lleva un sufijo que genera S3 (`bucket_prefix`) y no se ver
 `init -backend=false`.
 
 **Presupuestos en bruto.** Con el plan Free el crédito deja el coste neto en 0, así que un
-presupuesto normal no avisaría nunca, y agotar el crédito suspende la cuenta. Los dos presupuestos
+presupuesto normal no avisaría nunca, y agotar el crédito suspende la cuenta. Los presupuestos
 excluyen créditos y reembolsos (`include_credit = false`), como el de GCP (`EXCLUDE_ALL_CREDITS`):
 
 | Presupuesto | Qué mide | Tope | Para qué |
 |---|---|---|---|
 | `genaipocs-dev-monthly` | Todo el gasto | 32 € (35,16 $; 26 € en la 13.1) | Total del mes; el barrido de la 13.3 lo leerá para borrar la capa efímera por encima del umbral |
-| `genaipocs-dev-base` | Solo `layer = base` (`user:layer$base`) | 1 € (1,10 $) | El tope de la capa sin coste persistente |
+| `genaipocs-dev-base` | Solo `layer = base` (`user:layer$base`) | 1 € (1,10 $) | El tope de la capa sin coste persistente; **quitado en la 13.3** (no puede ver gasto en esta cuenta) |
 
-Los dos avisan por correo al 50, 90 y 100 % del gasto real y al 100 % de la previsión. AWS Budgets
+Avisan por correo al 50, 90 y 100 % del gasto real y al 100 % de la previsión. AWS Budgets
 solo admite USD: el tope se fija en euros y se convierte con `eur_per_usd` (0,91, el tipo del
 14 A.4).
 
 **Etiqueta `layer`.** El provider pone `layer = base` en todo por defecto (`default_tags`); lo que
-cobre por existir lo sobrescribe con `layer = ephemeral` y `expires_on` (13.3). Para que el
-presupuesto base vea gasto, `layer` tiene que estar activada como etiqueta de asignación de costes.
-En esta cuenta no se puede: la activa la cuenta pagadora de la organización (ver resultados de la
-13.3).
+cobre por existir lo sobrescribe con `layer = ephemeral` y `expires_on` (13.3). La etiqueta sirve
+al barrido, no a la facturación: para filtrar el gasto por ella habría que activarla como etiqueta
+de asignación de costes, y en esta cuenta solo puede la cuenta pagadora de la organización
+(resultados de la 13.3).
 
 **Lo que crea el primer `apply` del módulo.** Además de los presupuestos, `main.tf` y `lane_a.tf`
 crean siempre (sin flag, desde la fase 3) las colas SQS con su DLQ, el bucket y los índices de
@@ -307,13 +307,22 @@ test del resumen del plan (5/5) en verde.
 
 **Qué pasó con las etiquetas de costes.** La cuenta de la nueva experiencia es miembro de una
 organización que gestiona AWS, y las etiquetas de asignación de costes solo las activa la cuenta
-pagadora. Consecuencias: el filtro `user:layer$base` del presupuesto `base` no verá gasto nunca y
-`cost_allocation_tags_enabled` no se puede aplicar. El presupuesto `monthly`, que es el que lee el
-barrido, no filtra por etiqueta y funciona. Qué hacer con el `base` lo decide la sesión
-coordinadora (la sección de presupuesto es común).
+pagadora. El filtro `user:layer$base` del presupuesto `base` no vería gasto nunca, así que Sergio
+decidió quitarlo (con `cost_allocation_tags_enabled`) y medir la capa base en Cost Explorer por
+servicio, un día sin nada efímero encendido. El presupuesto `monthly`, que es el que lee el barrido,
+no filtra por etiqueta y funciona.
+
+**Qué pasó con el primer plan de la CI.** El plan de la PR salió con 11 recursos a borrar: el
+barrido estaba encendido solo en el `terraform.tfvars` local, y la CI no tenía ni esa variable ni el
+zip. Si alguien hubiera aplicado desde la CI, el job de apply se habría parado (no admite borrados
+sin `allow_destroy`), pero la causa era que lo desplegado no estaba versionado. Arreglo: el workflow
+fija `TF_VAR_sweeper_enabled` y construye el zip antes de cada plan, y el zip pasa a ser idéntico en
+Windows y en Linux (fuera `bin/`, con lanzadores `.exe` y la ruta del Python local, y los `RECORD`).
+El mismo `terraform.tfvars` local lo carga también `terraform test`: los tests se pasan sin él, como
+en la CI.
 
 **Calidad:** `pytest` de `cloud_sweeper` 95 (20 nuevos, con clientes falsos), `terraform test`
-43/43 en `aws` (6 nuevos), `ruff` y `mypy` en verde.
+42/42 en `aws` (6 nuevos; el de la etiqueta de costes, quitado), `ruff` y `mypy` en verde.
 
 **Coste de la 13.3:** ~0 €. Cada hora, 6 s con 256 MB: ~1.100 GB-s al mes, frente a los 400.000
 gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita. La Lambda no cumple la actividad
@@ -341,14 +350,18 @@ tener un endpoint público.
 - **`eu-north-1` y no Organizations:** una región basta para aprender y el cambio de tipo de cuenta
   es irreversible. El coste: sin rerank gestionado ni Bedrock Data Automation en AWS, lo que se
   documenta como diferencia de paridad en lugar de forzar otra región.
-- **Dos presupuestos y no uno:** el total protege el crédito (la cuenta se suspende si se agota) y
-  el de la capa base comprueba la promesa de "céntimos al mes". El barrido solo actúa con el total.
+- **Un presupuesto y no dos (13.3):** el total protege el crédito (la cuenta se suspende si se
+  agota) y es el que lee el barrido. El de la capa base iba a comprobar la promesa de "céntimos al
+  mes", pero no puede ver gasto en esta cuenta: esa promesa se mide en Cost Explorer.
 - **Bootstrap aparte con estado local:** el bucket del estado no puede guardarse en sí mismo;
   `prevent_destroy` evita que un `destroy` del módulo se lleve el estado de todo lo demás.
 - **Sufijo del bucket generado por S3:** el nombre de un bucket es global; en lugar del ID de la
   cuenta (que no se escribe en el repo público), un sufijo que no se versiona.
-- **Límite:** el presupuesto base no puede ver gasto: en una cuenta miembro de una organización,
-  las etiquetas de asignación de costes las activa la cuenta pagadora (13.3).
+- **Límite:** sin etiquetas de asignación de costes (las activa la cuenta pagadora de la
+  organización), el gasto no se puede separar por capa; se separa por servicio.
+- **Lo desplegado, versionado en el workflow:** las variables de la capa base desplegada van como
+  `TF_VAR_*` en `terraform-aws.yml`; el `terraform.tfvars` local solo añade lo personal (perfil y
+  correo) y debe coincidir.
 - **Plan en las PR con credenciales (difiere de GCP):** ver el plan antes de fusionar es el valor
   del workflow, así que el rol de plan confía en las PR del propio repositorio; los forks no
   reciben token. GCP solo da credenciales a `main`.
@@ -370,8 +383,9 @@ tener un endpoint público.
 
 ## 5. Pendientes
 
-- Presupuesto `base`: decisión de la sesión coordinadora (la etiqueta de costes no se puede
-  activar en esta cuenta; propuesta: quitarlo y documentar el límite).
+- Coste de la capa base en Cost Explorer por servicio, un día sin nada efímero encendido.
+- Actividad de crédito de Lambda: una Lambda mínima y efímera con *function URL*
+  (`AuthType = AWS_IAM`), detrás de un flag y destruida al comprobar la actividad.
 - Barrido con `sweeper_apply = true`: probar un borrado real con el primer recurso efímero.
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).

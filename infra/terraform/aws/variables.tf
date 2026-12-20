@@ -38,22 +38,10 @@ variable "budget_limit_eur" {
   default     = 32
 }
 
-variable "base_budget_limit_eur" {
-  description = "Tope mensual de la capa base (etiqueta layer = base) en euros, en bruto (checkpoint S→13: 1 € por periodo de facturación)."
-  type        = number
-  default     = 1
-}
-
 variable "budget_alert_thresholds" {
   description = "Porcentajes de gasto real que avisan por correo (más el aviso de previsión al 100 %)."
   type        = list(number)
   default     = [50, 90, 100]
-}
-
-variable "cost_allocation_tags_enabled" {
-  description = "Activa la etiqueta layer como etiqueta de asignación de costes (gratis). Solo funciona cuando AWS ya la ha visto en algún recurso (hasta 24 h tras el primer apply): sin activarla, el presupuesto de la capa base no ve gasto."
-  type        = bool
-  default     = false
 }
 
 variable "eur_per_usd" {

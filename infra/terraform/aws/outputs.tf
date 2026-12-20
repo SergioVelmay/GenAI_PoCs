@@ -24,7 +24,7 @@ output "account_id" {
 }
 
 output "budgets" {
-  description = "Presupuestos mensuales en bruto (13.1): nombre y tope en USD. `monthly` lo leerá el barrido (13.3)."
+  description = "Presupuesto mensual en bruto (13.1): nombre y tope en USD. Lo lee el barrido (13.3)."
   value       = { for key, budget in aws_budgets_budget.this : key => { name = budget.name, limit_usd = budget.limit_amount } }
 }
 

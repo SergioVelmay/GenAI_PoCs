@@ -2,9 +2,8 @@
 profile      = "genaipocs"        # aws login --region eu-north-1 --profile genaipocs
 budget_email = "<tu-correo>"      # recibe las alertas de los presupuestos (50, 90 y 100 % y previsión)
 
-# Presupuestos en bruto (checkpoint S→13): 1 € de capa base + 31 € de capa efímera al mes (13.2).
-# budget_limit_eur      = 32
-# base_budget_limit_eur = 1
+# Presupuesto en bruto (checkpoint S→13): 1 € de capa base + 31 € de capa efímera al mes (13.2).
+# budget_limit_eur = 32
 
 # 13.3: red de seguridad de costes (Lambda cada hora). Antes del apply:
 #   uv run python services/cloud_sweeper/build_lambda.py

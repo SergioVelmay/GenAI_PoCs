@@ -11,11 +11,18 @@ name: terraform-aws
 # ID de la cuenta va enmascarado y los ARN de los roles, el bucket y el correo son secretos.
 # Secretos: AWS_PLAN_ROLE_ARN, AWS_TFSTATE_BUCKET y AWS_BUDGET_EMAIL en el repositorio, y
 # AWS_APPLY_ROLE_ARN solo en el environment aws-apply (salen de infra/terraform/aws-bootstrap).
+#
+# Lo desplegado se fija aquí y no en el terraform.tfvars de quien aplica en local (13.3): las
+# variables TF_VAR_* de abajo y el zip del barrido, que se construye antes de cada plan (es
+# reproducible: el mismo que en local, así que no cambia la Lambda si el código no cambia).
 
 on:
   pull_request:
     paths:
       - infra/terraform/aws/**
+      - services/cloud_sweeper/src/**
+      - services/cloud_sweeper/build_lambda.py
+      - uv.lock
       - .github/workflows/terraform-aws.yml
   workflow_dispatch:
     inputs:
@@ -44,6 +51,8 @@ env:
   AWS_REGION: eu-north-1
   # La versión del estado no puede ir por delante de la de quien aplica en local.
   TERRAFORM_VERSION: "<1.17.0"
+  # Capa base desplegada (debe coincidir con infra/terraform/aws/terraform.tfvars en local).
+  TF_VAR_sweeper_enabled: "true"
 
 jobs:
   plan:
@@ -70,6 +79,9 @@ jobs:
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false # el wrapper repetiría la salida del plan en el log
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Zip de la Lambda del barrido
+        run: python3 ../../../services/cloud_sweeper/build_lambda.py
       - name: Credenciales del rol de plan (OIDC, 1 h)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -127,6 +139,9 @@ jobs:
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Zip de la Lambda del barrido
+        run: python3 ../../../services/cloud_sweeper/build_lambda.py
       - name: Credenciales del rol de apply (OIDC, 1 h)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:

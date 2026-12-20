@@ -118,12 +118,15 @@ resource "aws_iam_policy" "indexer_worker" {
 
 # ---------- Guardarraíl de coste ----------
 
-# Fase 13.1 (checkpoint S→13): dos presupuestos mensuales, los dos en BRUTO.
+# Fase 13.1 (checkpoint S→13): presupuesto mensual en BRUTO de todo el gasto (monthly): 1 € de la
+# capa base + 31 € de la efímera (crédito del plan Free, recalculado en la 13.2). Lo lee el barrido
+# (sweeper.tf) para borrar la capa efímera por encima del umbral; sus avisos reales también lo
+# despiertan por SNS.
 #
-#   monthly  todo el gasto: 1 € de la capa base + 31 € de la efímera (crédito del plan Free,
-#            recalculado en la 13.2). Lo lee el barrido (sweeper.tf) para borrar la capa
-#            efímera por encima del umbral; sus avisos reales también lo despiertan por SNS.
-#   base     solo lo etiquetado layer = base: el 1 € por periodo de la capa sin coste persistente.
+# Sin presupuesto de la capa base (quitado en la 13.3): filtrar por la etiqueta layer exige
+# activarla como etiqueta de asignación de costes, y en una cuenta miembro de una organización
+# solo puede hacerlo la cuenta pagadora. El coste de la capa base se mide en Cost Explorer por
+# servicio un día sin nada efímero encendido (docs/fase-13-aws.md).
 #
 # En bruto (include_credit = false): con el plan Free, el crédito deja el coste neto en 0 y las
 # alertas no saltarían nunca; agotar el crédito suspende la cuenta. Mismo criterio que el
@@ -132,8 +135,7 @@ resource "aws_iam_policy" "indexer_worker" {
 
 locals {
   budgets = {
-    monthly = { limit_eur = var.budget_limit_eur, cost_filters = {} }
-    base    = { limit_eur = var.base_budget_limit_eur, cost_filters = { TagKeyValue = ["user:layer$base"] } }
+    monthly = { limit_eur = var.budget_limit_eur }
   }
 }
 
@@ -154,14 +156,6 @@ resource "aws_budgets_budget" "this" {
     include_refund = false
   }
 
-  dynamic "cost_filter" {
-    for_each = each.value.cost_filters
-    content {
-      name   = cost_filter.key
-      values = cost_filter.value
-    }
-  }
-
   dynamic "notification" {
     for_each = toset(var.budget_alert_thresholds)
     content {
@@ -170,8 +164,8 @@ resource "aws_budgets_budget" "this" {
       threshold_type             = "PERCENTAGE"
       notification_type          = "ACTUAL"
       subscriber_email_addresses = [var.budget_email]
-      # 13.3: el aviso del total despierta al barrido sin esperar a su hora.
-      subscriber_sns_topic_arns = each.key == "monthly" && var.sweeper_enabled ? [aws_sns_topic.sweeper_budget[0].arn] : null
+      # 13.3: el aviso despierta al barrido sin esperar a su hora.
+      subscriber_sns_topic_arns = var.sweeper_enabled ? [aws_sns_topic.sweeper_budget[0].arn] : null
     }
   }
 
@@ -185,13 +179,4 @@ resource "aws_budgets_budget" "this" {
 
   # Budgets comprueba que puede publicar en el tema al guardar el aviso.
   depends_on = [aws_sns_topic_policy.sweeper_budget]
-}
-
-# El filtro por etiqueta del presupuesto base solo ve gasto con `layer` activada como etiqueta de
-# asignación de costes, y AWS solo deja activarla cuando ya la ha visto en algún recurso (hasta
-# 24 h después del primer apply). Gratis; se activa en un segundo apply.
-resource "aws_ce_cost_allocation_tag" "layer" {
-  count   = var.cost_allocation_tags_enabled ? 1 : 0
-  tag_key = "layer"
-  status  = "Active"
 }
