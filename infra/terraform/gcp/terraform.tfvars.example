@@ -6,11 +6,30 @@ project_id      = "genaipocs-dev-xxxxxx"    # gcloud config get-value project
 billing_account = "000000-000000-000000"   # gcloud billing accounts list
 region          = "europe-west4"           # RAG Engine GA; misma región para todo
 
-# Presupuesto del proyecto en la moneda de la cuenta de facturación. Mide el gasto bruto (sin
-# descontar créditos de prueba): si no, las alertas no saltarían hasta agotar los créditos.
+# Estado en Cloud Storage (15.1), configuración parcial del backend gcs:
+#   terraform init -backend-config="bucket=<proyecto>-tfstate"
+
+# Presupuestos en la moneda de la cuenta de facturación (EUR). Miden el gasto bruto (sin
+# descontar créditos): si no, las alertas no saltarían hasta agotar los créditos.
+# Mensual (mes natural) = la capa sin coste del checkpoint S→13: 1 € por periodo.
 budget_email            = "tu-correo@example.com"
-budget_limit            = 100
-budget_alert_thresholds = [50, 75, 100] # gasto real; además, previsión al 100 %
+budget_limit            = 1
+budget_alert_thresholds = [50, 90, 100] # gasto real; además, previsión al 100 %
+# De la fase (periodo propio): capa base + efímera (1 + 10 €); alertas al 50/90/100 % y aviso por
+# Pub/Sub al barrido. null = sin presupuesto de fase.
+phase_budget = {
+  limit      = 11
+  start_date = "2026-12-19"
+  end_date   = "2027-03-31"
+}
+
+# Caducidad de la capa efímera (etiqueta expires_on de local.ephemeral_labels), siempre en UTC:
+# AAAA-MM-DD o AAAA-MM-DDtHH-MMz (GCP no admite ':' ni mayúsculas en las etiquetas).
+ephemeral_expires_on = ""
+
+# Barrido de costes en Cloud Run functions (15.2): capa base. Simulacro hasta sweeper_apply = true.
+sweeper_enabled = true
+sweeper_apply   = false
 
 # Quién puede suplantar la cuenta de servicio de la aplicación desde local.
 developer_members = ["user:tu-correo@example.com"]
