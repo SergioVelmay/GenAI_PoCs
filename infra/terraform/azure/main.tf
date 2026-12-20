@@ -160,3 +160,45 @@ resource "azurerm_consumption_budget_resource_group" "monthly" {
     contact_emails = [var.budget_email]
   }
 }
+
+# Fase 14 B.1 (checkpoint S→13): la capa sin coste que se queda entre sesiones tiene su propio tope,
+# 1 € por periodo, aparte del de la fase (el del grupo, arriba). Cuenta todo lo etiquetado
+# `layer = base` de la suscripción, también el Storage del estado (otro grupo, azure-state). Solo
+# avisa: si lo medido proyecta más de 1 € al mes, ese recurso pasa a efímero. Apagado con 0.
+resource "azurerm_consumption_budget_subscription" "base" {
+  count           = var.base_budget_limit_eur > 0 ? 1 : 0
+  name            = "budget-${local.name}-base"
+  subscription_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}"
+  amount          = var.base_budget_limit_eur
+  time_grain      = var.budget_time_grain
+
+  time_period {
+    start_date = var.budget_start_date
+  }
+
+  filter {
+    tag {
+      name   = "layer"
+      values = ["base"]
+    }
+  }
+
+  dynamic "notification" {
+    for_each = toset(var.budget_alert_thresholds)
+    content {
+      enabled        = true
+      threshold      = notification.value
+      operator       = "GreaterThan"
+      threshold_type = "Actual"
+      contact_emails = [var.budget_email]
+    }
+  }
+
+  notification {
+    enabled        = true
+    threshold      = 100
+    operator       = "GreaterThan"
+    threshold_type = "Forecasted"
+    contact_emails = [var.budget_email]
+  }
+}
