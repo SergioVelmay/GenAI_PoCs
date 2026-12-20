@@ -43,7 +43,7 @@ mock_provider "aws" {
   mock_resource "aws_sagemaker_mlflow_app" {
     override_during = plan
     defaults = {
-      arn = "arn:aws:sagemaker:eu-west-1:000000000000:mlflow-app/app-test"
+      arn = "arn:aws:sagemaker:eu-north-1:000000000000:mlflow-app/app-test"
     }
   }
 }
@@ -114,7 +114,7 @@ run "mlflow_app_is_private_and_registers_no_models" {
   }
 
   assert {
-    condition     = output.sagemaker_mlflow_app_arn == "arn:aws:sagemaker:eu-west-1:000000000000:mlflow-app/app-test"
+    condition     = output.sagemaker_mlflow_app_arn == "arn:aws:sagemaker:eu-north-1:000000000000:mlflow-app/app-test"
     error_message = "El ARN de la App se publica para LLMOPS__SAGEMAKER_MLFLOW_ARN."
   }
 }
@@ -129,14 +129,14 @@ run "llmops_policy_is_scoped_to_prompts_and_the_app" {
   assert {
     condition = (
       data.aws_iam_policy_document.llmops[0].statement[2].actions == toset(["sagemaker:CallMlflowAppApi", "sagemaker:DescribeMlflowApp", "sagemaker:CreatePresignedMlflowAppUrl"])
-      && data.aws_iam_policy_document.llmops[0].statement[2].resources == toset(["arn:aws:sagemaker:eu-west-1:000000000000:mlflow-app/app-test"])
+      && data.aws_iam_policy_document.llmops[0].statement[2].resources == toset(["arn:aws:sagemaker:eu-north-1:000000000000:mlflow-app/app-test"])
     )
     error_message = "La API de MLflow (CallMlflowAppApi) solo sobre esta App; nada de sagemaker-mlflow:*."
   }
 
   assert {
     condition = (
-      data.aws_iam_policy_document.llmops[0].statement[1].resources == toset(["arn:aws:bedrock:eu-west-1:000000000000:prompt/*"])
+      data.aws_iam_policy_document.llmops[0].statement[1].resources == toset(["arn:aws:bedrock:eu-north-1:000000000000:prompt/*"])
       && !contains(data.aws_iam_policy_document.llmops[0].statement[1].actions, "bedrock:DeletePrompt")
     )
     error_message = "Los prompts, solo los de esta cuenta y región, y sin borrar versiones publicadas."

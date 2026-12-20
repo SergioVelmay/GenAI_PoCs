@@ -29,7 +29,7 @@ mock_provider "aws" {
   mock_resource "aws_cloudwatch_log_group" {
     override_during = plan
     defaults = {
-      arn = "arn:aws:logs:eu-west-1:000000000000:log-group:/genaipocs/dev/agent-eval"
+      arn = "arn:aws:logs:eu-north-1:000000000000:log-group:/genaipocs/dev/agent-eval"
     }
   }
 
@@ -37,7 +37,7 @@ mock_provider "aws" {
     override_during = plan
     defaults = {
       agent_runtime_id  = "genaipocs_dev_booking-test"
-      agent_runtime_arn = "arn:aws:bedrock-agentcore:eu-west-1:000000000000:runtime/genaipocs_dev_booking-test"
+      agent_runtime_arn = "arn:aws:bedrock-agentcore:eu-north-1:000000000000:runtime/genaipocs_dev_booking-test"
     }
   }
 }
@@ -45,7 +45,7 @@ mock_provider "aws" {
 variables {
   budget_email            = "alertas@genaipocs.example"
   agentcore_enabled       = true
-  agentcore_container_uri = "000000000000.dkr.ecr.eu-west-1.amazonaws.com/genaipocs-booking:test"
+  agentcore_container_uri = "000000000000.dkr.ecr.eu-north-1.amazonaws.com/genaipocs-booking:test"
 }
 
 run "online_eval_disabled_by_default" {

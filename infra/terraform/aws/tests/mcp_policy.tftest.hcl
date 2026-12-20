@@ -26,7 +26,7 @@ mock_provider "aws" {
 
   mock_resource "aws_bedrockagentcore_gateway" {
     defaults = {
-      gateway_arn = "arn:aws:bedrock-agentcore:eu-west-1:000000000000:gateway/genaipocs-dev-mcp-abc123"
+      gateway_arn = "arn:aws:bedrock-agentcore:eu-north-1:000000000000:gateway/genaipocs-dev-mcp-abc123"
       gateway_id  = "genaipocs-dev-mcp-abc123"
     }
   }
@@ -34,7 +34,7 @@ mock_provider "aws" {
   # `apply` simulado: los atributos que el provider valida como ARN necesitan uno realista.
   mock_resource "aws_s3vectors_index" {
     defaults = {
-      index_arn = "arn:aws:s3vectors:eu-west-1:000000000000:bucket/genaipocs-dev-kb/index/kb"
+      index_arn = "arn:aws:s3vectors:eu-north-1:000000000000:bucket/genaipocs-dev-kb/index/kb"
     }
   }
 
@@ -46,13 +46,13 @@ mock_provider "aws" {
 
   mock_resource "aws_bedrockagentcore_oauth2_credential_provider" {
     defaults = {
-      credential_provider_arn = "arn:aws:bedrock-agentcore:eu-west-1:000000000000:token-vault/default/oauth2credentialprovider/genaipocs-dev-mcp-obo"
+      credential_provider_arn = "arn:aws:bedrock-agentcore:eu-north-1:000000000000:token-vault/default/oauth2credentialprovider/genaipocs-dev-mcp-obo"
     }
   }
 
   mock_resource "aws_bedrockagentcore_policy_engine" {
     defaults = {
-      policy_engine_arn = "arn:aws:bedrock-agentcore:eu-west-1:000000000000:policy-engine/genaipocs_dev_mcp-abc123defg"
+      policy_engine_arn = "arn:aws:bedrock-agentcore:eu-north-1:000000000000:policy-engine/genaipocs_dev_mcp-abc123defg"
       policy_engine_id  = "genaipocs_dev_mcp-abc123defg"
     }
   }
@@ -61,7 +61,7 @@ mock_provider "aws" {
 variables {
   budget_email            = "alertas@genaipocs.example"
   mcp_gateway_enabled     = true
-  mcp_oidc_discovery_url  = "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_EXAMPLE/.well-known/openid-configuration"
+  mcp_oidc_discovery_url  = "https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_EXAMPLE/.well-known/openid-configuration"
   mcp_oauth_client_id     = "genaipocs-gateway"
   mcp_oauth_client_secret = "solo-para-el-plan-simulado"
   mcp_server_urls = {
@@ -79,7 +79,7 @@ run "one_permit_per_tool_of_the_gateway_targets" {
   }
 
   assert {
-    condition     = strcontains(aws_bedrockagentcore_policy.mcp["refunds_request_refund"].definition[0].cedar[0].statement, "resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-west-1:000000000000:gateway/genaipocs-dev-mcp-abc123\"")
+    condition     = strcontains(aws_bedrockagentcore_policy.mcp["refunds_request_refund"].definition[0].cedar[0].statement, "resource == AgentCore::Gateway::\"arn:aws:bedrock-agentcore:eu-north-1:000000000000:gateway/genaipocs-dev-mcp-abc123\"")
     error_message = "El marcador {gateway_arn} se sustituye por el ARN real del gateway."
   }
 

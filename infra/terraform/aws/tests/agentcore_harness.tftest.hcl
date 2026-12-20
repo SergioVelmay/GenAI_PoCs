@@ -19,7 +19,7 @@ mock_provider "aws" {
 
   mock_resource "aws_bedrockagentcore_harness" {
     defaults = {
-      arn = "arn:aws:bedrock-agentcore:eu-west-1:000000000000:harness/genaipocs_dev_booking_harness-abc123"
+      arn = "arn:aws:bedrock-agentcore:eu-north-1:000000000000:harness/genaipocs_dev_booking_harness-abc123"
     }
   }
 }
@@ -83,7 +83,7 @@ run "roles_follow_least_privilege" {
   }
 
   assert {
-    condition     = contains(data.aws_iam_policy_document.agentcore_harness[0].statement[0].resources, "arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+    condition     = contains(data.aws_iam_policy_document.agentcore_harness[0].statement[0].resources, "arn:aws:bedrock:eu-north-1:000000000000:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0")
     error_message = "Inferencia solo con el perfil elegido."
   }
 

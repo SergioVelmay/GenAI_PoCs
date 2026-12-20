@@ -1,0 +1,9 @@
+# Fase 13.1: configuración del backend S3 (copiar a backend.s3.tfbackend, ignorado por Git).
+#   bucket: terraform -chdir=../aws-bootstrap output -raw state_bucket
+#   terraform init -backend-config=backend.s3.tfbackend
+bucket       = "genaipocs-dev-tfstate-<sufijo>"
+key          = "aws/terraform.tfstate"
+region       = "eu-north-1"
+use_lockfile = true
+encrypt      = true
+profile      = "genaipocs" # en local (aws login); en la CI, sin perfil (OIDC)

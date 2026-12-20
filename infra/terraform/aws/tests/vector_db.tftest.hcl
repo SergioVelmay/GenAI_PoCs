@@ -34,9 +34,9 @@ mock_provider "aws" {
     override_during = plan
     defaults = {
       cluster_resource_id = "cluster-ABCDEFGHIJKLMNOP"
-      endpoint            = "genaipocs-dev-vector-db.cluster-x.eu-west-1.rds.amazonaws.com"
+      endpoint            = "genaipocs-dev-vector-db.cluster-x.eu-north-1.rds.amazonaws.com"
       port                = 5432
-      master_user_secret  = [{ secret_arn = "arn:aws:secretsmanager:eu-west-1:000000000000:secret:rds-x", kms_key_id = "", secret_status = "active" }]
+      master_user_secret  = [{ secret_arn = "arn:aws:secretsmanager:eu-north-1:000000000000:secret:rds-x", kms_key_id = "", secret_status = "active" }]
     }
   }
 }
@@ -112,8 +112,27 @@ run "serverless_aurora_with_iam_tls_and_a_single_ip" {
   assert {
     condition = (
       output.vector_db.user == "genaipocs_app"
-      && output.vector_db.host == "genaipocs-dev-vector-db.cluster-x.eu-west-1.rds.amazonaws.com"
+      && output.vector_db.host == "genaipocs-dev-vector-db.cluster-x.eu-north-1.rds.amazonaws.com"
     )
     error_message = "El output da POSTGRES__HOST y POSTGRES__USER."
+  }
+}
+
+# Fase 13.3: el almacenamiento de Aurora cobra aunque esté en pausa: capa efímera con caducidad.
+run "aurora_is_ephemeral_with_expiry" {
+  command = plan
+
+  variables {
+    vector_db_enabled     = true
+    vector_db_client_cidr = "203.0.113.7/32"
+    ephemeral_expires_on  = "2026-12-21T20:00:00Z"
+  }
+
+  assert {
+    condition = alltrue([
+      for tags in [aws_rds_cluster.vector_db[0].tags, aws_rds_cluster_instance.vector_db[0].tags] :
+      tags["layer"] == "ephemeral" && tags["expires_on"] == "2026-12-21T20:00:00Z"
+    ])
+    error_message = "Clúster e instancia con layer = ephemeral y expires_on (los borra el barrido)."
   }
 }

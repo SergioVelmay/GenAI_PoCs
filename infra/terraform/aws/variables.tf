@@ -1,7 +1,7 @@
 variable "region" {
-  description = "Región de AWS (la misma que Bedrock en la fase 2)."
+  description = "Región del proyecto de AWS (fase 13.1: la cuenta de la nueva experiencia solo tiene eu-north-1)."
   type        = string
-  default     = "eu-west-1"
+  default     = "eu-north-1"
 }
 
 variable "profile" {
@@ -33,9 +33,15 @@ variable "max_deliveries" {
 }
 
 variable "budget_limit_eur" {
-  description = "Tope mensual en euros (14 A.4). AWS Budgets solo admite USD: se convierte con eur_per_usd."
+  description = "Tope mensual de todo el gasto en euros, en bruto (13.2: 1 € de la capa base + 31 € de la efímera, recalculada del crédito restante del plan Free). AWS Budgets solo admite USD: se convierte con eur_per_usd."
   type        = number
-  default     = 18
+  default     = 32
+}
+
+variable "budget_alert_thresholds" {
+  description = "Porcentajes de gasto real que avisan por correo (más el aviso de previsión al 100 %)."
+  type        = list(number)
+  default     = [50, 90, 100]
 }
 
 variable "eur_per_usd" {
@@ -47,6 +53,7 @@ variable "eur_per_usd" {
 variable "budget_email" {
   description = "Correo que recibe la alerta de presupuesto."
   type        = string
+  sensitive   = true # repo público: ni en los logs de la CI (13.2)
 }
 
 # ---------- Fase 6.4: AgentCore Gateway (MCP) ----------
@@ -375,4 +382,52 @@ variable "online_eval_enabled" {
   description = "AgentCore Evaluations online sobre el booking agent (requiere el Runtime). Pago por evaluación."
   type        = bool
   default     = false
+}
+
+# ---------- Fase 13.3: red de seguridad de costes (sweeper.tf y etiquetas de main.tf) ----------
+
+variable "ephemeral_expires_on" {
+  description = "Caducidad de la capa efímera (etiqueta expires_on): fecha AAAA-MM-DD (medianoche UTC) o instante con zona. Vacío = sin etiqueta, y el barrido trata lo efímero como caducado."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ephemeral_expires_on == "" || can(regex("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2})?(Z|[+-]\\d{2}:\\d{2}))?$", var.ephemeral_expires_on))
+    error_message = "AAAA-MM-DD o AAAA-MM-DDTHH:MM[:SS]Z (con zona: el barrido no adivina la hora local)."
+  }
+}
+
+variable "sweeper_enabled" {
+  description = "Lambda del barrido (cada hora con EventBridge Scheduler y con el aviso del presupuesto por SNS) con permiso de borrar solo lo etiquetado layer = ephemeral (~0 € en reposo, dentro de la capa gratuita)."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_apply" {
+  description = "false = simulacro (solo deja en el log lo que borraría); true = borra."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_budget_kill_ratio" {
+  description = "Gasto / presupuesto monthly a partir del cual el barrido borra toda la capa efímera (0,9 = 90 %)."
+  type        = number
+  default     = 0.9
+
+  validation {
+    condition     = var.sweeper_budget_kill_ratio > 0 && var.sweeper_budget_kill_ratio <= 2
+    error_message = "Entre 0 (sin incluir) y 2 (el mismo rango que valida la app)."
+  }
+}
+
+variable "sweeper_schedule" {
+  description = "Expresión de EventBridge Scheduler del barrido: cada hora por defecto."
+  type        = string
+  default     = "rate(1 hour)"
+}
+
+variable "sweeper_lambda_zip" {
+  description = "Paquete de la Lambda (uv run python services/cloud_sweeper/build_lambda.py). null = el que genera ese script en services/cloud_sweeper/build/."
+  type        = string
+  default     = null
 }
