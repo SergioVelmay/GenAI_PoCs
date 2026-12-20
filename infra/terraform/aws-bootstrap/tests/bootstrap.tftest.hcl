@@ -1,11 +1,29 @@
-# Fase 13.1: plan simulado (sin credenciales, sin red, sin coste) del bucket del estado remoto.
+# Fase 13.1 y 13.2: plan simulado (sin credenciales, sin red, sin coste) del bucket del estado remoto
+# y de la identidad OIDC de GitHub Actions.
 #
 #   terraform test   (en infra/terraform/aws-bootstrap; lo ejecuta la CI)
 
+# Los ARN se conocen tras el apply: `override_during = plan` los fija en el plan para poder leer
+# las políticas ya renderizadas (13.2).
 mock_provider "aws" {
   mock_resource "aws_s3_bucket" {
+    override_during = plan
     defaults = {
       arn = "arn:aws:s3:::genaipocs-dev-tfstate-0000"
+    }
+  }
+
+  mock_resource "aws_iam_openid_connect_provider" {
+    override_during = plan
+    defaults = {
+      arn = "arn:aws:iam::000000000000:oidc-provider/token.actions.githubusercontent.com"
+    }
+  }
+
+  mock_resource "aws_iam_role" {
+    override_during = plan
+    defaults = {
+      arn = "arn:aws:iam::000000000000:role/mock"
     }
   }
 
@@ -48,5 +66,72 @@ run "private_versioned_encrypted_state_bucket" {
   assert {
     condition     = aws_s3_bucket_lifecycle_configuration.tfstate.rule[0].noncurrent_version_expiration[0].noncurrent_days == 30
     error_message = "Las versiones antiguas caducan a los 30 días."
+  }
+}
+
+run "github_oidc_roles" {
+  command = plan
+
+  variables {
+    github_repository = "SergioVelmay/GenAI_PoCs"
+  }
+
+  assert {
+    condition     = aws_iam_openid_connect_provider.github.url == "https://token.actions.githubusercontent.com" && tolist(aws_iam_openid_connect_provider.github.client_id_list) == tolist(["sts.amazonaws.com"])
+    error_message = "Proveedor OIDC de GitHub con audiencia sts.amazonaws.com."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role.github_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
+      "repo:SergioVelmay/GenAI_PoCs:pull_request",
+      "repo:SergioVelmay/GenAI_PoCs:ref:refs/heads/main",
+    ]
+    error_message = "El plan solo lo asumen las PR del repositorio y la rama main (sub exacto, sin comodines)."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.github_apply.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == ["repo:SergioVelmay/GenAI_PoCs:environment:aws-apply"]
+    error_message = "El apply solo lo asume un job del environment aws-apply (con aprobación)."
+  }
+
+  assert {
+    condition = alltrue([
+      for r in [aws_iam_role.github_plan, aws_iam_role.github_apply] :
+      jsondecode(r.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
+    ])
+    error_message = "Los dos roles exigen la audiencia sts.amazonaws.com."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.github_plan_readonly.policy_arn == "arn:aws:iam::aws:policy/ReadOnlyAccess"
+    error_message = "El plan es de solo lectura."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.github_plan_state_lock.policy).Statement[0].Resource == "arn:aws:s3:::genaipocs-dev-tfstate-0000/aws/terraform.tfstate.tflock"
+    error_message = "El plan solo escribe el .tflock del estado de aws."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.github_plan_no_cost.policy).Statement[0].Effect == "Deny" &&
+      length(setintersection(
+        toset(jsondecode(aws_iam_role_policy.github_plan_no_cost.policy).Statement[0].Action),
+        toset(["bedrock:Retrieve", "s3vectors:QueryVectors", "sqs:ReceiveMessage", "bedrock:CallWithBearerToken"]),
+      )) == 4
+    )
+    error_message = "El plan no puede consultar la KB ni S3 Vectors, invocar con bearer token ni recibir de SQS."
+  }
+
+  assert {
+    condition = toset([for s in jsondecode(aws_iam_role_policy.github_apply_guardrails.policy).Statement : s.Sid]) == toset([
+      "NoTocarLaIdentidadDeLaCI", "NoTocarElBucketDelEstado", "NoBorrarVersionesDelEstado", "NoCredencialesNiCuenta",
+    ])
+    error_message = "El apply lleva las cuatro denegaciones explícitas."
+  }
+
+  assert {
+    condition     = alltrue([for s in jsondecode(aws_iam_role_policy.github_apply_guardrails.policy).Statement : s.Effect == "Deny"])
+    error_message = "Los límites del apply son Deny (ganan a AdministratorAccess)."
   }
 }

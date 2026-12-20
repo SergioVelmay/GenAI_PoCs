@@ -33,9 +33,9 @@ variable "max_deliveries" {
 }
 
 variable "budget_limit_eur" {
-  description = "Tope mensual de todo el gasto en euros, en bruto (13.1: 1 € de la capa base + 25 € de la efímera, del crédito del plan Free). AWS Budgets solo admite USD: se convierte con eur_per_usd."
+  description = "Tope mensual de todo el gasto en euros, en bruto (13.2: 1 € de la capa base + 31 € de la efímera, recalculada del crédito restante del plan Free). AWS Budgets solo admite USD: se convierte con eur_per_usd."
   type        = number
-  default     = 26
+  default     = 32
 }
 
 variable "base_budget_limit_eur" {
@@ -65,6 +65,7 @@ variable "eur_per_usd" {
 variable "budget_email" {
   description = "Correo que recibe la alerta de presupuesto."
   type        = string
+  sensitive   = true # repo público: ni en los logs de la CI (13.2)
 }
 
 # ---------- Fase 6.4: AgentCore Gateway (MCP) ----------

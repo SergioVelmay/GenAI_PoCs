@@ -31,8 +31,8 @@ run "two_gross_budgets_in_usd_from_euros" {
   }
 
   assert {
-    condition     = aws_budgets_budget.this["monthly"].limit_amount == "28.57" && aws_budgets_budget.this["base"].limit_amount == "1.10"
-    error_message = "26 € y 1 € a 0,91 €/$ son 28,57 $ y 1,10 $."
+    condition     = aws_budgets_budget.this["monthly"].limit_amount == "35.16" && aws_budgets_budget.this["base"].limit_amount == "1.10"
+    error_message = "32 € y 1 € a 0,91 €/$ son 35,16 $ y 1,10 $."
   }
 
   assert {

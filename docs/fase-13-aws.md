@@ -3,12 +3,13 @@
 **Objetivo:** llevar Genaipocs a AWS con IaC y CI/CD en dos capas
 ([checkpoint S→13](fase-13-s-checkpoint.md#presupuesto)): una **capa base sin coste persistente**
 (1 € por periodo de facturación, en bruto) y una **capa efímera** que se crea, se prueba y se
-destruye en la sesión (25 € al mes del crédito del plan Free). Sesión propia en el worktree
+destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en la 13.2). Sesión propia en el worktree
 `../GenAI_PoCs-13`, rama `fase/13`; la coordinación con la 14 B y la 15, en la sesión coordinadora.
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 13.1 | (este commit) | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
+| 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
+| 13.2 | (este commit) | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 
 ## Arquitectura
 
@@ -19,9 +20,11 @@ flowchart LR
   Dev -->|"terraform plan / apply"| AWS["Módulo aws"]
   AWS -->|"estado + .tflock"| ST
   AWS --> BASE["Capa base: layer = base"]
-  BASE --> BUD["Presupuestos en bruto: monthly 26 € y base 1 €"]
+  BASE --> BUD["Presupuestos en bruto: monthly 32 € y base 1 €"]
   BASE --> PAY["SQS, S3 Vectors y Knowledge Base (pago por uso)"]
   AWS -.->|"flags *_enabled (13.3 en adelante)"| EF["Capa efímera: layer = ephemeral + expires_on"]
+  GH["GitHub Actions (terraform-aws.yml)"] -->|"OIDC: rol de plan (PR) o de apply (aws-apply)"| AWS
+  BS --> OIDC["Proveedor OIDC y roles de la CI"]
 ```
 
 | Pieza | Dónde vive |
@@ -30,6 +33,8 @@ flowchart LR
 | Backend S3 con configuración parcial | `infra/terraform/aws/versions.tf` y `backend.s3.tfbackend` (ignorado; plantilla `.example`) |
 | Presupuestos y etiqueta de asignación de costes | `infra/terraform/aws/main.tf` (`aws_budgets_budget.this`, `aws_ce_cost_allocation_tag.layer`; test: `tests/budgets.tftest.hcl`) |
 | Variables personales (perfil, correo de las alertas) | `infra/terraform/aws/terraform.tfvars` (ignorado; plantilla `terraform.tfvars.example`) |
+| OIDC de GitHub y roles de plan y apply | `infra/terraform/aws-bootstrap/github_oidc.tf` (test: `tests/bootstrap.tftest.hcl`) |
+| Workflow de plan y apply | `.github/workflows/terraform-aws.yml` y `infra/terraform/aws/ci/plan_summary.py` (test: `evals/tests/test_terraform_plan_summary.py`) |
 | Región por defecto | `infra/terraform/aws/variables.tf`, `genaipocs_core/config.py`, `orchestrator/settings.py` y `.env.example` |
 
 ## 1. Qué se construye
@@ -66,7 +71,7 @@ excluyen créditos y reembolsos (`include_credit = false`), como el de GCP (`EXC
 
 | Presupuesto | Qué mide | Tope | Para qué |
 |---|---|---|---|
-| `genaipocs-dev-monthly` | Todo el gasto | 26 € (28,57 $) | Total del mes; el barrido de la 13.3 lo leerá para borrar la capa efímera por encima del umbral |
+| `genaipocs-dev-monthly` | Todo el gasto | 32 € (35,16 $; 26 € en la 13.1) | Total del mes; el barrido de la 13.3 lo leerá para borrar la capa efímera por encima del umbral |
 | `genaipocs-dev-base` | Solo `layer = base` (`user:layer$base`) | 1 € (1,10 $) | El tope de la capa sin coste persistente |
 
 Los dos avisan por correo al 50, 90 y 100 % del gasto real y al 100 % de la previsión. AWS Budgets
@@ -103,6 +108,76 @@ terraform plan -out=base.tfplan && terraform apply base.tfplan
 de 20 $. Creado con Terraform, sin pasar por la consola guiada, AWS lo dio por hecho en minutos:
 las actividades que quedan se pueden cumplir también desde el código.
 
+### 13.2 · OIDC de GitHub Actions, plan en las PR y apply aprobado
+
+**Sin claves en GitHub.** Lo mismo que una *federated credential* de Entra ID: GitHub firma un
+token OIDC por job (`permissions: id-token: write`) y STS lo cambia por credenciales de 1 h de un
+rol si el token cumple su política de confianza. La política mira tres cosas: el emisor (el
+proveedor OIDC de `token.actions.githubusercontent.com`), la audiencia (`sts.amazonaws.com`) y el
+`sub`, que dice qué repositorio y qué contexto pide las credenciales. Sin la condición de `sub`,
+cualquier repositorio de GitHub podría asumir el rol.
+
+| Rol | Quién lo asume (`sub`) | Permisos |
+|---|---|---|
+| `genaipocs-dev-github-plan` | `repo:SergioVelmay/GenAI_PoCs:pull_request` y `…:ref:refs/heads/main` | `ReadOnlyAccess`, escribir solo el `.tflock` del estado y `Deny` de lo que cobra o consume |
+| `genaipocs-dev-github-apply` | `repo:SergioVelmay/GenAI_PoCs:environment:aws-apply` | `AdministratorAccess` con cuatro `Deny` explícitos |
+
+Los dos van en el **bootstrap**, no en el módulo `aws`: la identidad de la CI no puede depender
+del estado que esa misma CI planifica (el mismo motivo que separa `azure-identity` de `azure`).
+
+**Solo lectura no es lo mismo que sin coste.** La política gestionada `ReadOnlyAccess` (versión
+193) incluye acciones que cobran o tienen efectos: consultar la Knowledge Base
+(`bedrock:Retrieve`) y S3 Vectors (`s3vectors:QueryVectors`), comprobar guardrails, invocar modelos
+con clave de API (`CallWithBearerToken`) y recibir mensajes de SQS, que los oculta a sus
+consumidores durante el *visibility timeout*. El plan no necesita ninguna, así que el rol lleva una
+política `sin-coste-ni-efectos` que las deniega.
+
+**Los límites del apply.** Un `Deny` explícito gana a cualquier `Allow`, también al de
+`AdministratorAccess`:
+
+| Denegación | Qué evita |
+|---|---|
+| `NoTocarLaIdentidadDeLaCI` | Que la CI amplíe su propia confianza o borre los roles (todo salvo `Get*`/`List*` sobre el proveedor OIDC y los dos roles) |
+| `NoTocarElBucketDelEstado` | Borrar el bucket o cambiar su política, versionado, ciclo de vida o cifrado |
+| `NoBorrarVersionesDelEstado` | Borrar la copia de seguridad del estado (las versiones caducan solas a los 30 días) |
+| `NoCredencialesNiCuenta` | Crear usuarios, claves de acceso o contraseñas, y cambios de cuenta, organización o plan Free |
+
+**El workflow `terraform-aws.yml`.** Va aparte de `ci.yml`, que sigue sin secretos ni nube:
+
+- **En cada PR** que toca `infra/terraform/aws`: `init` con el backend S3, `plan` con el rol de
+  plan y un resumen en la ejecución. Las PR de forks no reciben token OIDC ni secretos, y las de
+  Dependabot usan otros secretos, así que no se ejecuta en ninguna de las dos.
+- **Para aplicar**: *Run workflow* en `main` con `apply = true`. El job de plan publica el resumen
+  y el job de apply espera la aprobación de Sergio en el environment `aws-apply` (solo rama `main`).
+  Al aprobarlo, el job vuelve a planificar con el rol de apply y solo aplica si la **huella** del
+  plan (SHA-256 de la lista de acción y recurso) es la del plan aprobado. Si el plan borra o
+  reemplaza algo, se para salvo que se haya lanzado con `allow_destroy`. Es la regla de "un apply
+  cada vez, revisado" llevada a la CI.
+- **Repositorio público.** Cualquiera lee los logs, así que el plan no se imprime: solo la acción y
+  el recurso (`ci/plan_summary.py`). El ID de la cuenta va enmascarado (`mask-aws-account-id`), los
+  ARN de los roles, el bucket y el correo son secretos, y `budget_email` pasa a `sensitive`. El
+  plan aprobado tampoco viaja como artefacto, que se podría descargar y lleva valores: se repite.
+
+| Secreto | Dónde | De dónde sale |
+|---|---|---|
+| `AWS_PLAN_ROLE_ARN` | Repositorio | `terraform output github_plan_role_arn` del bootstrap |
+| `AWS_TFSTATE_BUCKET` | Repositorio | `terraform output state_bucket` del bootstrap |
+| `AWS_BUDGET_EMAIL` | Repositorio | `budget_email` de `terraform.tfvars` |
+| `AWS_APPLY_ROLE_ARN` | Solo el environment `aws-apply` | `terraform output github_apply_role_arn` del bootstrap |
+
+**Presupuesto `monthly` a 32 €.** La sesión coordinadora recalculó la capa efímera con el crédito
+que dejó la actividad de Budgets: 31 €/mes (crédito restante ÷ meses hasta el 04-04-2027, a
+0,91 €/$, menos un 15 %). Con el euro de la capa base, el total pasa de 26 € a 32 € (35,16 $).
+
+```bash
+export AWS_PROFILE=genaipocs
+terraform -chdir=infra/terraform/aws-bootstrap plan -var profile=genaipocs -out=oidc.tfplan
+terraform -chdir=infra/terraform/aws-bootstrap apply oidc.tfplan
+# secretos desde los outputs, sin mostrarlos
+terraform -chdir=infra/terraform/aws-bootstrap output -raw github_plan_role_arn | gh secret set AWS_PLAN_ROLE_ARN
+terraform -chdir=infra/terraform/aws-bootstrap output -raw github_apply_role_arn | gh secret set AWS_APPLY_ROLE_ARN --env aws-apply
+```
+
 ## 2. Resultados
 
 ### 13.1 (medido el 19-12-2026)
@@ -136,6 +211,27 @@ las actividades que quedan se pueden cumplir también desde el código.
 **Coste de la 13.1:** 0 € de momento (Budgets es gratis; el estado y los recursos de pago por uso, sin
 tráfico, quedan en céntimos). Se mide en Cost Explorer a las 24 h.
 
+### 13.2 (medido el 20-12-2026)
+
+| Paso | Resultado | |
+|---|---|---|
+| `apply` del bootstrap | 8 recursos creados (proveedor OIDC, 2 roles, 2 políticas gestionadas y 3 en línea), 0 cambios, 0 borrados | ✅ |
+| Confianza del rol de plan (`get-role`) | `aud = sts.amazonaws.com` y `sub` exacto de las PR del repo y de `main` | ✅ |
+| Simulador de IAM (`simulate-principal-policy`) | `explicitDeny` por la organización en todo, también para el rol de la propia sesión, que sí funciona: `AllowedByOrganizations = false` | ⚠️ |
+| `apply` del presupuesto | 0 creados, 2 cambiados en su sitio (`monthly` 28,57 $ → 35,16 $; `base` solo marca sus avisos como sensibles), 0 borrados | ✅ |
+| Environment `aws-apply` | Revisor obligatorio (Sergio) y solo la rama `main` | ✅ |
+| Secretos | 3 en el repositorio y 1 en el environment, creados desde los outputs sin mostrarlos | ✅ |
+
+**Qué pasó con el simulador.** La cuenta de la nueva experiencia está dentro de una organización
+que gestiona AWS, y el simulador no evalúa bien sus políticas de control: deniega `s3:GetObject`
+incluso al rol con el que funcionan los `apply`. No sirve para probar los roles en esta cuenta; la
+prueba es la ejecución real del workflow.
+
+**Calidad:** `terraform test` 2/2 en `aws-bootstrap` y 37/37 en `aws`; `actionlint`, `ruff` y el
+test del resumen del plan (5/5) en verde.
+
+**Coste de la 13.2:** 0 € (IAM y los environments de GitHub no cobran).
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
 | Pieza | Azure (14 A / 14 B) | AWS (13) | GCP (15) |
@@ -145,6 +241,9 @@ tráfico, quedan en céntimos). Se mide en Cost Explorer a las 24 h.
 | Presupuesto en bruto | `consumption_budget` del grupo (los créditos no descuentan) | `aws_budgets_budget` con `include_credit = false` | `google_billing_budget` con `EXCLUDE_ALL_CREDITS` |
 | Presupuesto de una capa | Grupo de recursos propio | Filtro `TagKeyValue` (etiqueta activada para costes) | Filtro por etiqueta o proyecto |
 | Moneda del presupuesto | Euros | Solo USD (se convierte) | La de la cuenta de facturación (EUR) |
+| CI sin claves | *Federated credential* de Entra ID | Proveedor OIDC de IAM + `AssumeRoleWithWebIdentity` | Workload Identity Federation (pool + proveedor) |
+| Quién obtiene credenciales | (la 14 B) | Rol de plan: PR del repo y `main`; rol de apply: solo el environment `aws-apply` | Solo `main` (condición por IDs numéricos del repo y del dueño) |
+| Aprobación del apply | Environment de GitHub | Environment `aws-apply` con revisor y huella del plan | Environment de GitHub (la 15) |
 
 ## 4. Decisiones y límites
 
@@ -158,14 +257,25 @@ tráfico, quedan en céntimos). Se mide en Cost Explorer a las 24 h.
 - **Sufijo del bucket generado por S3:** el nombre de un bucket es global; en lugar del ID de la
   cuenta (que no se escribe en el repo público), un sufijo que no se versiona.
 - **Límite:** el presupuesto base no ve gasto hasta activar la etiqueta `layer` (segundo `apply`).
+- **Plan en las PR con credenciales (difiere de GCP):** ver el plan antes de fusionar es el valor
+  del workflow, así que el rol de plan confía en las PR del propio repositorio; los forks no
+  reciben token. GCP solo da credenciales a `main`.
+- **`sub` por nombre del repositorio y no por ID:** IAM solo condiciona por los claims estándar
+  (`aud`, `sub`); personalizar el `sub` de GitHub para incluir el ID numérico cambiaría el formato
+  para todos los workflows del repo, también los de GCP. Riesgo aceptado: que alguien recree un
+  repositorio con el mismo nombre tras borrarlo.
+- **`AdministratorAccess` con denegaciones y no permisos a medida:** el módulo crea IAM, S3, SQS,
+  KB, AgentCore, Step Functions...; acotar cada acción sería frágil. Lo que protege la CI y el
+  estado va en `Deny` explícitos; el siguiente paso sería un *permissions boundary*.
+- **El plan no viaja entre jobs:** el apply lo repite y compara huellas; la huella cubre acción y
+  recurso, no los valores, que es lo que se puede mostrar en un repositorio público.
 
 ## 5. Pendientes
 
 - Segundo `apply` con `cost_allocation_tags_enabled = true` cuando AWS haya visto la etiqueta
   `layer` (a partir del 20-12-2026).
-- Tope mensual de la capa efímera: el crédito ha crecido con la actividad, así que la sesión
-  coordinadora recalcula los 25 €/mes con la regla del checkpoint (crédito restante ÷ meses hasta
-  el 04-04-2027, menos un 15 %).
+- Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
+  apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
 - Lo que necesite nube y no quepa en el tope de la sesión, en
   [pendientes-cloud.md](pendientes-cloud.md).
 
