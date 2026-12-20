@@ -273,7 +273,10 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
     acercarse al tope. **Decidido en la 14 A.9:** `services/cloud_sweeper` (misma regla en las
     tres nubes; en Azure, Function App cada hora que además lee el gasto del presupuesto y por
     encima del 90 % borra toda la capa efímera). En la 13 y la 15, su adaptador (Lambda y Cloud
-    Run functions) en la primera subfase.
+    Run functions) en la primera subfase. **Núcleo multinube** (checkpoint S→13, 20-12-2026):
+    `SWEEPER__CLOUD=azure|aws|gcp` (Azure por defecto) y cada nube en su módulo
+    `cloud_sweeper.<nube>` con `build_ports(config)`; la caducidad admite el formato de etiqueta
+    de GCP (`2026-12-11t18-00z`, sin `:` ni mayúsculas).
   - **Comprobación al cerrar la sesión:** inventario desde la CLI
     ([preparar-cuentas-cloud.md](preparar-cuentas-cloud.md#5-inventario-desde-la-cli)) que confirme
     que solo queda lo de coste 0.

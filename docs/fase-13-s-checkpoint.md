@@ -14,6 +14,7 @@ sesiones. Sin código ni recursos creados. Rama `fase/13-14b-15-coordinacion` (1
 | S→13.4 | `4794930` | Lo que deja la 15.1: proyecto de GCP, capa base de coste 0, presupuestos con barrido por Pub/Sub, imágenes en GHCR y dos lecciones de Terraform en GCP |
 | S→13.5 | `682774f` | Lo que deja la 14 B.1: capa base de Azure, dos presupuestos (fase y capa base por etiqueta), sin servicios gratis de 12 meses, MFA para escribir en ARM y estado local de la 14 A al fusionar |
 | Imágenes | PR #43 (fusionada) | Dockerfiles de `edge_api` y `retrieval`, smoke test `services-images` en cada PR y `publish-images` en `main`: cuatro imágenes en GHCR para x86 y ARM, firmadas con cosign sin claves |
+| `cloud_sweeper` | PR propia (`feat/cloud-sweeper-multinube`) | Núcleo multinube del barrido: `SWEEPER__CLOUD`, adaptador por módulo (`build_ports`), gasto del presupuesto pasado por el disparador de eventos y caducidad en formato de etiqueta de GCP. La 13 y la 15 añaden `aws.py` y `gcp.py` encima |
 | Cierre | último commit de la PR #39 | Las tres nubes con su capa base (13.1, 14 B.1 y 15.1), preguntas y respuestas, README y estado |
 
 ## 1. Cómo se reparte el trabajo

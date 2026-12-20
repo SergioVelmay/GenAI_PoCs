@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from cloud_sweeper.policy import CloudResource
 
@@ -29,3 +29,11 @@ class FeatureFlags(Protocol):
     def is_enabled(self, name: str) -> bool | None:
         """Estado del flag; `None` si no existe. Un error de red o de permisos se propaga."""
         ...
+
+
+class SweepPorts(NamedTuple):
+    """Lo que el adaptador de una nube entrega al barrido (`build_ports` de su módulo)."""
+
+    inventory: ResourceInventory
+    budget: BudgetReader
+    flags: FeatureFlags | None = None
