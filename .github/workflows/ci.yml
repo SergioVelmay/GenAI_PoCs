@@ -313,6 +313,36 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
+  cloud-extras:
+    # Variantes por nube de las imágenes (checkpoint S→13): cada servicio con imagen tiene los extras
+    # azure, aws y gcp, cada uno trae el SDK de su nube y todo tiene wheel para linux/arm64 (salvo
+    # pystemmer, que el Dockerfile compila). Sin Docker: un fallo se ve aquí y no al publicar en main.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Extras por nube (SDK y wheels de arm64)
+        run: |
+          set -euo pipefail
+          declare -A SDK=([azure]=azure-cosmos [aws]=boto3 [gcp]=google-genai)
+          for svc in edge-api retrieval mcp-servers orchestrator; do
+            for cloud in azure aws gcp; do
+              uv export --frozen --no-dev --no-emit-workspace --no-hashes \
+                --package "$svc" --extra "$cloud" -o /tmp/req.txt > /dev/null
+              grep -q "^${SDK[$cloud]}==" /tmp/req.txt \
+                || { echo "::error::$svc[$cloud] no trae ${SDK[$cloud]}"; exit 1; }
+              grep -v '^pystemmer==' /tmp/req.txt > /tmp/req-arm.txt
+              uv pip install --dry-run --no-deps --target /tmp/arm-check \
+                --python-platform aarch64-unknown-linux-gnu --python-version 3.12 \
+                --only-binary :all: -r /tmp/req-arm.txt > /dev/null
+              echo "$svc[$cloud]: ${SDK[$cloud]} y wheels de arm64"
+            done
+          done
+
   terraform:
     runs-on: ubuntu-26.04
     strategy:
@@ -509,7 +539,7 @@ jobs:
     # Gate obligatorio de despliegue (fase 12.1): un único check que resume todos los demás. Los
     # workflows de despliegue (fases 13 y 14) dependerán de él, no de cada job por separado.
     if: always()
-    needs: [quality, supply-chain, evals, mcp-image, agents-image, services-images, images-multiarch, terraform, integration, aws-emulator]
+    needs: [quality, supply-chain, evals, mcp-image, agents-image, services-images, images-multiarch, cloud-extras, terraform, integration, aws-emulator]
     runs-on: ubuntu-26.04
     steps:
       - name: Todos los jobs en verde
@@ -526,7 +556,9 @@ jobs:
     # verde. GHCR público (gratis con el repo público): Cloud Run, Container Apps y ECS las leen de
     # ahí; Lambda y AgentCore exigen ECR (copia o caché de GHCR en la fase 13). x86 y ARM: el
     # runtime de AgentCore es ARM64. Firmadas con cosign sin claves (OIDC de GitHub, S.6: LLM04 y
-    # ASI04), con procedencia y SBOM de BuildKit adjuntos en el registro.
+    # ASI04), con procedencia y SBOM de BuildKit adjuntos en el registro. Cada imagen, en cuatro
+    # variantes: la base (sha-<7>, latest), sin SDK de nube, y una por nube con sus SDK
+    # (azure-sha-<7>, aws-sha-<7>, gcp-sha-<7> y su -latest; extra del servicio, ARG CLOUD).
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [release-gate]
     runs-on: ubuntu-26.04
@@ -537,15 +569,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        service: [edge_api, retrieval, mcp_servers, orchestrator]
+        cloud: ["", azure, aws, gcp]
         include:
-          - image: genaipocs-edge-api
-            dockerfile: services/edge_api/Dockerfile
-          - image: genaipocs-retrieval
-            dockerfile: services/retrieval/Dockerfile
-          - image: genaipocs-mcp-servers
-            dockerfile: services/mcp_servers/Dockerfile
-          - image: genaipocs-agents
-            dockerfile: services/orchestrator/Dockerfile
+          - service: edge_api
+            image: genaipocs-edge-api
+          - service: retrieval
+            image: genaipocs-retrieval
+          - service: mcp_servers
+            image: genaipocs-mcp-servers
+          - service: orchestrator
+            image: genaipocs-agents
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -560,29 +594,35 @@ jobs:
 
       - name: Nombre de la imagen (GHCR exige minúsculas)
         id: name
+        env:
+          CLOUD: ${{ matrix.cloud }}
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "ref=ghcr.io/${owner}/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
           echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "prefix=${CLOUD:+$CLOUD-}" >> "$GITHUB_OUTPUT"
 
       - name: Construir y publicar (linux/amd64 y linux/arm64)
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: services/${{ matrix.service }}/Dockerfile
+          build-args: CLOUD=${{ matrix.cloud }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ steps.name.outputs.ref }}:sha-${{ steps.name.outputs.short }}
-            ${{ steps.name.outputs.ref }}:latest
+            ${{ steps.name.outputs.ref }}:${{ steps.name.outputs.prefix }}sha-${{ steps.name.outputs.short }}
+            ${{ steps.name.outputs.ref }}:${{ steps.name.outputs.prefix }}latest
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: mode=max
           sbom: true
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          cache-from: |
+            type=gha,scope=${{ matrix.image }}
+            type=gha,scope=${{ matrix.image }}${{ matrix.cloud && format('-{0}', matrix.cloud) || '' }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}${{ matrix.cloud && format('-{0}', matrix.cloud) || '' }}
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 

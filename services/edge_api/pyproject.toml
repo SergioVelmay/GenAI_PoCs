@@ -11,6 +11,13 @@ dependencies = [
     "uvicorn[standard]>=0.32",
 ]
 
+# SDK de cada nube para la imagen de esa nube (ARG CLOUD del Dockerfile, checkpoint S→13): la
+# imagen base no los lleva y cada variante solo trae los de su nube.
+[project.optional-dependencies]
+azure = ["genaipocs-core[azure]"]
+aws = ["genaipocs-core[aws]"]
+gcp = ["genaipocs-core[gcp]"]
+
 [tool.uv.sources]
 genaipocs-core = { workspace = true }
 mcp-servers = { workspace = true }
