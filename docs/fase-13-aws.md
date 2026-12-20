@@ -10,7 +10,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 |---|---|---|
 | 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
-| 13.3 | (este commit) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
+| 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
 
 ## Arquitectura
 
@@ -397,6 +397,40 @@ tener un endpoint público.
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
 - Lo que necesite nube y no quepa en el tope de la sesión, en
   [pendientes-cloud.md](pendientes-cloud.md).
+
+## 6. Parte sin coste (PR #40)
+
+La fase se fusiona en dos PR: esta, con lo que no tiene coste persistente y ya está aplicado, y otra
+de la misma fase con lo efímero (13.4 en adelante). Lo que queda en `main` coincide con lo aplicado:
+el plan de `terraform-aws.yml` sobre `main` no tiene cambios pendientes.
+
+| Queda en `main` | Estado en la cuenta |
+|---|---|
+| Bootstrap: bucket del estado, proveedor OIDC y roles de plan y apply | Aplicado (13.1 y 13.2) |
+| Presupuesto `monthly` en bruto, 32 € (35,16 $) | Aplicado; avisos por correo y por SNS al barrido |
+| SQS con DLQ, S3 Vectors, Knowledge Base y políticas IAM (desde la fase 3) | Aplicado, sin tráfico |
+| Workflow `terraform-aws.yml`: plan en las PR y apply aprobado | Plan probado en la PR #40; el apply se prueba ya en `main` |
+| Barrido: Lambda, Scheduler cada hora, tema SNS y roles | Aplicado, en simulacro (`sweeper_apply = false`) |
+| Aurora, MSK, ECS, EKS, AgentCore y el resto de lo que cobra por existir | En el código, apagado (`*_enabled = false`); Aurora y MSK ya con etiquetas efímeras |
+
+**Medido:** los resultados de la 13.1, la 13.2 y la 13.3 (sección 2): bootstrap, presupuesto, OIDC
+con el `sub` inmutable, plan en la PR sin valores en el log y barrido en simulacro.
+
+**Coste esperado de la capa base:** céntimos al mes, por debajo del euro del checkpoint S→13.
+
+| Pieza | Por qué cuesta (o no) | Esperado al mes |
+|---|---|---|
+| Bucket del estado (S3, versionado) | Unos KB y pocas peticiones por plan | < 0,01 € |
+| SQS, S3 Vectors y Knowledge Base | Pago por uso, sin tráfico | 0 € |
+| Lambda del barrido | ~1.100 GB-s al mes frente a 400.000 gratuitos | 0 € |
+| Scheduler, SNS y CloudWatch Logs (14 días) | Dentro de la capa gratuita | 0 € |
+| Budgets, IAM y OIDC | No cobran | 0 € |
+
+Sin presupuesto por capa (13.3), la comprobación es medir en Cost Explorer, por servicio, un día
+sin nada efímero encendido.
+
+**Pendiente para la siguiente PR:** esa medición, la actividad de crédito de Lambda (13.3b), el
+primer apply desde la CI en `main`, un borrado real del barrido y las subfases 13.4 a 13.11.
 
 ## Preguntas y respuestas
 
