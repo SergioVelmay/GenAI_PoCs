@@ -2,18 +2,29 @@
 # Coste en reposo 0 $: habilitar APIs, presupuestos, cuentas de servicio y pools de
 # federación no se factura. Lo que tenga coste por hora llegará detrás de `*_enabled = false`.
 #
-# El proyecto no lo crea Terraform: se crea a mano con la cuenta de facturación de prueba (ver
-# docs/pendientes-cloud.md). Es el equivalente del grupo de recursos de Azure, pero más fuerte:
-# facturación, cuotas, APIs e IAM cuelgan de él.
+# El proyecto no lo crea Terraform: se crea con gcloud y se vincula a la cuenta de facturación
+# antes del primer apply, junto con el bucket del estado (docs/fase-15-gcp.md, 15.1). Es el
+# equivalente del grupo de recursos de Azure, pero más fuerte: facturación, cuotas, APIs e IAM
+# cuelgan de él.
 
 locals {
   name = "${var.project}-${var.environment}"
 
+  # Capas de la limpieza (14 A.9, aquí desde la 15.1): `default_labels` del provider pone la capa
+  # base en todo; lo que cobra solo por existir lleva `labels = local.ephemeral_labels` (la
+  # etiqueta del recurso manda sobre la del provider) y el barrido lo borra al caducar.
   labels = {
     project     = var.project
     environment = var.environment
     managed_by  = "terraform"
+    layer       = "base"
   }
+
+  ephemeral_labels = merge(
+    local.labels,
+    { layer = "ephemeral" },
+    var.ephemeral_expires_on == "" ? {} : { expires_on = var.ephemeral_expires_on },
+  )
 }
 
 data "google_project" "current" {}

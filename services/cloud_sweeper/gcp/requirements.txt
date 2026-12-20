@@ -1,0 +1,4 @@
+# Dependencias del barrido en Cloud Run functions (fase 15.2), la misma versión que uv.lock.
+# Solo httpx: la identidad sale del servidor de metadatos y el Functions Framework lo añade el
+# runtime de Python.
+httpx==0.28.1

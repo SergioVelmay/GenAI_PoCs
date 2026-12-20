@@ -11,9 +11,26 @@ terraform {
       source  = "hashicorp/google-beta"
       version = "~> 8.10"
     }
+    # 15.2: zip del código del barrido para Cloud Run functions.
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
+    # 15.2: espera a que se propaguen los permisos del build antes de crear la función.
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.13"
+    }
   }
 
-  # Estado local de momento; en la fase 15 pasa a Cloud Storage (bloqueo nativo del backend gcs).
+  # Fase 15.1: estado en Cloud Storage, con bloqueo nativo del backend gcs (en AWS, S3 con
+  # use_lockfile; en Azure, Blob Storage con lease). Configuración parcial: el bucket (creado con
+  # gcloud antes del primer init, docs/fase-15-gcp.md) se pasa al inicializar:
+  #   terraform init -backend-config="bucket=<proyecto>-tfstate"
+  # La CI y terraform test inicializan con -backend=false: no lo necesitan.
+  backend "gcs" {
+    prefix = "infra/gcp"
+  }
 }
 
 # Credenciales: ADC de usuario (`gcloud auth application-default login` con CLOUDSDK_CONFIG

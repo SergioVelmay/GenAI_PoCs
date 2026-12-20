@@ -1,5 +1,5 @@
 variable "project_id" {
-  description = "Proyecto de GCP (gcloud config get-value project). Se crea a mano con la cuenta de facturación de prueba."
+  description = "Proyecto de GCP (gcloud config get-value project). Se crea con gcloud y se vincula a la facturación antes del primer apply (15.1)."
   type        = string
 }
 
@@ -75,7 +75,45 @@ variable "services" {
     "telemetry.googleapis.com", # 11.G1: OTLP de trazas y logs (collector-gcp.yaml)
     "vectorsearch.googleapis.com",
     "workflows.googleapis.com",
+    # 15.2: barrido de costes en Cloud Run functions (inventario, construcción desde fuente y
+    # disparo programado).
+    "artifactregistry.googleapis.com",
+    "cloudasset.googleapis.com",
+    "cloudbuild.googleapis.com",
+    "cloudfunctions.googleapis.com",
+    "cloudscheduler.googleapis.com",
   ]
+}
+
+# ---------- Barrido de costes (sweeper.tf, 15.2) ----------
+
+variable "sweeper_enabled" {
+  description = "Despliega el barrido en Cloud Run functions (capa base, coste 0 en la capa gratuita). Apagado en la CI."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_apply" {
+  description = "Borra de verdad (SWEEPER__APPLY). Por defecto, simulacro: solo informa en los logs."
+  type        = bool
+  default     = false
+}
+
+variable "sweeper_kill_ratio" {
+  description = "Gasto / presupuesto de la fase a partir del cual cae toda la capa efímera."
+  type        = number
+  default     = 0.9
+
+  validation {
+    condition     = var.sweeper_kill_ratio > 0 && var.sweeper_kill_ratio <= 2
+    error_message = "sweeper_kill_ratio debe estar en (0, 2], como SWEEPER__KILL_RATIO."
+  }
+}
+
+variable "sweeper_schedule" {
+  description = "Cron (UTC) de la pasada que borra lo caducado."
+  type        = string
+  default     = "0 * * * *"
 }
 
 # ---------- Cola de indexación (pubsub.tf) ----------
@@ -392,19 +430,56 @@ variable "budget_email" {
 }
 
 variable "budget_limit" {
-  description = "Presupuesto mensual en la moneda de la cuenta de facturación (USD o EUR)."
+  description = "Presupuesto mensual (mes natural) en la moneda de la cuenta de facturación. 1 = la capa sin coste del checkpoint S→13 (1 € por periodo)."
   type        = number
-  default     = 100
+  default     = 1
+
+  validation {
+    condition     = var.budget_limit > 0
+    error_message = "El presupuesto debe ser mayor que 0."
+  }
 }
 
 variable "budget_alert_thresholds" {
   description = "Porcentajes de gasto real que disparan alerta; además, previsión al 100 %."
   type        = list(number)
-  default     = [50, 75, 100]
+  default     = [50, 90, 100]
 
   validation {
     condition     = alltrue([for t in var.budget_alert_thresholds : t > 0 && t <= 1000])
     error_message = "Porcentajes entre 1 y 1000."
+  }
+}
+
+variable "phase_budget" {
+  description = "Presupuesto de la fase con periodo propio (15.1): tope de la capa base + la efímera (1 + 10 €). Lo lee el barrido por Pub/Sub (15.2). null = sin presupuesto de fase."
+  type = object({
+    limit      = number
+    start_date = string # AAAA-MM-DD (incluido)
+    end_date   = string # AAAA-MM-DD (incluido)
+  })
+  default = null
+
+  validation {
+    condition = var.phase_budget == null || (
+      try(var.phase_budget.limit > 0, false) &&
+      can(regex("^\\d{4}-\\d{2}-\\d{2}$", var.phase_budget.start_date)) &&
+      can(regex("^\\d{4}-\\d{2}-\\d{2}$", var.phase_budget.end_date)) &&
+      # Terraform no compara cadenas con ">": AAAAMMDD como número.
+      try(tonumber(replace(var.phase_budget.end_date, "-", "")) > tonumber(replace(var.phase_budget.start_date, "-", "")), false)
+    )
+    error_message = "limit > 0 y fechas AAAA-MM-DD con end_date posterior a start_date."
+  }
+}
+
+variable "ephemeral_expires_on" {
+  description = "Caducidad de la capa efímera (etiqueta expires_on). GCP no admite ':' ni mayúsculas en los valores: AAAA-MM-DD (medianoche UTC) o AAAA-MM-DDtHH-MMz (UTC). Vacío = sin etiqueta, y el barrido trata lo efímero como caducado."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ephemeral_expires_on == "" || can(regex("^\\d{4}-\\d{2}-\\d{2}(t\\d{2}-\\d{2}z)?$", var.ephemeral_expires_on))
+    error_message = "AAAA-MM-DD o AAAA-MM-DDtHH-MMz (p. ej., 2026-12-20t18-00z), siempre en UTC."
   }
 }
 
