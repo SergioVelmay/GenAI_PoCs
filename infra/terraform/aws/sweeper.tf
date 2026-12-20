@@ -19,8 +19,9 @@
 # gratuita de Lambda (400.000 GB-s); Scheduler (14 M invocaciones) y SNS, también. Es capa base.
 
 locals {
-  sweeper     = var.sweeper_enabled ? 1 : 0
-  sweeper_zip = coalesce(var.sweeper_lambda_zip, "${path.module}/../../../services/cloud_sweeper/build/lambda.zip")
+  sweeper              = var.sweeper_enabled ? 1 : 0
+  sweeper_zip          = coalesce(var.sweeper_lambda_zip, "${path.module}/../../../services/cloud_sweeper/build/lambda.zip")
+  sweeper_content_hash = "${trimsuffix(local.sweeper_zip, ".zip")}.content.sha256"
   # Lo que el adaptador sabe borrar (cloud_sweeper/aws.py, _DELETERS): la política IAM lo permite
   # solo sobre recursos con layer = ephemeral. Un tipo nuevo se añade en los dos sitios.
   sweeper_delete_actions = [
@@ -109,8 +110,10 @@ resource "aws_lambda_function" "sweeper" {
   architectures = ["arm64"] # Graviton: ~20 % más barato por GB-s; el paquete es Python puro
   handler       = "cloud_sweeper.aws.handler"
   filename      = local.sweeper_zip
-  # Sin el zip (CI, terraform test) no hay huella; el apply real exige haberlo construido.
-  source_code_hash = fileexists(local.sweeper_zip) ? filebase64sha256(local.sweeper_zip) : null
+  # Huella del contenido y no del zip (build_lambda.py): los bytes comprimidos cambian con la zlib
+  # de quien construye, y la Lambda se volvería a subir en cada plan de la CI. Sin el zip
+  # (terraform test) no hay huella; el apply exige haberlo construido.
+  source_code_hash = fileexists(local.sweeper_content_hash) ? trimspace(file(local.sweeper_content_hash)) : null
   memory_size      = 256
   # Hasta 3 pasadas de borrado con 60 s entre ellas (sweep.py) más las llamadas a las APIs.
   timeout = 300

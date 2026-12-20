@@ -320,7 +320,10 @@ fija `TF_VAR_sweeper_enabled` y construye el zip antes de cada plan, y el zip pa
 Windows y en Linux: fuera `bin/` (lanzadores `.exe` con la ruta del Python local) y los `RECORD`;
 todas las dependencias con la versión de `uv.lock`, no solo `httpx` y `boto3` (el zip desplegado
 llevaba `anyio` 4.16.0 frente a la 4.15.1 del candado), y las entradas ordenadas por su ruta en
-texto (ordenar objetos `Path` no distingue mayúsculas en Windows y sí en Linux).
+texto (ordenar objetos `Path` no distingue mayúsculas en Windows y sí en Linux). Aun así, los bytes
+comprimidos dependen de la zlib de quien construye (zlib-ng en el Python del portátil, zlib en la
+CI): `source_code_hash` es la huella del **contenido** (nombre y SHA-256 de cada fichero,
+`build/lambda.content.sha256`), no la del zip.
 El mismo `terraform.tfvars` local lo carga también `terraform test`: los tests se pasan sin él, como
 en la CI.
 

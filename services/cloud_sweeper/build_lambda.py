@@ -6,15 +6,17 @@ Deja `services/cloud_sweeper/build/lambda.zip` (ignorado por Git), que es el que
 `infra/terraform/aws/sweeper.tf`. Lleva `cloud_sweeper` y solo lo que necesita en AWS: `httpx`
 (lo importa el runner) y `boto3`, con las versiones de `uv.lock` para no depender del boto3 que
 traiga el runtime. Ni `azure-*` ni `genaipocs_core`. Las ruedas son de Linux arm64 (Graviton) y
-Python 3.12, el runtime de la Lambda. El zip es reproducible en Windows y en Linux: mismo código
-y versiones, misma huella, y Terraform no lo vuelve a subir si nada cambia. Por eso deja fuera lo
-que depende del equipo que lo construye: `bin/` (lanzadores con la ruta del Python local) y los
-`RECORD`, que llevan sus huellas. Solo usa la biblioteca estándar y `uv`: la CI lo ejecuta sin
-instalar el proyecto (`.github/workflows/terraform-aws.yml`).
+Python 3.12, el runtime de la Lambda. El contenido es reproducible en Windows y en Linux: mismo
+código y versiones, misma huella de contenido (`build/lambda.content.sha256`), que Terraform usa
+para no volver a subir la Lambda si nada cambia. Por eso deja fuera lo que depende del equipo que
+lo construye: `bin/` (lanzadores con la ruta del Python local) y los metadatos del instalador.
+Solo usa la biblioteca estándar y `uv`: la CI lo ejecuta sin instalar el proyecto
+(`.github/workflows/terraform-aws.yml`).
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import shutil
 import subprocess
@@ -26,11 +28,14 @@ APP_DIR = Path(__file__).resolve().parent
 BUILD_DIR = APP_DIR / "build"
 SITE_DIR = BUILD_DIR / "lambda"
 ZIP_PATH = BUILD_DIR / "lambda.zip"
+CONTENT_HASH_PATH = BUILD_DIR / "lambda.content.sha256"
 LOCK_PATH = APP_DIR.parents[1] / "uv.lock"
 PACKAGES = ("httpx", "boto3")
 PLATFORM = "aarch64-manylinux_2_28"
 PYTHON = "3.12"
-FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # fecha fija en el zip: misma entrada, mismos bytes
+FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # fecha fija en el zip
+# Los escribe el instalador y dependen de él y del equipo (huellas, lanzadores), no del paquete.
+INSTALLER_FILES = {"RECORD", "INSTALLER", "REQUESTED", "direct_url.json"}
 
 
 def locked_versions() -> list[str]:
@@ -63,7 +68,7 @@ def packaged(path: Path) -> bool:
     return not (
         parts[0] == "bin"
         or "__pycache__" in parts
-        or (parts[0].endswith(".dist-info") and parts[-1] in {"RECORD", "direct_url.json"})
+        or (parts[0].endswith(".dist-info") and parts[-1] in INSTALLER_FILES)
     )
 
 
@@ -103,6 +108,12 @@ def copy_app() -> None:
 
 
 def write_zip() -> str:
+    """Escribe el zip y devuelve la huella de su contenido (base64 del SHA-256).
+
+    La huella es de los nombres y los bytes de cada fichero, no del zip: los bytes comprimidos
+    dependen de la zlib de quien construye (zlib-ng en el Python del portátil, zlib en la CI).
+    Terraform la usa como `source_code_hash`, así que solo sube la Lambda si cambia el contenido.
+    """
     # Orden por la ruta en texto: ordenar objetos Path no distingue mayúsculas en Windows y sí en
     # Linux, y el orden de las entradas cambia los bytes del zip.
     files = sorted(
@@ -110,13 +121,16 @@ def write_zip() -> str:
         for p in SITE_DIR.rglob("*")
         if p.is_file() and packaged(p)
     )
+    content = hashlib.sha256()
     with zipfile.ZipFile(ZIP_PATH, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, path in files:
             info = zipfile.ZipInfo(name, FIXED_TIME)
             info.external_attr = 0o644 << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, path.read_bytes())
-    return hashlib.sha256(ZIP_PATH.read_bytes()).hexdigest()
+            data = path.read_bytes()
+            archive.writestr(info, data)
+            content.update(f"{name}\0{hashlib.sha256(data).hexdigest()}\n".encode())
+    return base64.b64encode(content.digest()).decode()
 
 
 def main() -> int:
@@ -125,9 +139,10 @@ def main() -> int:
     install_dependencies()
     copy_app()
     digest = write_zip()
+    CONTENT_HASH_PATH.write_text(digest + "\n", encoding="utf-8")
     size_mb = ZIP_PATH.stat().st_size / 1_000_000
     where = ZIP_PATH.relative_to(APP_DIR.parents[1]).as_posix()
-    print(f"{where}: {size_mb:.1f} MB, sha256 {digest[:12]}")
+    print(f"{where}: {size_mb:.1f} MB, contenido {digest}")
     # Para comparar con la CI si las huellas no coinciden: qué versiones han entrado.
     print(" ".join(sorted(p.name.removesuffix(".dist-info") for p in SITE_DIR.glob("*.dist-info"))))
     return 0
