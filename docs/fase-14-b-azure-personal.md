@@ -9,7 +9,44 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 |---|---|---|
 | 14 B.1 | `6206d01` | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
 | 14 B.2 | `35bdb35` | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
-| 14 B.3 y 14 B.4 | (este commit) | Imágenes de GHCR comprobadas (plataformas y firma); Foundry por token, Content Safety, Language y Document Intelligence F0, y Cosmos DB en la capa gratuita con 1000 RU/s en el contenedor |
+| 14 B.3 y 14 B.4 | `2af5ed5` | Imágenes de GHCR comprobadas (plataformas y firma); Foundry por token, Content Safety, Language y Document Intelligence F0, y Cosmos DB en la capa gratuita con 1000 RU/s en el contenedor |
+| 14 B.5 (código) | `a22348e` | Terraform de `edge_api` y `retrieval` en Container Apps, en una VNet con service endpoint a Cosmos y collector sidecar. Apagado (`container_apps_enabled = false`): **pendiente de aplicar** en la PR siguiente. Corpus indexado en Cosmos |
+
+## Parte sin coste (PR #42)
+
+Sergio decidió el 20-12-2026 fusionar la parte sin coste de cada fase y dejar lo efímero para
+una PR nueva de la misma fase. Lo que entra en `main` con esta PR coincide con lo aplicado: el
+`plan` de `default.tfvars` no crea ni borra nada.
+
+| Qué queda en `main` | Estado en la suscripción personal | |
+|---|---|---|
+| Estado remoto (`azure-state`) y capa base con dos presupuestos (14 B.1) | Aplicado, capa base | ✅ |
+| Barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con 0,1 GB/día (14 B.2) | Aplicado, capa base | ✅ |
+| Foundry por token, Content Safety, Language y Document Intelligence F0, Cosmos DB en la capa gratuita (14 B.4) | Aplicado, capa base; corpus de conocimiento indexado (116 documentos) | ✅ |
+| Alertas de log (`log_alerts_enabled`) | Apagadas: cobran por evaluación | ✅ |
+| Container Apps de la 14 B.5 (`container_apps_enabled`) | Código con tests de `plan`, **sin aplicar**: pendiente de validar en la nube | ⚠️ |
+
+| `plan` de cierre (`-var-file=default.tfvars`, 20-12-2026) | Resultado | |
+|---|---|---|
+| Recursos a crear o borrar | 0 y 0 | ✅ |
+| Cambios en sitio | 2, conocidos: `AzureWebJobsStorage = ""` del barrido (decisión de la 14 A.9, sin `ignore_changes`) y la capability de full-text de Cosmos (ver 14 B.4) | ⚠️ |
+
+**Coste de la capa base**, medido en Cost Management el 20-12-2026 (el día 20, incompleto: los
+datos llegan con 8–24 h de retraso):
+
+| Día | Coste | Qué |
+|---|---|---|
+| 19-12-2026 | 0,00003 € | Storage del estado y Service Bus Basic |
+| 20-12-2026 (parcial) | 0,0004 € | Storage y Key Vault; Cosmos DB, Log Analytics, Functions y App Configuration a 0 € |
+
+Esperado: < 0,02 €/día con todo lo de la capa base, < 0,60 € al mes frente al presupuesto de 1 €.
+Cosmos DB a 0 € confirma que la capa gratuita se aplica. Falta el día completo (pendiente, abajo).
+
+**Aviso para la 14 A (carpeta principal).** Al fusionar, `versions.tf` trae `backend "azurerm"
+{}`. Antes de cualquier `terraform` del workspace `creditos` en la carpeta principal hay que crear
+allí `infra/terraform/azure/backend_override.tf` (ignorado por Git) con `backend "local" {}`. Sin
+él, Terraform intentaría migrar el estado local de la 14 A al backend remoto de la suscripción
+personal. Detalle en la [14 B.1](#14-b1--capa-base-y-estado-remoto).
 
 ## Arquitectura
 
@@ -162,6 +199,38 @@ API del registro no pide credenciales para leer.
   25 GB gratis para siempre, una cuenta por suscripción. Solo existe con throughput aprovisionado,
   así que la cuenta deja de ser serverless. Las 1000 RU/s van **en el contenedor**: en la base de
   datos (compartidas), Cosmos rechaza el índice vectorial.
+
+### 14 B.5 · Servicios en Container Apps (código, pendiente de aplicar)
+
+- **Qué se despliega** (`container_apps_enabled`): `edge_api` y `retrieval` con la imagen
+  `azure-sha-<7>` de GHCR, fijada por digest. Escalan a cero y llaman a Cosmos (búsqueda híbrida) y
+  a Foundry (embeddings y, con `edge_answer_mode = "generative"`, `/ask/stream`) con la identidad
+  asignada por el sistema. Los servidores MCP pasan a la 14 B.7 (**cambio del plan**): necesitan
+  las App Registrations y `ticketing_api` con PostgreSQL (14 B.8).
+- **Red (decisión de Sergio):** el entorno usa workload profiles (solo el perfil Consumption) en
+  una subred /27 delegada con **service endpoint** de Cosmos DB. La cuenta admite esa subred y la
+  IP de quien despliega. Sin VNet, las IPs de salida de Container Apps cambian y no se pueden fijar
+  en el firewall; el private endpoint cobra además el cargo de gestión del plan dedicado. Coste: el
+  balanceador estándar y las IPs públicas del entorno (~0,04 €/h según la página de precios), así
+  que es efímero.
+- **Entrada:** HTTPS de Container Apps, limitada a `container_apps_allowed_cidrs` hasta Front Door
+  + WAF (14 B.9). El edge confía en `X-Forwarded-For` solo desde la subred (Envoy):
+  `--forwarded-allow-ips 10.40.0.0/27`.
+- **Telemetría:** collector OTLP como sidecar con `--config=env:OTELCOL_CONFIG` (la misma
+  `infra/otel/collector-azure.yaml`, sin volúmenes) y el rol *Monitoring Metrics Publisher*.
+- **Imágenes por nube:** las de GHCR no traían ningún SDK de nube (`uv sync --package <servicio>`
+  sin extras). La coordinadora añadió extras `azure`, `aws` y `gcp` y una variante por nube
+  (PR #48): `genaipocs-edge-api:azure-sha-07dc61c`.
+
+```bash
+# Corpus de conocimiento en Cosmos DB (una vez; el ledger sigue en el PostgreSQL local)
+docker compose up -d
+export INDEXER__VECTOR_STORE=cosmos INDEXER__EMBEDDINGS=azure COSMOS__EMULATOR=false \
+  COSMOS__ENDPOINT=<output cosmos.endpoint> AZURE_OPENAI__ENDPOINT=<output azure_openai_endpoint>
+uv run python -m indexer.forget_ledger cosmos   # el ledger recordaba la ingesta en el emulador
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python -m indexer.worker                  # Ctrl+C con la cola vacía
+```
 
 ## 2. Resultados
 
@@ -328,6 +397,20 @@ terminar):
 | `text_es`, `reembolso` | (singular de «reembolsos») | No | ⚠️ |
 | `text_en`, `refunds` y `cancel` | «Refund request for a cancelled event» | Sí | ✅ |
 
+### 14 B.5 (medido el 20-12-2026, sin aplicar)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Indexado en Cosmos | 116 documentos, 131 chunks, embeddings de Foundry | 30 s | Cola y DLQ vacías | ✅ |
+| Limitación de Cosmos | 3 respuestas `429` (subestado 3200) a 1000 RU/s | — | Reintentadas por el worker: 0 en la DLQ | ⚠️ |
+| Retrieval en local contra Cosmos | `POST /search/hybrid` «¿Cómo pido un reembolso de una entrada?» | — | 3 políticas de reembolso en español (RRF del motor) | ✅ |
+| `terraform test` | 5 runs nuevos (`container_apps.tftest.hcl`); 74 en el módulo | — | `Success! 74 passed, 0 failed` | ✅ |
+| `plan` con las imágenes `azure-sha-07dc61c` | 11 a crear, 3 en sitio (Cosmos solo añade la regla de la subred) | — | Sin aplicar: la PR #42 se fusiona sin coste | ⚠️ |
+
+**Qué pasó con `identity_id`:** el test nuevo comparte el entorno con los workers de la 10.6 y
+el `plan` falló con `expected template.0.custom_scale_rule.0.identity_id to be one of ["System"],
+got system`. azurerm 5.x cambió el valor; corregido en `queue_workers.tf`.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
@@ -395,7 +478,10 @@ con el barrido, App Configuration, Key Vault y la observabilidad, < 0,02 €/dí
 vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope.
 Desde la 14 B.4, Cosmos DB: si aparece throughput facturado, la capa gratuita no se está aplicando.
 Por decidir: quitar `cosmos_full_text_preview` en la suscripción personal (el `plan` lo propone
-siempre y el full-text en español funciona sin ella). Lo que necesite
+siempre y el full-text en español funciona sin ella). La 14 B.5 se aplica en la PR siguiente:
+medir el arranque en frío desde cero réplicas, `/ask` y `/ask/stream` (tiempo hasta el primer
+trozo), el `429` anónimo con un `X-Forwarded-For` falso, la traza en App Insights por el sidecar y
+el coste real del balanceador y las IPs del entorno; destruirlo al cerrar la sesión. Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
 
 ## 6. Preguntas y respuestas
