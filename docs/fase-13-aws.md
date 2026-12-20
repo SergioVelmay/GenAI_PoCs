@@ -304,6 +304,11 @@ test del resumen del plan (5/5) en verde.
 | Invocación manual en simulacro | `apply = false`, gasto 0 %, 11 recursos con motivo `base`, 0 a borrar, 0 rechazados | ✅ |
 | Duración de la invocación | 6,1 s, 88 MB de 256 MB | ✅ |
 | Etiquetas de asignación de costes (`list-cost-allocation-tags`) | `Linked account doesn't have access to cost allocation tags` | ❌ |
+| Primer plan de la CI con el barrido | 0 a crear, 1 a cambiar, **11 a borrar** (sin `sweeper_enabled` ni zip en la CI) | ❌ |
+| Huella del zip, local → CI (mismas versiones) | `009b049a…` → `e0d91309…`: distinta (zlib-ng frente a zlib) | ❌ |
+| Huella del contenido, local → CI | `k8v8AUMR…` → `k8v8AUMR…`: la misma | ✅ |
+| `apply` del arreglo | 0 creados, 1 cambiado (código de la Lambda), 1 borrado (presupuesto `base`) | ✅ |
+| Plan local y de la CI tras el arreglo ([run 50663761915](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/50663761915)) | `No changes. Your infrastructure matches the configuration.` | ✅ |
 
 **Qué pasó con las etiquetas de costes.** La cuenta de la nueva experiencia es miembro de una
 organización que gestiona AWS, y las etiquetas de asignación de costes solo las activa la cuenta
