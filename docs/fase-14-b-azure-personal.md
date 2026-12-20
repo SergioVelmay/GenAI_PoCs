@@ -15,7 +15,8 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 ## Parte sin coste (PR #42)
 
 Sergio decidió el 20-12-2026 fusionar la parte sin coste de cada fase y dejar lo efímero para
-una PR nueva de la misma fase. Lo que entra en `main` con esta PR coincide con lo aplicado: el
+una PR nueva de la misma fase. Fusionada el 20-12-2026 (`6c3dc34`); la fase sigue en la rama
+`fase/14-b` con una PR nueva desde la 14 B.5. Lo que entra en `main` con esta PR coincide con lo aplicado: el
 `plan` de `default.tfvars` no crea ni borra nada.
 
 | Qué queda en `main` | Estado en la suscripción personal | |
