@@ -226,6 +226,17 @@ tráfico, quedan en céntimos). Se mide en Cost Explorer a las 24 h.
 | `apply` del presupuesto | 0 creados, 2 cambiados en su sitio (`monthly` 28,57 $ → 35,16 $; `base` solo marca sus avisos como sensibles), 0 borrados | ✅ |
 | Environment `aws-apply` | Revisor obligatorio (Sergio) y solo la rama `main` | ✅ |
 | Secretos | 3 en el repositorio y 1 en el environment, creados desde los outputs sin mostrarlos | ✅ |
+| Primer plan en la PR #40 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | ❌ |
+| `apply` del arreglo (`sub` inmutable) | 0 creados, 2 cambiados en su sitio (confianza de los dos roles), 0 borrados | ✅ |
+| Plan en la PR #40, relanzado ([run 50603345208](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/50603345208)) | Rol de plan asumido; `No changes. Your infrastructure matches the configuration.` en 10 s | ✅ |
+| Log público del plan | 0 IDs de cuenta, 0 nombres del bucket; correo, ARN y token como `***` | ✅ |
+
+**Qué pasó con el primer plan.** El repositorio ya emitía el `sub` **inmutable** de GitHub
+(`use_immutable_subject`, visible con `gh api repos/<dueño>/<repo>/actions/oidc/customization/sub`):
+`repo:SergioVelmay@42042494/GenAI_PoCs@1405357932:pull_request`. Los roles esperaban el formato
+clásico, `repo:SergioVelmay/GenAI_PoCs:pull_request`, y STS rechazó el token. El arreglo
+(`d477f78`) construye el `sub` con los IDs; antes de escribir una condición de `sub`, hay que mirar
+qué formato emite el repositorio.
 
 **Qué pasó con el simulador.** La cuenta de la nueva experiencia está dentro de una organización
 que gestiona AWS, y el simulador no evalúa bien sus políticas de control: deniega `s3:GetObject`
