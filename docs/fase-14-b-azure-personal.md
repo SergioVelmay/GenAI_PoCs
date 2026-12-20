@@ -7,7 +7,8 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 
 | Subfase | Commit | Qué |
 |---|---|---|
-| 14 B.1 | (este commit) | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
+| 14 B.1 | `6206d01` | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
+| 14 B.2 | (este commit) | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
 
 ## Arquitectura
 
@@ -17,6 +18,10 @@ flowchart LR
   Dev -->|"plan y apply"| RG["Grupo del proyecto"]
   ST -.->|"un blob por módulo y workspace"| RG
   RG --> B10["Presupuesto de la fase"]
+  RG --> SWP["Barrido (Functions Flex, cada hora)"]
+  SWP -.->|"lee el gasto"| B10
+  SWP -.->|"lee el flag sweeper-apply"| APPCS["App Configuration Free"]
+  SWP -->|"logs con Entra ID"| APPI["App Insights y Log Analytics (0,1 GB/día)"]
   SUB["Suscripción personal"] --> B1["Presupuesto de la capa base"]
   B1 -.->|"layer = base"| RG
   B1 -.->|"layer = base"| ST
@@ -29,8 +34,9 @@ flowchart LR
 | Resource providers que registra el proveedor | `infra/terraform/azure/versions.tf` (`resource_providers_to_register`) |
 | Presupuesto de la fase (10 €, lo lee el barrido) | `azurerm_consumption_budget_resource_group.monthly` en `infra/terraform/azure/main.tf` |
 | Presupuesto de la capa base (1 €, `layer = base` en la suscripción) | `azurerm_consumption_budget_subscription.base` en `infra/terraform/azure/main.tf` |
-| Variables de la 14 B (suscripción, correo, instancia `002`, flags) | `infra/terraform/azure/terraform.tfvars` y `infra/terraform/azure-state/terraform.tfvars` (ignorados por Git) |
-| Tests simulados | `infra/terraform/azure-state/tests/state.tftest.hcl` e `infra/terraform/azure/tests/workspace.tftest.hcl` |
+| Variables de la 14 B (suscripción, correo, instancia `002`, flags) | `infra/terraform/azure/default.tfvars` (`-var-file`, desde la 14 B.2) y `infra/terraform/azure-state/terraform.tfvars` (ignorados por Git) |
+| Barrido, App Configuration y observabilidad | `sweeper.tf`, `app_config.tf` y `observability.tf` (de la 14 A; en la 14 B.2, `log_alerts_enabled`) |
+| Tests simulados | `infra/terraform/azure-state/tests/state.tftest.hcl` e `infra/terraform/azure/tests/{workspace,log_alerts}.tftest.hcl` |
 
 ## 1. Qué se construye
 
@@ -87,6 +93,44 @@ así que la 14 A no cambia.
 (otra suscripción): `az servicebus namespace exists --name sb-genaipocs-dev-swc-001` devuelve
 `NameInUse`. Como dice la regla del repo, se sube la instancia en todos los recursos, no solo en el
 que choca.
+
+### 14 B.2 · Red de seguridad, configuración y observabilidad
+
+Todo es código de la 14 A (`sweeper.tf`, `app_config.tf`, `observability.tf`); la 14 B.2 lo
+enciende en la suscripción personal como **capa base** (`layer = base`), sin tocar el núcleo del
+barrido (`config.py` y `policy.py` son comunes a las tres nubes desde la PR #46).
+
+- **Barrido en simulacro** (`sweeper_enabled = true`, `sweeper_apply = false`): Function App Flex
+  Consumption con identidad propia y un rol que solo lee y borra en el grupo. El modo borrado lo
+  decide el feature flag `sweeper-apply` de App Configuration, que se cambia sin redesplegar.
+- **App Configuration Free + Key Vault** (`app_config_enabled = true`): las claves de la
+  infraestructura las publica Terraform; los secretos irán en Key Vault cuando haga falta alguno.
+- **Observabilidad con tope** (`observability_enabled = true`, `observability_daily_cap_gb =
+  0.1`): 3 GB al mes como mucho, por debajo de los 5 GB gratis de la cuenta de facturación.
+- **Alertas de log apagadas** (`log_alerts_enabled`, nuevo, `false` por defecto): las dos reglas
+  KQL cobran por evaluación aunque no haya tráfico (0,46 €/mes cada una a 15 min, medido en la
+  14 A). Se encienden solo en las sesiones con carga. El workspace, App Insights y el action group
+  no cuestan en reposo y se quedan.
+- **`default.tfvars` en lugar de `terraform.tfvars`:** `terraform test` carga `terraform.tfvars`
+  si existe, y con la instancia `002` y los flags encendidos fallaban 9 tests en local (en la CI
+  pasaban, porque allí no está). Ahora sigue la regla de la 14 A.1, un `<workspace>.tfvars` por
+  workspace (`default` = suscripción personal) y el `plan` con `-var-file=default.tfvars`.
+
+```bash
+export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs"
+cd infra/terraform/azure
+terraform plan -var-file=default.tfvars -out=b2.tfplan   # leer el plan; después, aparte (regla 7):
+terraform apply b2.tfplan
+# paquete con dependencias para Linux, sin compilación remota (como en la 14 A.9)
+uv pip install --target .tmp/sweeper-pkg/.python_packages/lib/site-packages \
+  --python-platform x86_64-manylinux_2_28 --python-version 3.12 --only-binary :all: \
+  "azure-functions>=1.25,<2" "azure-identity>=1.19" "httpx>=0.27"
+# + function_app.py, host.json y src/cloud_sweeper en la raíz del zip
+az functionapp deployment source config-zip -g rg-genaipocs-dev -n func-swp-genaipocs-dev-swc-002 \
+  --src .tmp/sweeper.zip --build-remote false
+# lanzarlo a mano: POST https://<host>/admin/functions/sweep con la clave maestra (x-functions-key);
+# el host de Flex lleva un sufijo propio: az resource show ... --query properties.defaultHostName
+```
 
 ## 2. Resultados
 
@@ -147,6 +191,38 @@ az account get-access-token --query accessToken -o tsv | python -c "import sys,j
 Gasto de los dos presupuestos: 0,00 € (`az consumption budget list`). El coste real se mira en
 Cost Management a las 24 h.
 
+### 14 B.2 (medido el 20-12-2026)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| `plan` | 29 a crear, 0 cambios, 0 bajas; nada con `layer = ephemeral` | 27 s | — | ✅ |
+| `apply` | Barrido (Function App, plan FC1, Storage, identidad, rol propio, 7 roles), App Configuration Free con 7 claves y el flag, Key Vault, Log Analytics, App Insights y action group | 198 s | `Apply complete! Resources: 29 added` | ✅ |
+| Paquete del barrido | Construido en local para Linux (25 MB, zip de 7,6 MB); importa y registra la función `sweep` | — | — | ✅ |
+| Despliegue (`config-zip`) | Sin compilación remota | 81 s | Función `sweep` indexada | ✅ |
+| Ejecución a mano | `POST /admin/functions/sweep` | 3,7 s | `202`; en el log, simulacro con el flag y 11 recursos de la capa base | ✅ |
+| `plan` de comprobación | `AzureWebJobsStorage = null` en sitio | — | ⚠️ El de la 14 A: en la app está vacío (como debe); no se aplica |
+
+**Qué dejó el barrido en Log Analytics** (`AppTraces`, consulta con `az rest` a la API de Log
+Analytics: `az monitor log-analytics query` pide instalar una extensión):
+
+```text
+sweeper {"apply": false, "apply_source": "flag", "budget_exceeded": false, "spend_ratio": 0.0,
+         "reasons": {"base": 11}, "to_delete": [], "deleted": [], "refused": {}}
+Executed 'Functions.sweep' (Succeeded, Duration=3741ms)
+```
+
+| Comprobación | Antes (14 B.1) | Ahora | |
+|---|---|---|---|
+| Recursos de la capa base que ve el barrido en el grupo | 2 | 11: los 2 de la 14 B.1 y 9 nuevos (roles, claves y el flag no son recursos del grupo) | ✅ |
+| Quién decide el modo borrado | `SWEEPER__APPLY` (variable) | Flag `sweeper-apply` (`apply_source: flag`) | ✅ |
+| Ingesta de una ejecución (con el arranque en frío) | — | 83 KB en 89 filas; 10 KB son logs HTTP del SDK de Azure | ✅ |
+| Previsión de ingesta del barrido | — | ~2 MB/día (24 ejecuciones), < 0,1 GB/mes | ✅ |
+
+**Qué pasó con el host:** en Flex Consumption, `az functionapp show --query defaultHostName`
+devuelve vacío y el primer `curl` acabó en `Could not resolve host`. El nombre está en
+`properties.defaultHostName` del recurso (`az resource show`) y lleva un sufijo único tras el
+nombre de la app.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
@@ -156,6 +232,9 @@ Cost Management a las 24 h.
 | Versiones del estado | Versionado de Blob | Versionado de S3 | Versionado de objetos | — |
 | Registro de servicios | Resource providers (5.x: explícitos) | No hace falta | APIs por proyecto (`google_project_service`) | En el proveedor o como recurso |
 | Presupuesto por etiqueta | `filter.tag` en el presupuesto de la suscripción | `cost_filter` por etiqueta de asignación de costes | `labels` en el filtro del presupuesto | Un recurso por nube |
+| Barrido de costes | Functions Flex con temporizador | Lambda con EventBridge Scheduler | Cloud Run functions con Cloud Scheduler | `cloud_sweeper` (`SWEEPER__CLOUD`) |
+| Configuración y secretos | App Configuration Free + Key Vault | Parameter Store / AppConfig + Secrets Manager | Parameter Manager + Secret Manager | — |
+| Tope de logs | `daily_quota_gb` del workspace | Sin tope de ingesta: retención y filtros de suscripción | Exclusiones y cuota del bucket de logs | — |
 | MFA para escribir | Obligatoria en ARM (cuenta Microsoft: verificación en dos pasos) | Solo si la política de IAM la exige (`aws:MultiFactorAuthPresent`) | Según la cuenta de Google | — |
 
 ## 4. Decisiones y límites
@@ -176,13 +255,25 @@ Cost Management a las 24 h.
   fase (90 %). Si la capa base pasara de 1 €, se decide a mano qué pasa a efímero.
 - **Los presupuestos van por mes natural:** el tope de 10 € es por fase, pero el presupuesto se
   reinicia cada mes. Si la fase dura dos meses, la suma de los dos se lleva en este doc.
+- **Alertas de log fuera de la capa base (14 B.2):** son lo único de la observabilidad que cobra en
+  reposo (0,92 €/mes las dos), casi todo el presupuesto de 1 € de la capa base. Límite: entre
+  sesiones no hay alertas de coste de LLM ni de errores; las cubren el presupuesto de la fase y el
+  barrido, con 8–24 h de retraso.
+- **Paquete del barrido construido en local (14 B.2):** igual que en la 14 A; la 14 A propuso
+  hacerlo en la CI en la 14 B. Se deja para la subfase de Functions (14 B.6), junto con el paquete
+  de la revisión: un workflow solo de Azure que construya los dos zips.
+- **El `AzureWebJobsStorage` del `plan` no se aplica:** el cambio en sitio es el de la 14 A (la API
+  descarta el ajuste vacío). Aplicarlo no rompe nada; se aplicará con el siguiente cambio real del
+  barrido.
 - **Cuenta Microsoft personal con MFA propia:** el inicio de sesión con código de dispositivo, en
   una ventana privada, fuerza el segundo factor. Las fases 13 y 15 no lo necesitan (otras nubes),
   pero sí cualquier cuenta personal de Azure.
 
 ## 5. Pendiente con coste
 
-Coste real de la capa base en Cost Management a las 24 h (esperado: < 0,01 €/día). Lo que necesite
+Coste real de la capa base en Cost Management a las 24 h (esperado: < 0,01 €/día; desde la 14 B.2,
+con el barrido, App Configuration, Key Vault y la observabilidad, < 0,02 €/día). En la 14 A no se
+vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope. Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
 
 ## 6. Preguntas y respuestas

@@ -1,5 +1,5 @@
-# Cierre de la 14 A: frecuencia de las alertas de log (cobran por evaluación). Plan simulado, sin
-# credenciales, red ni coste.
+# Cierre de la 14 A: frecuencia de las alertas de log (cobran por evaluación); 14 B.2: detrás de
+# su propio interruptor. Plan simulado, sin credenciales, red ni coste.
 #
 #   terraform test   (en infra/terraform/azure; lo ejecuta la CI)
 
@@ -33,6 +33,38 @@ variables {
   subscription_id       = "00000000-0000-0000-0000-000000000003"
   budget_email          = "alertas@genaipocs.example"
   observability_enabled = true
+  log_alerts_enabled    = true
+}
+
+run "alerts_off_by_default_with_observability_on" {
+  command = plan
+
+  variables {
+    log_alerts_enabled = false
+  }
+
+  assert {
+    condition     = length(azurerm_monitor_scheduled_query_rules_alert_v2.llm_cost_runaway) == 0 && length(azurerm_monitor_scheduled_query_rules_alert_v2.llm_error_burn) == 0
+    error_message = "Sin log_alerts_enabled no hay reglas de log: cobran por evaluación aunque no haya tráfico."
+  }
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.main) == 1 && length(azurerm_application_insights.main) == 1 && length(azurerm_monitor_action_group.oncall) == 1
+    error_message = "Workspace, Application Insights y action group siguen con observability_enabled (no cuestan en reposo)."
+  }
+}
+
+run "alerts_need_observability" {
+  command = plan
+
+  variables {
+    observability_enabled = false
+  }
+
+  assert {
+    condition     = length(azurerm_monitor_scheduled_query_rules_alert_v2.llm_cost_runaway) == 0
+    error_message = "Las alertas leen Application Insights: sin observabilidad no se crean."
+  }
 }
 
 run "alerts_every_15_minutes_by_default" {

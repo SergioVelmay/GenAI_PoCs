@@ -445,6 +445,12 @@ variable "observability_daily_cap_gb" {
   default     = 0.5
 }
 
+variable "log_alerts_enabled" {
+  description = "14 B.2: alertas de log (consultas programadas) de observability.tf. Cobran por evaluación aunque no haya datos (~0,46 €/mes por regla a PT15M), así que van apagadas por defecto y se encienden solo en las sesiones con tráfico. Necesita observability_enabled."
+  type        = bool
+  default     = false
+}
+
 variable "log_alert_evaluation_frequency" {
   description = "Frecuencia de evaluación de las alertas de log (cobran por evaluación): PT15M = 0,46 €/mes por regla, PT5M = 1,37 € (precios de Azure en euros, 13-12-2026). Como mucho la ventana más corta (PT15M)."
   type        = string
