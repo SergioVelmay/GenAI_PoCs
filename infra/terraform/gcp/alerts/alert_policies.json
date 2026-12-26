@@ -504,7 +504,7 @@
       "alert_rule": "DistributionDrift",
       "query": "(sum((clamp_min(((sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[1d])) / scalar(sum(increase(genaipocs_cases_triaged_total[1d])))) or (sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_cases_triaged_total[7d] offset 1d)))) * 0), 0.0001) - clamp_min(((sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_cases_triaged_total[7d] offset 1d)))) or (sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[1d])) / scalar(sum(increase(genaipocs_cases_triaged_total[1d])))) * 0), 0.0001)) * ln(clamp_min(((sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[1d])) / scalar(sum(increase(genaipocs_cases_triaged_total[1d])))) or (sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_cases_triaged_total[7d] offset 1d)))) * 0), 0.0001) / clamp_min(((sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_cases_triaged_total[7d] offset 1d)))) or (sum by (genaipocs_case_intent)(increase(genaipocs_cases_triaged_total[1d])) / scalar(sum(increase(genaipocs_cases_triaged_total[1d])))) * 0), 0.0001)))) > 0.25 and on() sum(increase(genaipocs_cases_triaged_total[1d])) >= 200",
       "duration": "0s",
-      "evaluation_interval": "300s",
+      "evaluation_interval": "3600s",
       "severity": "WARNING",
       "labels": {
         "severity": "ticket",
@@ -520,7 +520,7 @@
       "alert_rule": "DistributionDrift",
       "query": "(sum((clamp_min(((sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[1d])) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[1d])))) or (sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)))) * 0), 0.0001) - clamp_min(((sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)))) or (sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[1d])) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[1d])))) * 0), 0.0001)) * ln(clamp_min(((sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[1d])) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[1d])))) or (sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)))) * 0), 0.0001) / clamp_min(((sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[7d] offset 1d)))) or (sum by (gen_ai_tool_name)(increase(gen_ai_execute_tool_duration_seconds_count[1d])) / scalar(sum(increase(gen_ai_execute_tool_duration_seconds_count[1d])))) * 0), 0.0001)))) > 0.25 and on() sum(increase(gen_ai_execute_tool_duration_seconds_count[1d])) >= 200",
       "duration": "0s",
-      "evaluation_interval": "300s",
+      "evaluation_interval": "3600s",
       "severity": "WARNING",
       "labels": {
         "severity": "ticket",
@@ -536,7 +536,7 @@
       "alert_rule": "DistributionDrift",
       "query": "(sum((clamp_min(((sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[1d])) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[1d])))) or (sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)))) * 0), 0.0001) - clamp_min(((sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)))) or (sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[1d])) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[1d])))) * 0), 0.0001)) * ln(clamp_min(((sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[1d])) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[1d])))) or (sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)))) * 0), 0.0001) / clamp_min(((sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[7d] offset 1d)))) or (sum by (genaipocs_eval_resolution)(increase(genaipocs_eval_agent_verdicts_total[1d])) / scalar(sum(increase(genaipocs_eval_agent_verdicts_total[1d])))) * 0), 0.0001)))) > 0.25 and on() sum(increase(genaipocs_eval_agent_verdicts_total[1d])) >= 50",
       "duration": "0s",
-      "evaluation_interval": "300s",
+      "evaluation_interval": "3600s",
       "severity": "WARNING",
       "labels": {
         "severity": "ticket",

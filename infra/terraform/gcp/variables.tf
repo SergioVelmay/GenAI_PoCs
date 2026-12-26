@@ -849,9 +849,14 @@ variable "retrieval_image" {
 }
 
 variable "collector_image" {
-  description = "Imagen del collector de OpenTelemetry (contrib) para el sidecar, fijada por digest."
+  description = "Imagen del collector de OpenTelemetry (contrib) para el sidecar, fijada por digest. De GHCR: Cloud Run no mezcla imágenes de ghcr.io con las de otros registros en un servicio."
   type        = string
-  default     = "otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+  default     = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+
+  validation {
+    condition     = can(regex("^ghcr\\.io/.+@sha256:[0-9a-f]{64}$", var.collector_image))
+    error_message = "collector_image debe venir de GHCR (como las imágenes de los servicios) y fijada por digest."
+  }
 }
 
 variable "services_max_instances" {

@@ -32,6 +32,11 @@ variables {
 run "off_by_default" {
   command = plan
 
+  # Explícito: `terraform test` también carga el terraform.tfvars local, que puede tenerlo activo.
+  variables {
+    retrieval_enabled = false
+  }
+
   assert {
     condition     = length(google_cloud_run_v2_service.retrieval) == 0
     error_message = "El retrieval debe estar apagado por defecto (la CI no crea nada)."
@@ -44,6 +49,7 @@ run "needs_an_image" {
   variables {
     retrieval_enabled = true
     firestore_enabled = true
+    retrieval_image   = ""
   }
 
   assert {
@@ -149,4 +155,18 @@ run "collector_sidecar_with_observability" {
     condition     = contains([for v in google_cloud_run_v2_service.retrieval[0].template[0].containers[0].env : v.value if v.name == "TELEMETRY__OTLP_ENDPOINT"], "http://127.0.0.1:4318")
     error_message = "La aplicación manda OTLP al sidecar por 127.0.0.1."
   }
+}
+
+run "collector_from_another_registry_is_rejected" {
+  command = plan
+
+  variables {
+    retrieval_enabled     = true
+    firestore_enabled     = true
+    observability_enabled = true
+    retrieval_image       = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    collector_image       = "otel/opentelemetry-collector-contrib:0.167.0@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  }
+
+  expect_failures = [var.collector_image]
 }

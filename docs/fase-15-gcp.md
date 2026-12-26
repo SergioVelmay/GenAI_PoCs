@@ -386,6 +386,19 @@ confía en `127.0.0.1`. Antes de dar el edge por bueno:
 | `terraform test` de los servicios | 6 en verde: apagado por defecto, sin imagen no hay servicio, etiqueta sin digest rechazada, sin Firestore falla, escala a cero con Firestore y Gemini en `eu`, sidecar con observabilidad | ✅ |
 | Collector 0.167.0 con la configuración por variable (`validate --config=env:`) | Válida; control con un receptor inexistente: falla | ✅ |
 
+### Primer `apply` (26-12-2026): dos rechazos
+
+El `plan` traía 44 altas, sin cambios ni borrados. El `apply` creó 39 y la API rechazó 5: el
+retrieval, su permiso de invocación (depende de él) y 3 alertas.
+
+| Qué pasó | Causa | Arreglo | |
+|---|---|---|---|
+| `Mixing ghcr.io container images with images from other registries… is not supported` | El retrieval venía de GHCR y el collector de Docker Hub: Cloud Run no mezcla registros en un servicio con imágenes de ghcr.io | Collector desde GHCR, la réplica oficial del contrib (`ghcr.io/open-telemetry/opentelemetry-collector-releases/…:0.167.0`, el mismo digest); `collector_image` exige GHCR y un test lo comprueba | ✅ |
+| `Evaluation interval must be at least 1h for a lookback window of 8d, but the evaluation interval is 5m` | Las 3 alertas `DistributionDrift` miran 8 días (7 d con 1 d de desfase) y el generador solo tenía dos escalones: 60 s y 300 s | Tercer escalón en `cloud_monitoring.py` (hasta 25 h: 60 s; hasta 7 d: 300 s; más: 3.600 s), con un test de los tres bordes; `alert_policies.json` regenerado: solo cambian esas 3 | ✅ |
+
+Las otras 33 alertas, el canal de guardia, la retención y exclusiones de logs y los permisos del
+collector quedaron creados en ese primer `apply`.
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |

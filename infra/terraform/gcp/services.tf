@@ -11,7 +11,8 @@
 # directamente y por digest; solo hay registro propio donde el servicio lo exige. Cloud Run admite
 # imágenes públicas de GHCR y las guarda en caché hasta 1 h; Google recomienda un repositorio remoto
 # de Artifact Registry por disponibilidad, pero en un laboratorio pesan más su almacenamiento y su
-# limpieza.
+# limpieza. El collector también sale de GHCR (el contrib oficial, mismo digest que en Docker Hub):
+# Cloud Run rechaza un servicio que mezcla imágenes de ghcr.io con las de otro registro (15.4).
 #
 # Observabilidad desde el primer cómputo: con `observability_enabled`, cada servicio lleva el
 # collector de infra/otel/collector-gcp.yaml como sidecar (la configuración viaja en una variable
