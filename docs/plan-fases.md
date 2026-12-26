@@ -609,6 +609,12 @@ efímero y con un máximo de 10 € ([presupuesto](#presupuesto-despliegues)).
 
 ## Ideas aparcadas (sin fase asignada)
 
+- **13 B, AWS con la cuenta en el plan Paid** (aparcada en la 13.4, 26-12-2026): el plan Free excluye
+  las ofertas de Marketplace y todos los Claude de Bedrock dan 403 (`agreementAvailability`
+  `NOT_AVAILABLE`), así que la 13 sigue sin Claude (Nova 2 Lite y un juez de otra familia). La 13 B
+  pasaría la cuenta a Paid para tener Claude 5.5 (Haiku de *strong* y Sonnet de juez). El crédito
+  que quede se aplica a las facturas, pero se pierde el tope duro del plan Free: el gasto ya no se
+  para solo al agotar el crédito. El soporte de Claude 5 en `bedrock.py` y LiteLLM ya está hecho.
 - **Tool de compra** con `Idempotency-Key` y aprobación humana: propuesta en la 6, aplazada a la 8 y
   luego a la 9, que no la hizo. Es trabajo local, no de nube.
 - **Golden dataset más difícil** (fase 5): Hit@5 está saturado; faltan preguntas sintetizadas con LLM

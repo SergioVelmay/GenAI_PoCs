@@ -469,6 +469,15 @@ class GcpVectorSearchSettings(BaseModel):
     location: str = ""
 
 
+class GcpFirestoreSettings(BaseModel):
+    """Firestore como base vectorial sin coste de la capa base de GCP (15.3)."""
+
+    # La base `(default)` es la única con capa gratuita (una por proyecto); la crea Terraform
+    # (`firestore.tf`, `firestore_enabled`) con el índice vectorial de la colección.
+    database: str = "(default)"
+    collection: str = "knowledge"
+
+
 class GcpRankingSettings(BaseModel):
     """Ranking API (Agent Search, API Discovery Engine) como reranker del carril B (4.G1).
 
@@ -1098,6 +1107,7 @@ class Settings(BaseSettings):
     cosmos: CosmosSettings = CosmosSettings()
     s3_vectors: S3VectorsSettings = S3VectorsSettings()
     gcp_vector_search: GcpVectorSearchSettings = GcpVectorSearchSettings()
+    gcp_firestore: GcpFirestoreSettings = GcpFirestoreSettings()
     gcp_ranking: GcpRankingSettings = GcpRankingSettings()
     gcp_rag_engine: GcpRagEngineSettings = GcpRagEngineSettings()
     gcp_agent_search: GcpAgentSearchSettings = GcpAgentSearchSettings()
