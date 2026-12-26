@@ -460,6 +460,17 @@ class S3VectorsSettings(BaseModel):
     index_name: str = "knowledge"
 
 
+class DynamoDbSettings(BaseModel):
+    """Checkpointer de LangGraph en DynamoDB (13.4): tabla `checkpoints.tf`, bajo demanda."""
+
+    region: str = "eu-north-1"
+    profile: str | None = None
+    table_name: str = "genaipocs-dev-checkpoints"
+    endpoint_url: str | None = None
+    # Caducidad de cada checkpoint (atributo `ttl` de la tabla): 7 días, para que no crezca.
+    ttl_seconds: int = Field(default=604_800, ge=3_600)
+
+
 class GcpVectorSearchSettings(BaseModel):
     """Agent Retrieval (antes Vector Search 2.0): carril B de GCP (3.G2)."""
 
@@ -1106,6 +1117,7 @@ class Settings(BaseSettings):
     azure_search: AzureSearchSettings = AzureSearchSettings()
     cosmos: CosmosSettings = CosmosSettings()
     s3_vectors: S3VectorsSettings = S3VectorsSettings()
+    dynamodb: DynamoDbSettings = DynamoDbSettings()
     gcp_vector_search: GcpVectorSearchSettings = GcpVectorSearchSettings()
     gcp_firestore: GcpFirestoreSettings = GcpFirestoreSettings()
     gcp_ranking: GcpRankingSettings = GcpRankingSettings()

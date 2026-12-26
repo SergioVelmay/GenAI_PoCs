@@ -179,3 +179,8 @@ output "case_review" {
     sla_seconds         = var.review_sla_seconds
   } : null
 }
+
+output "checkpoints_table_name" {
+  description = "Valor para DYNAMODB__TABLE_NAME (checkpointer de LangGraph, 13.4)."
+  value       = aws_dynamodb_table.checkpoints.name
+}

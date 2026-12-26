@@ -51,6 +51,7 @@ provider "aws" {
     bedrockdataautomation  = "https://127.0.0.1:9297"
     budgets                = "https://127.0.0.1:9297"
     cloudwatch             = "https://127.0.0.1:9297"
+    dynamodb               = "https://127.0.0.1:9297"
     ec2                    = "https://127.0.0.1:9297"
     ecs                    = "https://127.0.0.1:9297"
     events                 = "https://127.0.0.1:9297"
