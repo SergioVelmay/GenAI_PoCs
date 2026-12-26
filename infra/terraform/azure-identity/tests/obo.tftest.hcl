@@ -15,7 +15,7 @@ run "servers_get_their_own_audience_and_one_scope" {
   command = plan
 
   assert {
-    condition     = toset(flatten([for a in azuread_application.server : a.identifier_uris])) == toset(["api://genaipocs-mcp/catalog", "api://genaipocs-mcp/ticketing", "api://genaipocs-mcp/refunds"])
+    condition     = toset(flatten([for a in azuread_application.server : a.identifier_uris])) == toset(["api://00000000-0000-0000-0000-000000000001/genaipocs-mcp/catalog", "api://00000000-0000-0000-0000-000000000001/genaipocs-mcp/ticketing", "api://00000000-0000-0000-0000-000000000001/genaipocs-mcp/refunds"])
     error_message = "Cada servidor tiene que tener el App ID URI que espera MCP__AUDIENCE_TEMPLATE."
   }
 
@@ -71,4 +71,27 @@ run "secret_cannot_live_more_than_a_week" {
   }
 
   expect_failures = [var.gateway_secret_hours]
+}
+
+run "case_review_needs_the_role_to_get_a_token" {
+  command = plan
+
+  variables {
+    case_reviewer_object_ids = ["00000000-0000-0000-0000-000000000003"]
+    test_client_ids          = ["04b07795-8ddb-461a-bbee-02f9e1bf7b46"]
+  }
+
+  assert {
+    condition = (
+      azuread_service_principal.case_review.app_role_assignment_required
+      && azuread_application.case_review.identifier_uris == toset(["api://00000000-0000-0000-0000-000000000001/genaipocs-case-review"])
+      && azuread_application.case_review.api[0].requested_access_token_version == 1
+    )
+    error_message = "Sin el rol asignado, Entra no emite el token de la espera humana."
+  }
+
+  assert {
+    condition     = [for r in azuread_application.case_review.app_role : r.value] == ["Reviews.Decide"] && length(azuread_app_role_assignment.case_reviewer) == 1
+    error_message = "Un único rol, Reviews.Decide, asignado a quien decide."
+  }
 }

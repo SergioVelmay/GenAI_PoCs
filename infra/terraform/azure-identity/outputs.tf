@@ -23,3 +23,23 @@ output "jwks_uri" {
   description = "Claves de firma de Entra (MCP__JWKS_URI)."
   value       = "https://login.microsoftonline.com/${data.azuread_client_config.current.tenant_id}/discovery/v2.0/keys"
 }
+
+output "case_review_client_id" {
+  description = "Client ID de la aplicación de la espera humana (case_review_entra_client_id del módulo azure)."
+  value       = azuread_application.case_review.client_id
+}
+
+output "case_review_app_id_uri" {
+  description = "Audiencia del token de `decide` (ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE = <uri>/.default)."
+  value       = local.case_review_app_id_uri
+}
+
+output "mcp_audience_template" {
+  description = "MCP__AUDIENCE_TEMPLATE: App ID URI de cada servidor, con el tenant (14 B.7)."
+  value       = "${local.mcp_uri_prefix}/{server}"
+}
+
+output "gateway_app_id_uri" {
+  description = "MCP__GATEWAY_AUTH__AUDIENCE: audiencia del token de entrada del gateway."
+  value       = local.gateway_app_id_uri
+}

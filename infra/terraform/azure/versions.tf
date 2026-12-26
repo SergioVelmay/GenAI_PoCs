@@ -48,6 +48,7 @@ provider "azurerm" {
     "Microsoft.KeyVault",
     "Microsoft.MachineLearningServices",
     "Microsoft.ManagedIdentity",
+    "Microsoft.Network", # 14 B.5: VNet y subred de Container Apps.
     "Microsoft.OperationalInsights",
     "Microsoft.Search",
     "Microsoft.ServiceBus",

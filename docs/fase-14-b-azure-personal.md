@@ -10,12 +10,13 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 | 14 B.1 | `6206d01` | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
 | 14 B.2 | `35bdb35` | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
 | 14 B.3 y 14 B.4 | `2af5ed5` | Imágenes de GHCR comprobadas (plataformas y firma); Foundry por token, Content Safety, Language y Document Intelligence F0, y Cosmos DB en la capa gratuita con 1000 RU/s en el contenedor |
-| 14 B.5 (código) | `a22348e` | Terraform de `edge_api` y `retrieval` en Container Apps, en una VNet con service endpoint a Cosmos y collector sidecar. Apagado (`container_apps_enabled = false`): **pendiente de aplicar** en la PR siguiente. Corpus indexado en Cosmos |
+| 14 B.5 | `a22348e` y (este commit) | `edge_api` y `retrieval` en Container Apps (escala a cero) en una VNet con service endpoint a Cosmos, collector sidecar con identidad gestionada, `/ask` y `/ask/stream` medidos; corregidos la IP del cliente (rango de Envoy) y los logs del entorno (Azure Monitor). Corpus indexado en Cosmos |
 
 ## Parte sin coste (PR #42)
 
 Sergio decidió el 20-12-2026 fusionar la parte sin coste de cada fase y dejar lo efímero para
-una PR nueva de la misma fase. Lo que entra en `main` con esta PR coincide con lo aplicado: el
+una PR nueva de la misma fase. Fusionada el 20-12-2026 (`6c3dc34`); la fase sigue en la rama
+`fase/14-b` con una PR nueva desde la 14 B.5. Lo que entra en `main` con esta PR coincide con lo aplicado: el
 `plan` de `default.tfvars` no crea ni borra nada.
 
 | Qué queda en `main` | Estado en la suscripción personal | |
@@ -200,7 +201,7 @@ API del registro no pide credenciales para leer.
   así que la cuenta deja de ser serverless. Las 1000 RU/s van **en el contenedor**: en la base de
   datos (compartidas), Cosmos rechaza el índice vectorial.
 
-### 14 B.5 · Servicios en Container Apps (código, pendiente de aplicar)
+### 14 B.5 · Servicios en Container Apps
 
 - **Qué se despliega** (`container_apps_enabled`): `edge_api` y `retrieval` con la imagen
   `azure-sha-<7>` de GHCR, fijada por digest. Escalan a cero y llaman a Cosmos (búsqueda híbrida) y
@@ -214,10 +215,16 @@ API del registro no pide credenciales para leer.
   balanceador estándar y las IPs públicas del entorno (~0,04 €/h según la página de precios), así
   que es efímero.
 - **Entrada:** HTTPS de Container Apps, limitada a `container_apps_allowed_cidrs` hasta Front Door
-  + WAF (14 B.9). El edge confía en `X-Forwarded-For` solo desde la subred (Envoy):
-  `--forwarded-allow-ips 10.40.0.0/27`.
+  + WAF (14 B.9); con dos redes (casa y móvil), las dos IPs. Cosmos suma las suyas con
+  `cosmos_extra_client_cidrs` (nueva). El edge confía en `X-Forwarded-For` solo si llega de Envoy:
+  `--forwarded-allow-ips 100.100.0.0/17`, el rango que reserva un entorno con workload profiles
+  (medido: no es la subred, ver resultados).
 - **Telemetría:** collector OTLP como sidecar con `--config=env:OTELCOL_CONFIG` (la misma
   `infra/otel/collector-azure.yaml`, sin volúmenes) y el rol *Monitoring Metrics Publisher*.
+- **Logs del entorno:** `logs_destination = "azure-monitor"` y un diagnostic setting con
+  `ContainerAppConsoleLogs` y `ContainerAppSystemLogs` hacia el workspace de la capa base. El
+  destino `log-analytics` escribe con la clave compartida del workspace, desactivada (solo Entra ID).
+- **Resource providers:** `Microsoft.Network` entra en la lista de `versions.tf` (VNet y subred).
 - **Imágenes por nube:** las de GHCR no traían ningún SDK de nube (`uv sync --package <servicio>`
   sin extras). La coordinadora añadió extras `azure`, `aws` y `gcp` y una variante por nube
   (PR #48): `genaipocs-edge-api:azure-sha-07dc61c`.
@@ -230,6 +237,126 @@ export INDEXER__VECTOR_STORE=cosmos INDEXER__EMBEDDINGS=azure COSMOS__EMULATOR=f
 uv run python -m indexer.forget_ledger cosmos   # el ledger recordaba la ingesta en el emulador
 uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
 uv run python -m indexer.worker                  # Ctrl+C con la cola vacía
+```
+
+### 14 B.6 · Paquetes de las Functions y espera humana en Durable Functions
+
+Decisión de Sergio (26-12-2026): partir la 14 B.6 (**cambio del plan**). Los workers del flujo
+asíncrono con KEDA y A2A con Entra ID necesitan PostgreSQL (outbox y casos, 14 B.8),
+`ticketing_api` y las App Registrations (14 B.7): van detrás de esas dos subfases. Ahora, lo que
+no depende de ellas:
+
+- **Paquetes reproducibles** (`scripts/build_azure_functions.py`): hasta ahora el zip se montaba a
+  mano en `.tmp/`, con `pip install` sin versiones y el barrido entero (con los adaptadores de AWS
+  y GCP). El script recorre los `import` desde `function_app.py`, también los de dentro de
+  funciones (el barrido importa `azure.identity` al ejecutarse) y los que se cargan por nombre
+  (`cloud_sweeper.azure`); instala las versiones de `uv.lock` para Linux x86_64 y Python 3.12, y
+  deja el zip con fecha fija y la huella de su contenido. `--smoke` carga la app desde el zip y
+  compara sus funciones con las esperadas: en la 14 A, cuatro despliegues quedaron con 0 funciones
+  y solo se vio en App Insights. Tests: `evals/tests/test_build_azure_functions.py`.
+- **Workflow solo de Azure** (`.github/workflows/functions-azure.yml`): en cada PR que toca el
+  barrido, la revisión o el script, construye los dos zips con `--smoke` y los publica como
+  artefacto. Sin nube ni secretos: el despliegue sigue a mano con Entra ID.
+- **Espera humana efímera** (`case_review.tf`): el sondeo de Durable sobre Azure Storage costó
+  0,03 €/día sin ningún caso en la 14 A (~1 € al mes, todo el tope de la capa base), así que la
+  Function App, su plan, su Storage y su identidad pasan a la capa efímera. Las colas son del
+  namespace de la capa base y no cobran en reposo.
+
+```bash
+uv run --no-project python scripts/build_azure_functions.py            # build/azure-functions/{sweeper,review}.zip
+az functionapp deployment source config-zip -g rg-genaipocs-dev -n <app> \
+  --src build/azure-functions/<sweeper|review>.zip --build-remote false
+```
+
+### 14 B.7 · Identidad: OBO real y Entra ID delante de la espera humana
+
+Decisión de Sergio (26-12-2026): los servidores MCP en Container Apps van con la 14 B.8, que trae
+PostgreSQL y `ticketing_api` (una sola sesión con el entorno de Container Apps). En la 14 B.7, lo
+que solo necesita Entra ID:
+
+- **Módulo `azure-identity` aplicado en el tenant personal**: los tres servidores MCP y el gateway
+  de la S.6 (OBO), y una aplicación nueva, `genaipocs-case-review` (`case_review.tf`), con el rol
+  `Reviews.Decide` y `app_role_assignment_required`: Entra solo emite el token a quien tiene el rol
+  asignado. Estado local (`terraform.tfvars` y `*.tfstate` ignorados), como decidió la S.6: son
+  objetos del tenant, gratis y duraderos, que no se destruyen con cada sesión.
+- **App ID URI con el tenant** (`api://<tenant>/genaipocs-mcp/<servidor>`, `.../genaipocs-mcp-gateway`
+  y `.../genaipocs-case-review`): la política por defecto de Entra rechaza un App ID URI nuevo sin
+  el ID del tenant, un dominio verificado o el app ID (ver resultados). Los outputs
+  `mcp_audience_template` y `gateway_app_id_uri` dan `MCP__AUDIENCE_TEMPLATE` y
+  `MCP__GATEWAY_AUTH__AUDIENCE`; como la audiencia del gateway no sale de la plantilla, el gateway
+  necesita también `MCP__GATEWAY_AUTH__ISSUER` y `MCP__GATEWAY_AUTH__JWKS_URI` (los de Entra).
+- **Sin clave de función en `decide`** (secreto estático de la S.3, ASI03): con
+  `case_review_entra_client_id`, la Function App lleva la autenticación de App Service (tokens
+  v1, emisor `sts.windows.net`, audiencia `api://<tenant>/genaipocs-case-review`, 401 sin token) y
+  `REVIEW_DECIDE_AUTH=entra`, que deja la función anónima. Las dos cosas van con la misma
+  variable: sin la autenticación delante, cualquiera podría mandar la cabecera del principal.
+- **Quién decide sale del token, no del cuerpo**: `decide` lee `X-MS-CLIENT-PRINCIPAL` (la pone la
+  autenticación de App Service y quita la del cliente), exige `Reviews.Decide` (403 sin él) y pone
+  `reviewer = entra:<oid>`. Antes, el `reviewer` lo escribía quien llamaba con la clave.
+- **La consola del orquestador con token**: `ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE`
+  (`api://<tenant>/genaipocs-case-review/.default`) pide el token con `DefaultAzureCredential` (la CLI en
+  local; la identidad gestionada del orquestador en Azure) y lo manda como `Bearer`. Clave y token a
+  la vez no arrancan.
+
+Tests: `services/review_functions/tests/test_entra_decide.py`,
+`services/orchestrator/tests/test_review_callbacks.py` y los `plan` simulados de
+`infra/terraform/azure/tests/case_review.tftest.hcl` y `infra/terraform/azure-identity/tests/obo.tftest.hcl`.
+
+```bash
+export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs"
+# e2e.tfvars (local; no terraform.tfvars, que `terraform test` cargaría): gateway_secret_enabled,
+# test_client_ids (CLI de Azure) y case_reviewer_object_ids
+terraform -chdir=infra/terraform/azure-identity plan -var-file=e2e.tfvars -out=id.tfplan   # leer; después, apply id.tfplan
+# default.tfvars del módulo azure: case_review_entra_client_id = output case_review_client_id
+export ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE=$(terraform -chdir=infra/terraform/azure-identity output -raw case_review_app_id_uri)/.default
+uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
+```
+
+### 14 B.8a · Retrieval desplegado contra PostgreSQL y AI Search, por private endpoints
+
+Sergio partió la 14 B.8 el 26-12-2026 (cambio del plan). La 14 B.8a es lo que la 14 A no midió: el
+servicio `retrieval` **desplegado** (imagen de GHCR, identidad gestionada, red privada) contra las
+tres bases de Azure, con el mismo golden. La 14 A midió las bases desde el portátil. La 14 B.8b
+llevará `ticketing_api`, los servidores MCP y el gateway a Container Apps (la imagen de
+`ticketing_api` la publica la coordinadora, PR #64), y AKS, si entra.
+
+- **Red** (`private_data.tf`): ni Flexible Server ni AI Search admiten service endpoint (Cosmos
+  sí, 14 B.5), y la salida del entorno no tiene IP fija. Sergio eligió **private endpoints**
+  frente a un NAT gateway con IP fija (~0,04 €/h y tráfico por Internet) o abrirlos a cualquier
+  servicio de Azure. Una subred `snet-data` (segundo /27 de la VNet, sin delegar) con un endpoint
+  por servicio y las zonas `privatelink.postgres.database.azure.com` y
+  `privatelink.search.windows.net` enlazadas a la VNet: desde dentro, el nombre público resuelve a
+  la IP privada. El endpoint está en `swedencentral` y AI Search en `francecentral`: un private
+  endpoint puede apuntar a otra región.
+- **Acceso público, solo para quien despliega**: reglas de PostgreSQL para las dos redes de Sergio
+  (`vector_db_extra_client_cidrs`) y `allowed_ips` de AI Search (`search_allowed_cidrs`, con
+  `AzureServices` para Foundry IQ y el carril A). Las migraciones, la indexación y las evals
+  salen del portátil.
+- **Un retrieval por backend**: `rtv` (Cosmos, 14 B.5), `rtvpg` (`pgvector` con DiskANN) y
+  `rtvsrch` (`azure_search`), con la misma imagen (`azure-sha-b7aad0e`, con el arreglo #61 de los
+  filtros) y los mismos embeddings.
+- **PostgreSQL sin contraseñas ni administradores de más**: la identidad de `rtvpg` entra con un
+  rol de solo lectura que crea `scripts/grant_postgres_principal.py` como administrador de Entra
+  (`pgaadauth_create_principal_with_oid` en la base `postgres` y `GRANT SELECT` en `genaipocs`).
+  Terraform no ejecuta SQL. AI Search: `Search Index Data Reader` para `rtvsrch`.
+- **Evals contra lo desplegado** (`rag_evals.deployed_eval`): el golden v2 por
+  `POST /search/<estrategia>` con las métricas de `retrieval_eval`. Un test compara el servicio
+  local por ASGI con el mismo servicio en proceso: si el contrato HTTP pierde un campo, las
+  métricas dejan de coincidir. Sirve también para la 13 y la 15 (ajustes de la coordinadora):
+  dry-run con estimación por defecto y `--budget-eur` obligatorio con `--apply`, token opcional
+  por objetivo leído de una variable de entorno, y golden, fecha y URL en el informe.
+
+```bash
+terraform -chdir=infra/terraform/azure plan -var-file=default.tfvars -out=b8a.tfplan   # leer; después, apply
+source .tmp/env_14b8a.sh   # POSTGRES__* de administrador, AZURE_SEARCH__*, broker local (ignorado por Git)
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
+uv run python scripts/provision_vector_index.py --index diskann --apply
+uv run python scripts/provision_search_index.py --apply
+INDEXER__EMBEDDINGS=azure INDEXER__VECTOR_STORE=pgvector uv run python -m indexer.worker   # y =azure_search
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python scripts/grant_postgres_principal.py --app <ca-rtvpg-...> --resource-group <grupo> --apply
+uv run python -m rag_evals.deployed_eval --cloud azure --target azure-cosmos=<url rtv> \
+  --target azure-pgvector=<url rtvpg> --target azure-search=<url rtvsrch> --apply --budget-eur 0.10
 ```
 
 ## 2. Resultados
@@ -397,7 +524,7 @@ terminar):
 | `text_es`, `reembolso` | (singular de «reembolsos») | No | ⚠️ |
 | `text_en`, `refunds` y `cancel` | «Refund request for a cancelled event» | Sí | ✅ |
 
-### 14 B.5 (medido el 20-12-2026, sin aplicar)
+### 14 B.5 (medido el 20-12-2026 y el 26-12-2026)
 
 | Paso | Detalle | Duración | Resultado | |
 |---|---|---|---|---|
@@ -405,11 +532,139 @@ terminar):
 | Limitación de Cosmos | 3 respuestas `429` (subestado 3200) a 1000 RU/s | — | Reintentadas por el worker: 0 en la DLQ | ⚠️ |
 | Retrieval en local contra Cosmos | `POST /search/hybrid` «¿Cómo pido un reembolso de una entrada?» | — | 3 políticas de reembolso en español (RRF del motor) | ✅ |
 | `terraform test` | 5 runs nuevos (`container_apps.tftest.hcl`); 74 en el módulo | — | `Success! 74 passed, 0 failed` | ✅ |
-| `plan` con las imágenes `azure-sha-07dc61c` | 11 a crear, 3 en sitio (Cosmos solo añade la regla de la subred) | — | Sin aplicar: la PR #42 se fusiona sin coste | ⚠️ |
+| `plan` con las imágenes `azure-sha-07dc61c` | 11 a crear, 3 en sitio (Cosmos solo añade la regla de la subred) | — | Sin aplicar el 20-12: la PR #42 se fusiona sin coste | ⚠️ |
+| Primer `apply` (26-12) | Falla en la VNet: `MissingSubscriptionRegistration` de `Microsoft.Network` | 99 s | Solo el cambio de siempre del barrido; nada creado | ❌ |
+| `apply` tras registrar `Microsoft.Network` | Entorno (15 min 15 s), regla de red de Cosmos (8 min 22 s), 2 apps (20 s) y 6 roles | 1.034 s | `11 added, 3 changed, 0 destroyed` | ✅ |
+| Primera petición | `403 RBAC: access denied` de Envoy: la IP pública había cambiado | 0,4–0,9 s | La restricción de entrada funciona | ✅ |
+| `apply` de las dos IPs (casa y móvil) | `cosmos_extra_client_cidrs` y dos reglas `Allow` por app | 579 s | 5 cambios en sitio (Cosmos 8 min 21 s) | ✅ |
+
+**Servicios desplegados** (medido el 26-12-2026, imágenes `azure-sha-07dc61c`):
+
+| Prueba | Detalle | Tiempo | Resultado | |
+|---|---|---|---|---|
+| Arranque en frío | Primer `/health` con 0 réplicas: `retrieval` y `edge` | 43–54 s | HTTP 200 | ⚠️ |
+| Desglose del arranque de `retrieval` | Imagen de 154 MB descargada en 8,0 s; el collector (115 MB) en 6,7 s, en paralelo | — | Contenedor iniciado 24 s después de la descarga | ⚠️ |
+| Escala a cero | Sin peticiones, la réplica se apaga sola (`KEDAScaleTargetDeactivated`) | ~6 min | 0 réplicas | ✅ |
+| `retrieval` `/search/hybrid` en caliente | «¿Cómo pido un reembolso de una entrada?»: embeddings de Foundry + RRF de Cosmos | 0,78–0,84 s (5,7 s la primera) | Las 3 políticas de reembolso en español | ✅ |
+| `edge` `/ask` extractivo | Sin modelo | 5,6 s la primera; 0,5 s con caché | `verified: true`, 5 citas | ✅ |
+| `edge` `/ask/stream` extractivo | Sin modelo | 0,54 s el primer trozo, 0,72 s el total | 286 trozos y `done` | ✅ |
+| `edge` `/ask/stream` generativo | 3 preguntas distintas (sin caché), con `EDGE__ANSWER_MODE=generative` | 2,3–6,7 s el primer trozo; 2,9–8,3 s el total | `generative`, `verified: true`, `degraded: false`, 1–2 citas | ✅ |
+| Telemetría por el sidecar | `AppRequests`, `AppDependencies`, `AppMetrics` y `AppTraces` de `genaipocs.edge_api` y `genaipocs.retrieval` | — | Ingesta con la identidad gestionada | ✅ |
+| Trazas completas frente a peticiones (revisado a raíz de la 15.4) | 18 `POST /ask`, 8 `POST /ask/stream` y 4 `POST /search/hybrid`: las mismas que se enviaron, cada una con sus dependencias, también la última antes de bajar a cero | — | 30 de 30: en Container Apps la réplica tiene CPU mientras vive y el lote sale antes de escalar a cero (el apagado llega ~5 min después de la última petición) | ✅ |
+| Barrido en simulacro | 17 de la capa base, 4 efímeros vigentes (caducan el 27-12), 1 sin etiqueta | — | Nada que borrar; gasto del 0,17 % del presupuesto | ✅ |
+
+**Limpieza al cerrar la sesión** (26-12-2026, `container_apps_enabled = false`):
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| `apply` de bajada | 12 recursos destruidos; el entorno, 25 min 24 s; Cosmos quita la regla de la subred (8 min 15 s) | 2.210 s | `0 added, 3 changed, 12 destroyed` | ✅ |
+| Grupo de infraestructura `rg-genaipocs-dev-cae` | Lo borra la plataforma con el entorno | — | `az group exists`: `false` | ✅ |
+| `plan` de comprobación | Solo los 2 cambios en sitio de siempre | — | 0 altas, 0 bajas | ✅ |
+| Barrido en simulacro | 17 de la capa base y 1 sin etiqueta | — | 0 efímeros, nada que borrar | ✅ |
+
+Recrear la capa efímera en la siguiente sesión cuesta ~17 min (casi todo, el entorno con VNet) y
+destruirla, ~37 min: con VNet, el entorno es lo más lento de crear y de borrar.
+
+**Qué pasó con la IP del cliente.** Con `--forwarded-allow-ips 10.40.0.0/27`, 8 peticiones
+anónimas con un `X-Forwarded-For` falso dieron `[200, 200, 200, 200, 200, 429, 429, 429]`, como se
+esperaba. Pero App Insights registró `net.peer.ip = 100.100.0.99` en todas: Envoy llega desde el
+rango reservado del entorno, no desde la subred, así que uvicorn no confiaba en él y tomaba la IP
+de Envoy como cliente. Todos los anónimos compartían una cuota por instancia de Envoy: cinco
+preguntas de cualquiera dejaban sin servicio al resto. La documentación de la ingress lo confirma
+(«Only the rightmost IP is provided by Azure Container Apps»): Envoy añade la IP real a la derecha.
+Con `100.100.0.0/17`, la misma prueba da el mismo 429 y App Insights registra la IP real en las 8
+peticiones (`admitted` ×5, `rate_limited` ×3); la falsa se ignora.
+
+**Qué pasó con los logs.** Con `logs_destination = "log-analytics"` no apareció ninguna tabla
+`ContainerAppConsoleLogs_CL` en 1 h, sin errores. Ese destino escribe con la clave compartida del
+workspace, y el workspace tiene `local_authentication_enabled = false`. Con `azure-monitor` y el
+diagnostic setting, a los pocos minutos: logs de consola de los 4 contenedores (162 líneas del
+edge) y eventos del sistema (descarga de la imagen, sondas, escalado).
+
+**Grupo de infraestructura del entorno** (`rg-genaipocs-dev-cae`): un balanceador Standard
+(`capp-svc-lb`) y una IP pública Standard (`capp-svc-lb-ip`). Su coste real, en Cost Management a
+las 24 h.
 
 **Qué pasó con `identity_id`:** el test nuevo comparte el entorno con los workers de la 10.6 y
 el `plan` falló con `expected template.0.custom_scale_rule.0.identity_id to be one of ["System"],
 got system`. azurerm 5.x cambió el valor; corregido en `queue_workers.tf`.
+
+### 14 B.6 (medido el 26-12-2026)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Paquetes en local y en la CI | `sweeper.zip` 7,1 MB (`cloud_sweeper` sin `aws.py` ni `gcp.py`) y `review.zip` 4,9 MB | 41 s en local | Misma huella de contenido en el portátil (Windows) y en `functions-azure` (Linux) | ✅ |
+| `--smoke` en la CI | La app se carga desde el zip, sin el entorno del monorepo | — | 1 función (barrido) y 5 (revisión), las esperadas | ✅ |
+| `apply` de la espera humana | Function App, plan FC1, Storage sin claves, identidad, 8 roles y 3 colas | 146 s | `15 added, 2 changed, 0 destroyed`; capa efímera, caduca el 27-12 | ✅ |
+| Despliegue de los zips | `config-zip --build-remote false` con Entra ID | 139 s (revisión) y 154 s (barrido) | 5 y 1 funciones indexadas al primer intento | ✅ |
+| 4 resultados en `case.outcomes` | 2 pendientes, 1 resuelto y una copia del primero | ≤ 85 s hasta leer los avisos | 2 avisos en `case.review_requests`, sin el borrador; la copia no abre otra espera | ✅ |
+| Aprobación con la consola (`orchestrator.cases decide`) | POST a `decide` con la clave de función | 10,4 s (con el arranque de la CLI) | Entregada; en `case.reviews`, `decision` con `reviewer` y `approve: true` | ✅ |
+| Segunda aprobación del mismo aviso | — | 7,7 s | «la espera ya no está abierta»: 409 | ✅ |
+| Caso sin decidir | `review_sla_seconds = 120` | 120 s | `sla_expired` en `case.reviews` | ✅ |
+| Colas tras la prueba | `case.outcomes`, `case.review_requests` y `case.reviews` | — | 0 activos y 0 en las DLQ | ✅ |
+| Barrido desde el zip nuevo | Disparo manual (`POST /admin/functions/sweep`) | — | 17 de la base, 4 efímeros vigentes (los de la revisión), nada que borrar | ✅ |
+| Limpieza al cerrar la sesión (`case_review_enabled = false`) | Function App, plan, Storage, identidad, 8 roles y las 3 colas | 67 s | `15 destroyed`; `plan` sin altas ni bajas y barrido sin efímeros | ✅ |
+
+Frente a la 14 A (cuatro despliegues de la revisión hasta indexar sus funciones), los dos zips
+se indexaron al primer intento. Límite de `--smoke`: usa `get_functions()` de `azure-functions`,
+no el indexado del worker de Python de Azure; el error de anotaciones de la 14 A.7 lo cubre un
+test del registro de `review_functions`, y uno que solo vea el worker seguiría saliendo en el
+despliegue.
+
+### 14 B.7 (medido el 26-12-2026)
+
+**Identidad en Entra ID** (módulo `azure-identity`, tenant personal):
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Primer `apply` | `400 InvalidUniqueTenantIdentifierAsPerAppPolicy` en los 4 registros con App ID URI | 6 s | Nada creado | ❌ |
+| `terraform test` con un `terraform.tfvars` local | El test carga ese fichero: un `assert` falla y Terraform se cae al serializar el secreto (*value has marks*) | — | Renombrado a `e2e.tfvars` (con `-var-file`) | ⚠️ |
+| `apply` con el tenant en los URI | 5 aplicaciones, 5 *service principals*, 3 consentimientos, secreto de 24 h, 2 preautorizaciones y el rol asignado | 23 s | `17 added` | ✅ |
+
+**OBO de extremo a extremo** (gateway y servidores en local, `ticketing_api` con el PostgreSQL de
+Docker, token de la CLI de Azure):
+
+| Prueba | Resultado | |
+|---|---|---|
+| Token del usuario para el gateway | `ver 1.0`, `iss` = `https://sts.windows.net/<tenant>/`, `aud` = `api://<tenant>/genaipocs-mcp-gateway`, `scp` = los tres scopes separados por espacios | ✅ |
+| `list_my_orders` por el gateway | 3 pedidos de `cus_0129907` (el cliente de `MCP__IDENTITY_LINKS` para el `oid`) en 0,7–0,9 s; la primera conexión, 3,1 s | ✅ |
+| Token que el gateway pide por OBO para ticketing | `aud` = `api://<tenant>/genaipocs-mcp/ticketing`, `scp` = solo `orders:read`, mismo `oid` que el usuario y `appid` = el gateway | ✅ |
+| El token del usuario directamente en ticketing | `401`: sin *token passthrough* | ✅ |
+| Usuario fuera de `MCP__IDENTITY_LINKS` (mapeo con otro `oid`) | `forbidden`, «Usuario sin cliente de Genaipocs asociado», sin llamar a la API | ✅ |
+| `MCP__IDENTITY_LINKS={}` con `MCP__CUSTOMER_CLAIM=oid` | El servidor pide los pedidos del `oid` como si fuera un cliente: la API responde `422` y no hay datos, pero es por el formato | ⚠️ |
+
+**Espera humana con Entra ID delante de `decide`** (Function App efímera, `case_review_entra_client_id`):
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| `apply` | Los 15 recursos de la 14 B.6 con la autenticación de App Service | 151 s | `15 added`; `REVIEW_DECIDE_AUTH=entra` | ✅ |
+| Despliegue del zip | `config-zip --build-remote false` | 183 s | 5 funciones indexadas | ✅ |
+| `decide` sin token | POST directo | — | `401` | ✅ |
+| `decide` con la clave de función | La que bastaba en la 14 A y la 14 B.6 | — | `401`: la clave ya no abre nada | ✅ |
+| `decide` con un token de otra audiencia | Token del gateway MCP (`aud` distinto) | — | `401` | ✅ |
+| Aprobación con la consola y token (`ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE`) | `--reviewer ops-suplantado` en la línea de comandos | 10,6 s | Entregada; en `case.reviews`, `reviewer = entra:<oid>`, no `ops-suplantado` | ✅ |
+| Segunda aprobación | — | 9,1 s | «la espera ya no está abierta» (409) | ✅ |
+| Caso sin decidir | SLA de 120 s | 120 s | `sla_expired` | ✅ |
+
+| Limpieza al cerrar la sesión | Espera humana (15 recursos) y el secreto de 24 h del gateway | 70 s y 27 s | `15 destroyed` y `1 destroyed`; `plan` sin altas ni bajas y barrido sin efímeros | ✅ |
+
+Se quedan en el tenant las 5 aplicaciones, los consentimientos, el rol asignado y la CLI de Azure
+preautorizada: son gratis y la 14 B.8 los vuelve a usar.
+
+Sin probar: un usuario del tenant sin el rol `Reviews.Decide` (con `app_role_assignment_required`,
+Entra no le emite el token; hace falta un segundo usuario). El 403 de la función sin el rol lo
+cubre `services/review_functions/tests/test_entra_decide.py`.
+
+**Qué pasó con los App ID URI.** El código de la S.6 usaba `api://genaipocs-mcp/<servidor>`. Desde
+2025, la política por defecto de Entra exige que un App ID URI nuevo contenga el ID del tenant, un
+dominio verificado o el app ID. Con `api://<tenant>/...` el código no cambia: la audiencia es
+configuración (`MCP__AUDIENCE_TEMPLATE`).
+
+**Qué pasó con `MCP__IDENTITY_LINKS={}`.** `{}` significa «el claim ya es el cliente», pero con
+`oid` nunca lo es. Arreglado en un commit `fix:` aparte (visto bueno de la coordinadora): con
+`MCP__AUTH=jwt`, `MCP__CUSTOMER_CLAIM=oid` (o el del gateway) y el mapeo vacío, la configuración
+no carga y el servidor no arranca; `sub` no se comprueba, porque en local, Cognito y GCP sí es el
+cliente.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
@@ -470,6 +725,17 @@ got system`. azurerm 5.x cambió el valor; corregido en `queue_workers.tf`.
 - **Cuenta Microsoft personal con MFA propia:** el inicio de sesión con código de dispositivo, en
   una ventana privada, fuerza el segundo factor. Las fases 13 y 15 no lo necesitan (otras nubes),
   pero sí cualquier cuenta personal de Azure.
+- **VNet con service endpoint en lugar de private endpoint (14 B.5, decisión de Sergio):** Cosmos
+  solo admite la subred y las IPs de quien despliega, sin cargo por endpoint. Límite: el entorno con
+  VNet crea un balanceador y una IP pública que cobran mientras existe, y tarda 15 min en crearse
+  (frente a segundos las apps): es efímero y se recrea en cada sesión.
+- **Confiar en `X-Forwarded-For` solo desde `100.100.0.0/17` (14 B.5):** es el rango reservado de
+  la plataforma, de donde llega Envoy. Límite: otra app del mismo entorno también sale de ahí y
+  podría falsear la cabecera; hoy solo están `edge_api` y `retrieval`. Con Front Door (14 B.9),
+  la IP del cliente vendrá de su cabecera y habrá que revisar la cadena.
+- **Logs de Container Apps por Azure Monitor (14 B.5):** el workspace no admite claves
+  compartidas, así que `log-analytics` no sirve. Límite: un recurso más (diagnostic setting) y
+  tablas propias (`ContainerAppConsoleLogs`), no las `_CL` de los ejemplos.
 
 ## 5. Pendiente con coste
 
@@ -478,10 +744,9 @@ con el barrido, App Configuration, Key Vault y la observabilidad, < 0,02 €/dí
 vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope.
 Desde la 14 B.4, Cosmos DB: si aparece throughput facturado, la capa gratuita no se está aplicando.
 Por decidir: quitar `cosmos_full_text_preview` en la suscripción personal (el `plan` lo propone
-siempre y el full-text en español funciona sin ella). La 14 B.5 se aplica en la PR siguiente:
-medir el arranque en frío desde cero réplicas, `/ask` y `/ask/stream` (tiempo hasta el primer
-trozo), el `429` anónimo con un `X-Forwarded-For` falso, la traza en App Insights por el sidecar y
-el coste real del balanceador y las IPs del entorno; destruirlo al cerrar la sesión. Lo que necesite
+siempre y el full-text en español funciona sin ella). De la 14 B.5: el coste real del
+balanceador y la IP del entorno (Cost Management, día completo) y destruir la capa efímera al
+cerrar la sesión (`container_apps_enabled = false`). Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
 
 ## 6. Preguntas y respuestas

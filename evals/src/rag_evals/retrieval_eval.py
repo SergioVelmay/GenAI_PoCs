@@ -23,11 +23,15 @@ from decimal import Decimal
 from pathlib import Path
 from statistics import fmean
 from time import perf_counter
-from typing import Literal, cast
+from typing import Literal, Protocol, cast
 
 from genaipocs_core.adapters.memory import HashingEmbedding
 from genaipocs_core.application.llm.structured import StructuredOutputError
-from genaipocs_core.application.retrieval import RetrievalRequest, RetrievalService
+from genaipocs_core.application.retrieval import (
+    RetrievalRequest,
+    RetrievalResponse,
+    RetrievalService,
+)
 from genaipocs_core.config import LLMProvider
 from genaipocs_core.domain.evals import (
     hit_at_k,
@@ -200,8 +204,14 @@ def document_of(record: VectorRecord) -> str:
     return str(record.metadata.get("document_id", record.id.split("::", 1)[0]))
 
 
+class Retriever(Protocol):
+    """Lo que la eval necesita: el servicio en proceso o el desplegado por HTTP (14 B.8a)."""
+
+    async def retrieve(self, request: RetrievalRequest) -> RetrievalResponse: ...
+
+
 async def evaluate_service(
-    service: RetrievalService,
+    service: Retriever,
     items: Sequence[GoldenItem],
     *,
     strategy: RetrievalStrategy,

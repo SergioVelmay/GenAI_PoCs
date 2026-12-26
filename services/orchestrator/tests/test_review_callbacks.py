@@ -7,6 +7,7 @@ botocore. El camino real de AWS, contra el emulador, está en `test_case_review_
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,9 @@ from orchestrator.review_callbacks import (
     StepFunctionsCallback,
     WorkflowsCallback,
     notice_from_payload,
+    open_review_callback,
 )
+from orchestrator.settings import OrchestratorSettings
 
 CALLBACK = (
     "https://workflowexecutions.googleapis.com/v1/projects/genaipocs-dev/locations/europe-west4"
@@ -262,3 +265,81 @@ async def test_cli_explains_a_closed_wait_and_rejects_bad_notices(tmp_path: Path
     path.write_text("no es json", encoding="utf-8")
     with pytest.raises(SystemExit, match="Aviso no válido"):
         read_notice(str(path))
+
+
+async def test_azure_with_entra_sends_a_bearer_token_and_no_key() -> None:
+    # 14 B.7: Entra ID delante de decide en lugar de la clave de función.
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(202)
+
+    async def token() -> str:
+        return "token-de-entra"
+
+    async with _http(handler) as http:
+        callback = DurableDecideCallback(http, DECIDE_URL, None, token)
+        delivery = await callback.deliver(notice_from_payload(AZURE_NOTICE), DECISION)
+
+    assert delivery is Delivery.DELIVERED
+    [request] = seen
+    assert request.headers["authorization"] == "Bearer token-de-entra"
+    assert "x-functions-key" not in request.headers
+
+
+async def test_azure_key_and_token_together_are_refused() -> None:
+    async def token() -> str:
+        return "token-de-entra"
+
+    async with _http(lambda _: httpx.Response(202)) as http:
+        with pytest.raises(ValueError, match="no las dos"):
+            DurableDecideCallback(http, DECIDE_URL, SecretStr("clave"), token)
+
+
+async def test_azure_without_the_role_is_an_error_not_a_finished_wait() -> None:
+    # 403 de decide (token sin Reviews.Decide): no es "la espera ya terminó".
+    async def token() -> str:
+        return "token-sin-rol"
+
+    async with _http(lambda _: httpx.Response(403)) as http:
+        callback = DurableDecideCallback(http, DECIDE_URL, None, token)
+        with pytest.raises(httpx.HTTPStatusError):
+            await callback.deliver(notice_from_payload(AZURE_NOTICE), DECISION)
+
+
+def _without_azure_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Como la imagen base, sin el extra azure: `import azure.identity` falla.
+    monkeypatch.setitem(sys.modules, "azure.identity", None)
+
+
+async def test_without_the_azure_extra_the_key_still_works(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _without_azure_identity(monkeypatch)
+    # Sin el .env de quien ejecuta los tests: solo lo que se pasa aquí.
+    settings = OrchestratorSettings(
+        _env_file=None,
+        review_azure_decide_url=DECIDE_URL,
+        review_azure_function_key=SecretStr("clave"),
+        review_azure_token_scope="",
+    )
+
+    async with open_review_callback("azure", settings) as callback:
+        assert isinstance(callback, DurableDecideCallback)
+
+
+async def test_without_the_azure_extra_the_token_fails_with_a_clear_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _without_azure_identity(monkeypatch)
+    settings = OrchestratorSettings(
+        _env_file=None,
+        review_azure_decide_url=DECIDE_URL,
+        review_azure_function_key=None,
+        review_azure_token_scope="api://genaipocs-case-review/.default",
+    )
+
+    with pytest.raises(RuntimeError, match="extra azure"):
+        async with open_review_callback("azure", settings):
+            pass

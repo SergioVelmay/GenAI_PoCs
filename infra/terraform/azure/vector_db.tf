@@ -84,6 +84,15 @@ resource "azurerm_postgresql_flexible_server_database" "genaipocs" {
   depends_on = [azurerm_postgresql_flexible_server_active_directory_administrator.me]
 }
 
+# 14 B.8a: las otras redes de quien despliega (casa y móvil).
+resource "azurerm_postgresql_flexible_server_firewall_rule" "client_extra" {
+  for_each         = local.vector_db == 1 ? { for index, cidr in var.vector_db_extra_client_cidrs : "client-${index}" => cidr } : {}
+  name             = each.key
+  server_id        = azurerm_postgresql_flexible_server.vector_db[0].id
+  start_ip_address = cidrhost(each.value, 0)
+  end_ip_address   = cidrhost(each.value, -1)
+}
+
 # La regla de firewall es un rango, no un CIDR: primera y última dirección.
 resource "azurerm_postgresql_flexible_server_firewall_rule" "client" {
   count            = local.vector_db

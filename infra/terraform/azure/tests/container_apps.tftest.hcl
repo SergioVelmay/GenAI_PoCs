@@ -129,8 +129,8 @@ run "services_scale_to_zero_in_a_vnet_with_cosmos_service_endpoint" {
   }
 
   assert {
-    condition     = azurerm_container_app.service["edge_api"].template[0].container[0].args == tolist(["--forwarded-allow-ips", "10.40.0.0/27"])
-    error_message = "El edge solo confía en X-Forwarded-For de la subred del entorno (Envoy)."
+    condition     = azurerm_container_app.service["edge_api"].template[0].container[0].args == tolist(["--forwarded-allow-ips", "100.100.0.0/17"])
+    error_message = "El edge solo confía en X-Forwarded-For de Envoy (rango reservado del entorno, medido en la 14 B.5)."
   }
 
   assert {
@@ -158,8 +158,8 @@ run "collector_sidecar_with_observability" {
   }
 
   assert {
-    condition     = length(azurerm_role_assignment.service_appinsights) == 2 && azurerm_container_app_environment.main[0].logs_destination == "log-analytics"
-    error_message = "Monitoring Metrics Publisher para cada identidad y logs del entorno en Log Analytics."
+    condition     = length(azurerm_role_assignment.service_appinsights) == 2 && azurerm_container_app_environment.main[0].logs_destination == "azure-monitor" && toset([for log in azurerm_monitor_diagnostic_setting.apps_env[0].enabled_log : log.category]) == toset(["ContainerAppConsoleLogs", "ContainerAppSystemLogs"])
+    error_message = "Monitoring Metrics Publisher para cada identidad y logs del entorno por Azure Monitor (el workspace no admite su clave compartida)."
   }
 
   assert {

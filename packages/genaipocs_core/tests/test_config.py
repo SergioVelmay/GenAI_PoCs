@@ -5,7 +5,7 @@ import os
 import pytest
 from pydantic import ValidationError
 
-from genaipocs_core.config import LLMProvider, Settings
+from genaipocs_core.config import LLMProvider, McpGatewayAuthSettings, McpSettings, Settings
 
 
 def test_settings_read_nested_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -100,6 +100,36 @@ def test_mcp_partner_is_off_by_default_and_points_to_the_local_simulator(
     assert partner.enabled
     assert partner.redirect_url == "https://gw.genaipocs.example/oauth/partner/callback"
     assert "s3cr3t" not in repr(partner)  # SecretStr: no sale en logs.
+
+
+def test_mcp_claim_that_is_the_customer_needs_no_identity_links() -> None:
+    # Local, Cognito y GCP: el claim (`sub` o uno propio) ya es el cliente.
+    assert McpSettings(auth="jwt", customer_claim="sub").identity_links == {}
+    assert McpSettings(auth="jwt", customer_claim="customer_id").customer_claim == "customer_id"
+
+
+def test_mcp_entra_oid_with_identity_links_starts() -> None:
+    settings = McpSettings(auth="jwt", customer_claim="oid", identity_links={"oid-1": "cus_1"})
+    assert settings.identity_links == {"oid-1": "cus_1"}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"customer_claim": "oid"},
+        {"gateway_auth": McpGatewayAuthSettings(customer_claim="oid")},
+    ],
+    ids=["servidor", "gateway"],
+)
+def test_mcp_entra_oid_without_identity_links_does_not_start(settings: dict[str, object]) -> None:
+    # 14 B.7: con `oid` y sin vínculos, el servidor pedía los pedidos del oid (422 de la API).
+    with pytest.raises(ValidationError, match="MCP__IDENTITY_LINKS"):
+        McpSettings.model_validate({"auth": "jwt", **settings})
+
+
+def test_mcp_oid_without_jwt_is_not_checked() -> None:
+    # Con `auth=none` el claim no se usa: identidad fija de desarrollo.
+    assert McpSettings(customer_claim="oid").auth == "none"
 
 
 def test_mcp_gateway_is_local_by_default_and_gcp_overrides_its_inbound_idp(
