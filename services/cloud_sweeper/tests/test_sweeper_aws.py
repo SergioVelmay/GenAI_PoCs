@@ -336,3 +336,22 @@ def test_resources_that_cost_by_existing_carry_the_ephemeral_tags(
     text = (TERRAFORM_DIR / tf_file).read_text(encoding="utf-8")
     body = text.split(resource, 1)[1].split("\n}\n", 1)[0]
     assert "tags = local.ephemeral_tags" in re.sub(r"\s+", " ", body)
+
+
+def test_lambda_package_carries_only_the_aws_adapter(tmp_path: Path) -> None:
+    import importlib.util
+    import shutil
+
+    spec = importlib.util.spec_from_file_location("build_lambda", APP_DIR / "build_lambda.py")
+    assert spec is not None and spec.loader is not None
+    build_lambda = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build_lambda)
+
+    src = APP_DIR / "src" / "cloud_sweeper"
+    target = tmp_path / "cloud_sweeper"
+    shutil.copytree(src, target, ignore=shutil.ignore_patterns(*build_lambda.APP_EXCLUDED))
+    packaged = {p.name for p in target.glob("*.py")}
+
+    assert {"aws.py", "runner.py", "sweep.py", "policy.py", "ports.py", "config.py"} <= packaged
+    assert not {p for p in packaged if p.startswith(("azure", "gcp"))}
+    assert "__main__.py" not in packaged
