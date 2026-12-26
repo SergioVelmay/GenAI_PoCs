@@ -289,6 +289,13 @@ def _compose(config: RetrievalSettings, settings: Settings, parts: CloudParts) -
         parts.closers.append(firestore.close)
         parts.backend = firestore
         parts.components["backend"] = f"gcp_firestore:{config.embeddings}"
+    elif config.backend == "s3_vectors":
+        from genaipocs_core.adapters.s3_vectors import S3VectorsRetrieval
+
+        parts.backend = S3VectorsRetrieval.from_settings(
+            settings.s3_vectors, build_embeddings(config, settings)
+        )
+        parts.components["backend"] = f"s3_vectors:{config.embeddings}"
     if config.reranker == "gcp":
         from google.cloud.discoveryengine_v1 import RankServiceAsyncClient
 

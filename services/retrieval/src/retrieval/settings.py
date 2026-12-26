@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Buscadores de nube del carril B; `pgvector` puede ser local (Docker) o gestionado.
-CLOUD_SEARCH = frozenset({"azure_search", "gcp_vector_search", "gcp_firestore"})
+CLOUD_SEARCH = frozenset({"azure_search", "gcp_vector_search", "gcp_firestore", "s3_vectors"})
 # Búsqueda dentro de la base de datos operacional (4.P): local (Docker, emulador) o gestionada.
 DATABASES = frozenset({"pgvector", "cosmos"})
 
@@ -32,8 +32,15 @@ class RetrievalSettings(BaseSettings):
     # salvo `pgvector` con hashing (busca en vivo en el PostgreSQL de Docker, 4.P1) y `cosmos`
     # con hashing contra su emulador (4.P4).
     # `gcp_firestore` (15.3): Firestore con índice vectorial, solo modo vector.
+    # `s3_vectors` (13.4): índice del carril B de AWS, solo modo vector y ACL en el filtro.
     backend: Literal[
-        "local", "pgvector", "cosmos", "azure_search", "gcp_vector_search", "gcp_firestore"
+        "local",
+        "pgvector",
+        "cosmos",
+        "azure_search",
+        "gcp_vector_search",
+        "gcp_firestore",
+        "s3_vectors",
     ] = "local"
     embeddings: Literal["hashing", "azure", "bedrock", "gcp"] = "hashing"
     # Ranker integrado en el backend: Semantic Ranker (AI Search) o VertexRanker (Agent Retrieval).
@@ -50,6 +57,8 @@ class RetrievalSettings(BaseSettings):
             raise ValueError("La base de datos no tiene ranker integrado: usa RETRIEVAL__RERANKER")
         if self.backend == "gcp_firestore" and self.semantic_ranker:
             raise ValueError("Firestore no tiene ranker integrado: usa RETRIEVAL__RERANKER")
+        if self.backend == "s3_vectors" and self.semantic_ranker:
+            raise ValueError("S3 Vectors no tiene ranker integrado: usa RETRIEVAL__RERANKER")
         if self.backend in CLOUD_SEARCH and self.embeddings == "hashing":
             raise ValueError("El backend cloud necesita el mismo encoder cloud que la ingesta")
         return self
