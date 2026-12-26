@@ -219,6 +219,7 @@ Conclusiones:
 | Aviso simulado de la fase al 95 % (10,5 de 11 EUR) | 200: `budget_exceeded: true`, `spend_ratio: 0.9545`, nada efímero que borrar | ✅ |
 | Aviso simulado del presupuesto mensual | 204, sin barrer | ✅ |
 | Resumen en Cloud Logging | `sweeper: {"apply": false, ..., "reasons": {"base": 39}, ...}` | ✅ |
+| Redespliegue con el zip mínimo (26-12-2026): `plan` de 1 alta, 1 cambio y 1 sustitución (solo el objeto del zip) | Build en 28,1 s; `/run` 200 en 3,5 s con 40 recursos `base` y el resumen en Cloud Logging | ✅ |
 
 **Coste**
 
