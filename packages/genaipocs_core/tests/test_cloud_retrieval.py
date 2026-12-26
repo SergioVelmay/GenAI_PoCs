@@ -306,7 +306,19 @@ async def test_bedrock_managed_answer_has_distinct_generated_and_source_text() -
 
 
 @pytest.mark.parametrize(
-    "defect", ["private", "missing-acl", "bad-span", "no-reference", "uncited", "wrong-filter"]
+    "defect",
+    [
+        "private",
+        "missing-acl",
+        "bad-span",
+        "no-reference",
+        "uncited",
+        "uncited-number",
+        "uncited-minus",
+        "uncited-percent",
+        "text-after-gap",
+        "wrong-filter",
+    ],
 )
 async def test_bedrock_managed_citations_fail_closed(defect: str) -> None:
     response = generated_response()
@@ -321,6 +333,16 @@ async def test_bedrock_managed_citations_fail_closed(defect: str) -> None:
         citation["retrievedReferences"] = []
     elif defect == "uncited":
         response["output"]["text"] += " Also free tickets."
+    elif defect == "uncited-number":
+        response["output"]["text"] += " 100%."
+    elif defect == "uncited-minus":
+        # Un "-" sin citar delante del texto citado podría cambiar el signo de una cifra.
+        response["output"]["text"] = "-" + response["output"]["text"]
+    elif defect == "uncited-percent":
+        response["output"]["text"] = response["output"]["text"].removesuffix(".") + " %."
+    elif defect == "text-after-gap":
+        # Entre `span.start` y el texto citado solo puede haber espacio, no otras palabras.
+        response["output"]["text"] = "Sure: You may request a refund."
     else:
         citation["retrievedReferences"][0]["metadata"]["language"] = "es"
     client = runtime_client()
@@ -337,6 +359,41 @@ async def test_bedrock_managed_citations_fail_closed(defect: str) -> None:
                 filters={"language": "en"},
                 scope=AccessScope(),
             )
+
+
+async def test_bedrock_managed_answer_accepts_the_spans_of_the_real_kb() -> None:
+    """13.4, medido con Nova 2 Lite: el span empieza en el espacio previo y el texto citado no
+    incluye el punto final. Se acepta: fuera de las citas, solo espacio y puntuación de frase."""
+    first, second = "Refunds are automatic", "Booking fees are not refundable"
+    answer = f"{first}. \n\n{second}."
+    response = generated_response()
+    response["output"]["text"] = answer
+    gap = len(first) + 1  # el espacio que sigue al primer punto
+    response["citations"] = [
+        {
+            "generatedResponsePart": {
+                "textResponsePart": {"text": first, "span": {"start": 0, "end": len(first) - 1}}
+            },
+            "retrievedReferences": [kb_reference()],
+        },
+        {
+            "generatedResponsePart": {
+                "textResponsePart": {
+                    "text": second,
+                    "span": {"start": gap, "end": len(answer) - 2},
+                }
+            },
+            "retrievedReferences": [kb_reference()],
+        },
+    ]
+    client = runtime_client()
+    with Stubber(client) as stub:
+        stub.add_response("retrieve_and_generate", response)
+        result = await BedrockKnowledgeBase(
+            client, knowledge_base_id=KB_ID, model_arn=GENERATION_MODEL
+        ).answer("refund", top_k=5, filters={"language": "en"}, scope=AccessScope())
+    assert [c.text for c in result.citations] == [first, second]
+    assert all(result.answer[c.start : c.end] == c.text for c in result.citations)
 
 
 async def test_bedrock_empty_scope_and_unsupported_hybrid_make_no_requests() -> None:
