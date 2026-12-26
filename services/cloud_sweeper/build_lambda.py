@@ -36,6 +36,10 @@ PYTHON = "3.12"
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # fecha fija en el zip
 # Los escribe el instalador y dependen de él y del equipo (huellas, lanzadores), no del paquete.
 INSTALLER_FILES = {"RECORD", "INSTALLER", "REQUESTED", "direct_url.json"}
+# Del paquete, fuera lo que no es de AWS: los adaptadores de las otras nubes y la CLI de Azure. La
+# Lambda solo carga cloud_sweeper.aws (runner.cloud_ports), y así un cambio en el barrido de Azure
+# o de GCP no cambia la huella del zip ni vuelve a subir la Lambda.
+APP_EXCLUDED = ("azure*.py", "gcp*.py", "__main__.py")
 
 
 def locked_versions() -> list[str]:
@@ -103,7 +107,7 @@ def copy_app() -> None:
     shutil.copytree(
         APP_DIR / "src" / "cloud_sweeper",
         SITE_DIR / "cloud_sweeper",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", *APP_EXCLUDED),
     )
 
 
