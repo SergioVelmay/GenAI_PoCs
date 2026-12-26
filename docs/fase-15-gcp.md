@@ -559,7 +559,20 @@ Quinto `apply`: 1 cambio en sitio (imagen `gcp-sha-73cc932` y `EDGE__RETRIEVAL_S
   tiene `hashing` y `azure`), y sin calibrar se desactiva a propósito: un umbral a ojo daría
   respuestas de otra pregunta. Falta calibrarlo, como en la 14 A.7.
 - **Fuera de tema:** en modo extractivo, la búsqueda vectorial siempre devuelve los vecinos más cercanos
-  y el asistente solo se abstiene si no hay ninguno. Falta una puntuación mínima o el modo con LLM.
+  y el asistente solo se abstiene si no hay ninguno (`RetrievalService.answer`, código común a las
+  tres nubes). Falta una puntuación mínima, calibrada por motor y métrica, o el modo con LLM.
+
+Qué pasó, con la puntuación (coseno) que da el retrieval desplegado al primer resultado:
+
+| Pregunta | Primera fuente | Puntuación | |
+|---|---|---|---|
+| ¿Cuál es la capital de Mongolia? | `faq-mexico-city-es` | 0,518 | ❌ Debería abstenerse |
+| ¿Cuándo abren las puertas en Barcelona? | `faq-barcelona-es` | 0,764 | ✅ |
+| ¿Puedo pedir un reembolso 24 horas antes del concierto? | `policy-theatre-es` | 0,771 | ⚠️ Política de otra categoría (teatro) |
+| What is the refund policy for tours? | `policy-tours-en` | 0,751 | ✅ |
+
+Hay margen entre 0,52 y 0,75, pero son cuatro preguntas: orienta, no fija un umbral. La tercera
+muestra además que una puntuación alta no garantiza la fuente correcta.
 
 ## Verificación previa (19-12-2026)
 
