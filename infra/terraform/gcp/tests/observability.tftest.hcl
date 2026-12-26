@@ -32,6 +32,11 @@ variables {
 run "disabled_by_default" {
   command = plan
 
+  # Explícito: `terraform test` también carga el terraform.tfvars local, que puede tenerlo activo.
+  variables {
+    observability_enabled = false
+  }
+
   assert {
     condition = (
       length(google_project_iam_member.app_telemetry_writer) == 0
@@ -83,9 +88,9 @@ run "enabled_with_collector_roles_and_log_hygiene" {
     condition = (
       length(google_logging_project_exclusion.noise) == 2
       && strcontains(google_logging_project_exclusion.noise["health-checks"].filter, "/(health|ready|ping)$")
-      && google_logging_project_exclusion.noise["debug-logs"].filter == "severity<=DEBUG"
+      && google_logging_project_exclusion.noise["debug-logs"].filter == "severity=DEBUG"
     )
-    error_message = "Se excluyen las sondas de salud y los logs DEBUG."
+    error_message = "Se excluyen las sondas de salud y los logs DEBUG, pero no los DEFAULT (texto sin JSON, como el resumen del barrido)."
   }
 
   assert {

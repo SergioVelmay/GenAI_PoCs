@@ -399,6 +399,21 @@ retrieval, su permiso de invocación (depende de él) y 3 alertas.
 Las otras 33 alertas, el canal de guardia, la retención y exclusiones de logs y los permisos del
 collector quedaron creados en ese primer `apply`.
 
+**Efecto secundario: el resumen del barrido dejó de llegar a Cloud Logging** (lo vio la
+coordinación el 26-12-2026). El Scheduler seguía recibiendo 200 cada hora, pero la última línea
+`sweeper: {...}` era de las 12:28 UTC, justo antes del `apply`. La exclusión `debug-logs` filtraba
+`severity<=DEBUG`, y DEFAULT está por debajo de DEBUG: es la severidad de cualquier línea de texto
+sin JSON, y el barrido escribe su resumen así por stderr. Medido con `gcloud logging read`: en el
+servicio solo llegaban `INFO` (peticiones y sistema), y las líneas de stderr sin severidad, la del
+resumen, eran justo las anteriores al `apply`.
+
+| Antes | Ahora | |
+|---|---|---|
+| `severity<=DEBUG`: se pierden DEBUG y DEFAULT | `severity=DEBUG`: solo DEBUG | ✅ |
+
+El test de observabilidad comprueba el filtro exacto. Las aplicaciones no tenían el problema: con
+`TELEMETRY__LOG_FORMAT=gcp` cada línea lleva su severidad.
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |
