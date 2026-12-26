@@ -64,6 +64,10 @@ def build_cloud_store(settings: Settings, config: IndexerSettings) -> VectorStor
         from genaipocs_core.adapters.gcp_vector_search import AgentRetrievalVectorStore
 
         return AgentRetrievalVectorStore.from_settings(settings.gcp_vector_search, settings.gcp)
+    if config.vector_store == "gcp_firestore":
+        from genaipocs_core.adapters.gcp_firestore import FirestoreVectorStore
+
+        return FirestoreVectorStore.from_settings(settings.gcp_firestore, settings.gcp)
     from genaipocs_core.adapters.s3_vectors import S3VectorStore
 
     return S3VectorStore.from_settings(settings.s3_vectors)

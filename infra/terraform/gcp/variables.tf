@@ -58,6 +58,7 @@ variable "services" {
     "discoveryengine.googleapis.com",
     "dlp.googleapis.com",
     "documentai.googleapis.com", # 3.P3: Layout Parser del indexer
+    "firestore.googleapis.com",  # 15.3: base vectorial sin coste (la base, con firestore_enabled)
     "eventarc.googleapis.com",
     "identitytoolkit.googleapis.com",
     "logging.googleapis.com",
@@ -83,6 +84,14 @@ variable "services" {
     "cloudfunctions.googleapis.com",
     "cloudscheduler.googleapis.com",
   ]
+}
+
+# ---------- Firestore como base vectorial (firestore.tf, 15.3) ----------
+
+variable "firestore_enabled" {
+  description = "Crea la base (default) de Firestore con el índice vectorial (capa base, coste 0 en la capa gratuita). Apagado en la CI."
+  type        = bool
+  default     = false
 }
 
 # ---------- Barrido de costes (sweeper.tf, 15.2) ----------

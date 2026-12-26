@@ -364,11 +364,15 @@ def test_gemini_cache_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_gcp_lane_b_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GCP_VECTOR_SEARCH__COLLECTION", "knowledge-v2")
     monkeypatch.setenv("GEMINI__EMBEDDING_BATCH_SIZE", "1")
+    monkeypatch.setenv("GCP_FIRESTORE__COLLECTION", "knowledge-v3")
 
     settings = Settings(_env_file=None)
 
     assert settings.gcp_vector_search.collection == "knowledge-v2"
     assert settings.gcp_vector_search.location == ""  # = GCP__REGION
+    # 15.3: Firestore, base `(default)` (la única con capa gratuita) por defecto.
+    assert settings.gcp_firestore.database == "(default)"
+    assert settings.gcp_firestore.collection == "knowledge-v3"
     assert settings.gemini.embedding_batch_size == 1
 
     monkeypatch.setenv("GEMINI__EMBEDDING_BATCH_SIZE", "251")  # La API admite 250 como mucho.

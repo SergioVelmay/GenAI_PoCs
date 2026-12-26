@@ -27,6 +27,9 @@ phase_budget = {
 # AAAA-MM-DD o AAAA-MM-DDtHH-MMz (GCP no admite ':' ni mayúsculas en las etiquetas).
 ephemeral_expires_on = ""
 
+# Firestore como base vectorial sin coste (15.3): capa base.
+firestore_enabled = true
+
 # Barrido de costes en Cloud Run functions (15.2): capa base. Simulacro hasta sweeper_apply = true.
 sweeper_enabled = true
 sweeper_apply   = false
