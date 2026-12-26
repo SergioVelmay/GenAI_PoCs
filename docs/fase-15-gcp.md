@@ -515,8 +515,8 @@ asignada), en 1 min 13 s. Coste en reposo: 0 € (los dos escalan a cero; `min_i
 
 **El 503 del edge:** `assistant.py` construye `RetrievalRequest(question, ...)` con la estrategia
 por defecto, `hybrid`, y el adaptador de Firestore la rechaza (solo vector). Arreglo en la PR #67
-(`EDGE__RETRIEVAL_STRATEGY`, `hybrid` por defecto); el Terraform del edge pone `vector`. Falta
-desplegar la imagen nueva y repetir `/ask`.
+(`EDGE__RETRIEVAL_STRATEGY`, `hybrid` por defecto); el Terraform del edge pone `vector`. Desplegado y
+medido en el apartado siguiente.
 
 **Trazas: la causa principal no era la CPU.** Al contar trazas por id se ve el porqué:
 
@@ -533,6 +533,33 @@ no muestrea no deja spans de la aplicación aunque `TELEMETRY__SAMPLE_RATIO=1.0`
 la CPU asignada. Para ver todas las peticiones en el laboratorio: que el cliente mande `traceparent`
 con `-01` (lo hacen el edge y los agentes hacia dentro) o un muestreador que no siga al padre remoto
 no muestreado (cambio común, aparcado).
+
+### `/ask` del edge con `vector` (medido el 26-12-2026)
+
+Quinto `apply`: 1 cambio en sitio (imagen `gcp-sha-73cc932` y `EDGE__RETRIEVAL_STRATEGY=vector`), en
+1 min 14 s. 18 peticiones a `/ask`: 12 con token de Google y 6 anónimas.
+
+| Prueba | Antes (`hybrid`) | Ahora (`vector`) | |
+|---|---|---|---|
+| `/ask` con token de Google | 503 | 200 en 12 de 12 | ✅ |
+| `/ask` anónimo | 503 en las 5 primeras, 429 en la 6.ª | 200 en las 5 primeras, 429 en la 6.ª (`Retry-After: 11`) | ✅ |
+| `/ask` sin permiso de Cloud Run | 403 | 403 | ✅ |
+| Trazas con spans de la aplicación (`traceparent` muestreado) | — | 18 de 18 | ✅ |
+| Pregunta repetida | — | `cache=miss`: la caché semántica está desactivada | ⚠️ |
+| Pregunta fuera de tema («¿Cuál es la capital de Mongolia?») | — | 200 con una FAQ de Mexico City; no se abstiene | ❌ |
+
+| Latencia de `/ask` | p50 | Máx. |
+|---|---|---|
+| Desde el portátil, con token, sin contar la primera (n = 9) | 317 ms | 400 ms |
+| Primera petición con token | 1.163 ms (1 caso) | |
+| En el servidor, según las trazas (n = 18, incluye el 429) | 150 ms | 580 ms |
+| De ellos, la búsqueda (embedding + Firestore, n = 17) | 148 ms | 341 ms |
+
+- **Caché semántica:** no hay umbral calibrado para los embeddings de GCP (`CALIBRATED_THRESHOLDS` solo
+  tiene `hashing` y `azure`), y sin calibrar se desactiva a propósito: un umbral a ojo daría
+  respuestas de otra pregunta. Falta calibrarlo, como en la 14 A.7.
+- **Fuera de tema:** en modo extractivo, la búsqueda vectorial siempre devuelve los vecinos más cercanos
+  y el asistente solo se abstiene si no hay ninguno. Falta una puntuación mínima o el modo con LLM.
 
 ## Verificación previa (19-12-2026)
 
