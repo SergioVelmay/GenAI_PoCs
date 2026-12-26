@@ -1,7 +1,8 @@
 # Collector en AWS (fase 11.7): mismo receptor OTLP y mismos procesadores que en local
-# (infra/local/telemetry/otel-collector.yaml); solo cambia el destino. Con la imagen de ADOT
-# (AWS Distro for OpenTelemetry) como sidecar en ECS o DaemonSet en EKS (fase 13), con el rol
-# IAM de la tarea (política `otel_collector` de observability.tf). Sin claves.
+# (infra/local/telemetry/otel-collector.yaml); solo cambia el destino. Como
+# sidecar en ECS o DaemonSet en EKS (fase 13), con el rol IAM de la tarea (política
+# `otel_collector` de observability.tf). Sin claves. Con la imagen `contrib`, no la de ADOT (AWS
+# Distro for OpenTelemetry): la 0.52.0 no trae el procesador `transform` (13.5) y no arrancaría.
 #
 #   servicios ──OTLP──▶ collector ──OTLP + SigV4──▶ X-Ray (Transaction Search: spans en el
 #                                 │                 grupo de logs aws/spans, con todos los
@@ -82,6 +83,13 @@ processors:
     logs:
       log_record:
         - instrumentation_scope.name != "genaipocs.evaluation"
+  # 13.5, medido: el SDK exporta acumulado y `awsemf` usa el primer valor de cada serie solo como
+  # referencia, así que lo descarta: con poco tráfico no llegaba ningún contador (tampoco el
+  # coste, y su alarma no podía saltar). Aquí se convierte antes, con `initial_value: auto` (el
+  # valor por defecto): envía el primer valor si el servicio arrancó después que el collector y
+  # lo descarta si ya llevaba tiempo acumulando (reinicio del collector: evita contar dos veces).
+  cumulativetodelta:
+    initial_value: auto
   resourcedetection:
     detectors: [env, ecs, ec2]
     timeout: 2s
@@ -147,7 +155,7 @@ service:
       exporters: [otlphttp/xray]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, batch]
+      processors: [memory_limiter, resourcedetection, cumulativetodelta, batch]
       exporters: [awsemf]
     logs:
       receivers: [otlp]

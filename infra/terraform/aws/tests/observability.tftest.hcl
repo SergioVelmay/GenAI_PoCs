@@ -43,6 +43,11 @@ run "transaction_search_sends_spans_to_cloudwatch_logs" {
   }
 
   assert {
+    condition     = strcontains(one(aws_cloudwatch_metric_alarm.llm_cost_runaway[0].metric_query).expression, "FROM SCHEMA(\"Genaipocs/GenAI\", \"service.name\")")
+    error_message = "Sin SCHEMA, la alarma suma el coste por servicio y por agente: cuenta el doble."
+  }
+
+  assert {
     condition     = aws_cloudwatch_log_group.app[0].retention_in_days == 14 && aws_cloudwatch_log_group.metrics[0].retention_in_days == 3
     error_message = "Retenciones cortas: los logs se cobran por GB y mes."
   }

@@ -12,6 +12,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
 | 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; checkpointer de LangGraph en DynamoDB (`bc8fcf0`) |
+| 13.5 (en curso) | `3d19df7` | X-Ray Transaction Search en Terraform y collector de AWS probado contra la cuenta: trazas contadas span a span, contadores y alarma de coste corregidos, y coste por caso |
 
 ## Arquitectura
 
@@ -535,6 +536,68 @@ decenas de escrituras bajo demanda.
 **Actividad de crédito "Create your first Amazon DynamoDB table":** justo después de crear la tabla
 seguía en `NOT_STARTED`. Con la de Lambda, AWS tardó en actualizar el estado. Se revisa en la
 siguiente sesión.
+
+### 13.5 · Trazas y métricas en CloudWatch y X-Ray (medido el 26-12-2026)
+
+Tráfico de `scripts/telemetry_demo.py` (modelos simulados, 0 € en tokens) contra el collector de
+AWS en local, con credenciales temporales de la cuenta. Un segundo collector delante guarda en un
+fichero todo lo enviado, y se compara span a span con el grupo `aws/spans`.
+
+**¿Llega todo?** Cada ronda son 81 trazas (la D, 82):
+
+| Cómo termina el collector | Spans recibidos | Trazas completas |
+|---|---:|---:|
+| A · Espera de 10 s y `docker stop` | ✅ 238/238 | 81/81 |
+| B · `docker stop` (SIGTERM) justo al acabar | ✅ 238/238 | 81/81 |
+| C · `docker kill` (SIGKILL) justo al acabar | ❌ 0/238 | 0/81 |
+| D · Como B, con la corrección de los contadores | ✅ 239/239 | 82/82 |
+
+Con SIGTERM el collector vacía su lote; con SIGKILL pierde lo que tenga en memoria. En Fargate
+(13.7) hay que dejarle tiempo para terminar (`stopTimeout`) y pararlo después de la aplicación.
+
+**Qué se corrige.** Dos fallos que los tests sin nube no podían ver:
+
+| Fallo | Antes | Ahora |
+|---|---|---|
+| Los contadores llegaban acumulados y `awsemf` descarta el primer valor de cada serie | ❌ Sin coste, tokens, respuestas ni admisiones en CloudWatch | ✅ Las 21 métricas suman lo enviado (coste: 0,005 € = 0,005 €) |
+| La alarma de coste sumaba el total por servicio y el desglose por agente | ❌ 0,0100 € con un gasto de 0,0050 € (el doble) | ✅ 0,0050 € con `FROM SCHEMA(..., "service.name")` |
+
+Lo primero se arregla con `cumulativetodelta` en `collector-aws.yaml` (Azure ya lo necesitó en la
+14 A.8). Con poco tráfico, la alarma de coste no habría saltado nunca. La consulta corregida está
+en Terraform; falta aplicarla y ver saltar la alarma.
+
+**Contenido y dimensiones:**
+
+| Comprobación | Resultado |
+|---|---|
+| Atributos `gen_ai.*` (modelo, tokens, coste, agente, tool) | ✅ Llegan |
+| Span trampa con un texto secreto en 7 atributos y en un evento | ✅ El texto no llega a AWS |
+| Dimensiones de las métricas EMF | ✅ Solo las declaradas: 37 métricas |
+| Retardo desde que acaba el span hasta que se ingiere | 3,0 s de mediana, 4,8 s de máximo |
+| Imagen ADOT 0.52.0 | ❌ No trae el procesador `transform`, que borra el contenido de los eventos: se usa `contrib` |
+
+**Transaction Search:**
+
+| Punto | Qué pasa |
+|---|---|
+| Activarlo | 6 min 4 s; el destino pasa a `CloudWatchLogs` |
+| Indexado (regla `Default`) | Pasa solo del 0 % al 1 %: 1 traza indexada de 244. ⚠️ Los grupos de X-Ray (`errors`) y los resúmenes solo ven las indexadas; las demás se consultan en `aws/spans` |
+| `aws/spans` | Lo crea AWS con 30 días. Terraform no puede crearlo (prefijo `aws/` reservado): 1 día de retención por CLI y borrado a mano al cerrar |
+| `/aws/application-signals/data` | ⚠️ También lo crea AWS, sin caducidad: Application Signals se activa solo y publica 112 métricas propias. Mismo tratamiento |
+
+**Volumen y coste** (0,54 $/GB en `eu-north-1`, API de precios; 0,91 €/$):
+
+| Concepto | Medido |
+|---|---:|
+| Tamaño medio de un span | 1,15 KB (Application Insights: ~1,3 KB) |
+| Un caso asíncrono de 14 spans | 16,3 KB (Application Insights: ~18 KB) |
+| Proyección de spans con 1.000 casos al día | ~0,47 GB/mes, ~0,23 €/mes |
+| Logs de Application Signals | La mitad más: 0,45 MB por 0,88 MB de spans |
+| 37 métricas propias activas todo el mes (0,30 $ cada una) | ⚠️ ~10 €/mes sin capa gratuita |
+| Ingesta de toda la sesión (1,4 MB) | < 0,01 € |
+
+A escala de PoC lo caro son las métricas, no las trazas: cada agente nuevo añade 4. Queda por ver en
+Cost Explorer cómo se facturan Application Signals y sus 112 métricas.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 

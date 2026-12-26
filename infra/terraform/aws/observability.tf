@@ -1,11 +1,12 @@
 # Fase 11.7: observabilidad en AWS (X-Ray con Transaction Search + CloudWatch + alarmas).
-# Desactivado por defecto (observability_enabled). Coste: CloudWatch Logs ~0,57 $/GB ingerido y
+# Desactivado por defecto (observability_enabled). Coste: CloudWatch Logs 0,54 $/GB ingerido y
 # ~0,03 $/GB-mes almacenado (retención de 14 días); métricas personalizadas EMF 0,30 $/métrica-mes
 # (cada combinación de dimensiones es una métrica: por eso el collector las limita); trazas de
 # X-Ray por Transaction Search se cobran como logs (grupo aws/spans) y el 1 % se indexa gratis.
-# Las alarmas, 0,10 $/mes (estándar) o 0,30 $/mes (Metrics Insights).
+# Las alarmas, 0,10 $/mes por métrica; las de Metrics Insights, por cada métrica que analizan.
+# Transaction Search activa además Application Signals: sus logs ocupan la mitad que los spans.
 #
-# El código no cambia: el collector ADOT (infra/otel/collector-aws.yaml) envía las trazas por
+# El código no cambia: el collector (infra/otel/collector-aws.yaml) envía las trazas por
 # OTLP al endpoint de X-Ray y las métricas como EMF a CloudWatch Logs.
 
 locals {
@@ -81,7 +82,7 @@ resource "aws_xray_trace_segment_destination" "logs" {
   depends_on  = [aws_cloudwatch_log_resource_policy.xray_transaction_search]
 }
 
-# Permisos mínimos del collector ADOT (sidecar en ECS o DaemonSet en EKS, fase 13).
+# Permisos mínimos del collector (sidecar en ECS o DaemonSet en EKS, fase 13).
 data "aws_iam_policy_document" "otel_collector" {
   statement {
     sid = "Traces"
@@ -125,7 +126,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 }
 
 # Las mismas alertas que en Prometheus (domain/slo.py). Dos de muestra con CloudWatch Metrics
-# Insights (SQL sobre las métricas EMF): suman todas las series sin depender de las dimensiones.
+# Insights (SQL sobre las métricas EMF): suman las series de todos los servicios.
 
 resource "aws_cloudwatch_metric_alarm" "llm_cost_runaway" {
   count               = local.observability
@@ -139,9 +140,11 @@ resource "aws_cloudwatch_metric_alarm" "llm_cost_runaway" {
   alarm_actions      = [aws_sns_topic.alerts[0].arn]
 
   metric_query {
-    id          = "cost"
-    label       = "Coste del modelo en 15 min (€)"
-    expression  = "SELECT SUM(\"genaipocs.llm.cost\") FROM \"${local.metrics_ns}\""
+    id    = "cost"
+    label = "Coste del modelo en 15 min (€)"
+    # SCHEMA fija un solo juego de dimensiones: el collector publica el coste dos veces, por
+    # servicio y por servicio y agente, y sin él la suma cuenta el doble (medido en la 13.5).
+    expression  = "SELECT SUM(\"genaipocs.llm.cost\") FROM SCHEMA(\"${local.metrics_ns}\", \"service.name\")"
     period      = 900
     return_data = true
   }
