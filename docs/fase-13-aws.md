@@ -618,13 +618,13 @@ Cost Explorer cómo se facturan Application Signals y sus 112 métricas.
 |---|---|
 | Recursos de Terraform | ✅ 10 borrados, 0 creados, 0 cambiados; no queda ninguna alarma |
 | `aws/spans` y `/aws/application-signals/data` | ✅ Borrados por CLI, tras comprobar que solo tenían datos de la demo y de la sonda |
-| Destino de las trazas de X-Ray | ⚠️ Sigue en `CloudWatchLogs`: Terraform lo quita del estado, pero no cambia la cuenta |
-| Regla de indexado `Default` | ⚠️ Sigue al 1 % |
+| Destino de las trazas de X-Ray | ⚠️ Seguía en `CloudWatchLogs`: Terraform lo quita del estado, pero no cambia la cuenta. ✅ Devuelto a `XRay` por CLI en unos 6 min |
+| Regla de indexado `Default` | ✅ Vuelve sola al 0 % al devolver el destino |
 | Rol `AWSServiceRoleForCloudWatchApplicationSignals` | ⚠️ Lo creó AWS y sigue en la cuenta; no cuesta nada |
 
 Un `destroy` limpio no garantiza que la cuenta vuelva a su estado anterior: los ajustes de cuenta hay
 que comprobarlos aparte. El destino se devuelve con
-`aws xray update-trace-segment-destination --destination XRay`. Sin tráfico, dejarlo así cuesta 0 €.
+`aws xray update-trace-segment-destination --destination XRay`.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
