@@ -39,6 +39,48 @@ resource "aws_xray_group" "errors" {
   }
 }
 
+# X-Ray Transaction Search (13.5): los spans van al grupo de logs `aws/spans` con todos sus
+# atributos (gen_ai.* sin traducir) y se consultan con Logs Insights; el 1 % se indexa como
+# resumen de traza gratis (regla `Default`, sin gestionar aquí). Antes era un pendiente manual
+# (`aws xray update-trace-segment-destination`); X-Ray necesita además permiso para escribir en
+# los grupos de logs. Al apagar la observabilidad, el destino vuelve a X-Ray.
+data "aws_iam_policy_document" "xray_transaction_search" {
+  statement {
+    sid     = "TransactionSearchXRayAccess"
+    actions = ["logs:PutLogEvents"]
+    principals {
+      type        = "Service"
+      identifiers = ["xray.amazonaws.com"]
+    }
+    resources = [
+      "arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:aws/spans:*",
+      "arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/application-signals/data:*",
+    ]
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:xray:${var.region}:${data.aws_caller_identity.current.account_id}:*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_resource_policy" "xray_transaction_search" {
+  count           = local.observability
+  policy_name     = "${local.name}-xray-transaction-search"
+  policy_document = data.aws_iam_policy_document.xray_transaction_search.json
+}
+
+resource "aws_xray_trace_segment_destination" "logs" {
+  count       = local.observability
+  destination = "CloudWatchLogs"
+  depends_on  = [aws_cloudwatch_log_resource_policy.xray_transaction_search]
+}
+
 # Permisos mínimos del collector ADOT (sidecar en ECS o DaemonSet en EKS, fase 13).
 data "aws_iam_policy_document" "otel_collector" {
   statement {
