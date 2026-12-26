@@ -9,7 +9,7 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 |---|---|---|
 | 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
 | 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
-| 15.3 | (en curso) | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini |
+| 15.3 | `2e6e232` | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
 | 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
 | 15.6+ | | Capa efímera por sesiones: AlloyDB/Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
@@ -282,6 +282,55 @@ Por qué así:
 | Puntos de entrada | Settings, rama del indexer y selector del retrieval, sin red | ✅ |
 | `terraform test` de Firestore | 4 en verde: apagado por defecto, `(default)` en `europe-west4`, índice y permiso | ✅ |
 
+### Resultados en la nube (medido el 26-12-2026)
+
+**`apply` y prueba de humo**
+
+| Paso | Resultado | |
+|---|---|---|
+| `plan` | 4 altas: API, base `(default)` (Standard, nativa, sin PITR), índice y `roles/datastore.user` | ✅ |
+| `apply` | 6 min 30 s, de ellos 5 min 57 s el índice vectorial; después `plan` sin cambios | ✅ |
+| Índice `knowledge_vectors` | `READY` | ✅ |
+| Prueba de humo: 3 documentos con embeddings locales (hashing, coste 0) y la cuenta de la app suplantada | Firestore acepta el vector como mapa `__vector__`; con filtro usa el índice (sin `FAILED_PRECONDITION`) | ✅ |
+| Filtros en la prueba de humo | Sin filtro, 2 públicos; `language=es`, 1; `doc_type` + `language=en`, 1; con `public` + `internal`, también el interno | ✅ |
+| ACL y modos | Chunk interno con alcance público: `None`; `hybrid`: `RetrievalUnavailableError` | ✅ |
+| Borrado de los 3 documentos | 0 resultados después | ✅ |
+
+**Corpus clasificado con Gemini**
+
+Con el indexer de la aplicación (`DocumentIndexer`, chunker `sentence-80-15`, `gemini-embedding-001` a
+1024 dimensiones) y el ledger en memoria: se mide Firestore y Gemini, sin el broker ni PostgreSQL.
+
+| Medida | Resultado | |
+|---|---|---|
+| Ingesta | 116 documentos (114 públicos, 2 internos) → 131 chunks en 226 s, uno a uno | ✅ |
+| Embeddings | 131 textos en 116 llamadas | ✅ |
+| Republicar sin cambios | 116 `unchanged`, 0 embeddings y 0 escrituras | ✅ |
+| Claves en `facets` | ~4 700 (suma por documento): las entradas del índice | ✅ |
+| Búsqueda con alcance público (embedding + Firestore) | p50 1 025 ms · p95 1 519 ms, 10 consultas con y sin filtros, 5 resultados cada una | ✅ |
+| Búsqueda con `public` + `internal` (2 consultas en paralelo) | p50 3 784 ms · p95 8 046 ms | ⚠️ |
+
+Desglose (10 consultas, desde el portátil):
+
+| Tramo | p50 | Máx. |
+|---|---|---|
+| Gemini `embed_query` | 660 ms | 929 ms |
+| Firestore, una ACL | 634–756 ms | 922 ms |
+| Firestore, dos ACL en paralelo | 1 146 ms | 4 868 ms |
+
+La segunda consulta en paralelo abre otra conexión TLS y es la que da los picos; con HTTP/2 no
+mejoró (mismo día, más ruido de red). Para el retrieval con usuarios internos, desde Cloud Run en
+la misma región (15.4) se vuelve a medir antes de cambiar nada.
+
+**Coste**
+
+| Concepto | Medido o estimado | Capa gratuita diaria | Coste |
+|---|---|---|---|
+| Escrituras | 131 documentos (más 3 de la prueba de humo) | 20 000 | 0 € |
+| Lecturas por búsqueda | 5 documentos + 1 por cada 100 entradas del índice recorridas (2 con ~130 chunks) | 50 000 (~7 000 búsquedas) | 0 € |
+| Almacenamiento | Documentos y ~4 700 entradas con vector: decenas de MB (se mira en la consola) | 1 GiB | 0 € |
+| Embeddings de Gemini | ~131 textos de ~100 palabras | Sin capa gratuita | < 0,01 € |
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |
@@ -333,7 +382,9 @@ Pendiente para la PR siguiente:
 - Pasar el barrido a `sweeper_apply = true` cuando haya capa efímera que vigilar, con el visto
   bueno de Sergio.
 - Valorar los *spend caps* de Cloud Run y Agent Platform con `gcloud`.
-- 15.3 a 15.6+, con las imágenes `gcp-` de GHCR por *digest* para los servicios de la 15.4.
+- Lo que ocupan la colección `knowledge` y su índice, y las lecturas del día, en la consola de
+  Firestore pasadas 24 h (15.3).
+- 15.4 a 15.6+, con las imágenes `gcp-` de GHCR por *digest* para los servicios de la 15.4.
 
 ## Pendiente con coste
 
