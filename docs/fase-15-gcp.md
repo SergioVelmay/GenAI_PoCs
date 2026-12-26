@@ -366,6 +366,19 @@ publicara una imagen que lo lleve.
 Límite conocido: con `cpu_idle`, el collector también se queda sin CPU entre peticiones, así que
 lo que tenga en cola sale con la siguiente petición o al apagarse la instancia.
 
+**Por comprobar al desplegar el edge** (lección de la 14 B.5, de la coordinación): en Container
+Apps, `--forwarded-allow-ips` apuntaba a la subred pero Envoy llegaba desde `100.100.0.0/17`, así
+que uvicorn tomaba la IP del proxy como cliente y todos los anónimos compartían la cuota del rate
+limiting. La prueba del 429 pasaba igual (misma IP); solo lo destapó la IP de origen en las trazas.
+En GCP, `edge_armor.tf` sobrescribe el `command` sin `--forwarded-allow-ips`, así que uvicorn solo
+confía en `127.0.0.1`. Antes de dar el edge por bueno:
+
+1. Ver desde qué IP llega el front de Cloud Run (o el balanceador con Cloud Armor) al contenedor y
+   cómo rellena `X-Forwarded-For`.
+2. Fijar `--forwarded-allow-ips` a ese origen, y solo a ese.
+3. Comprobar en Cloud Trace que `client.address` es la IP del cliente, además del 429 (con dos IP
+   de origen distintas: cada una con su cuota).
+
 ### Resultados en local (medido el 26-12-2026)
 
 | Comprobación | Resultado | |
