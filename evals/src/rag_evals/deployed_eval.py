@@ -88,7 +88,7 @@ class Target:
             raise ValueError(f"--target espera etiqueta=https://..., no {value!r}")
         if parts.username or parts.password:
             raise ValueError("--target sin credenciales en la URL: usa --token-env")
-        # Sin query ni fragmento: el informe se puede compartir y comparar entre nubes.
+        # Sin query ni fragmento: solo la URL base a la que se añaden las rutas.
         return cls(label, urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", "")))
 
     def headers(self, environ: Mapping[str, str]) -> dict[str, str]:
@@ -180,7 +180,11 @@ class HttpRetrievalService:
 class DeployedReport:
     report: RetrievalReport
     measured_at: str
+    # Sin la URL: el informe es público y el host puede llevar datos de la cuenta (el número de
+    # proyecto en Cloud Run).
     targets: list[dict[str, str]] = field(default_factory=list)
+    # Objetivos que fallaron: etiqueta → motivo, también sin URL.
+    failed: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -188,7 +192,15 @@ class DeployedReport:
             "golden": f"v{self.report.dataset.version}",
             "measured_at": self.measured_at,
             "targets": self.targets,
+            "failed": self.failed,
         }
+
+
+def failure_reason(error: Exception) -> str:
+    """Motivo sin el mensaje: el de httpx lleva la URL."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"HTTP {error.response.status_code}"
+    return type(error).__name__
 
 
 async def run_deployed_eval(
@@ -212,33 +224,54 @@ async def run_deployed_eval(
     verify_corpus_hash(meta, corpus)
     # Solo para contar documentos y chunks del corpus que indexó el servicio (local, sin coste).
     records, parents = await load_synthetic(local_settings(corpus), HashingEmbedding(1024))
-    runs: list[RunSummary] = []
-    described: list[dict[str, str]] = []
     measured_at = datetime.now(UTC).date().isoformat()
-    # El arranque en frío (escala a cero) tarda hasta ~1 min.
-    async with httpx.AsyncClient(timeout=90.0, transport=transport) as http:
-        for target in targets:
-            health = await http.get(f"{target.url}/health", headers=headers[target.label])
-            health.raise_for_status()
-            backend = str(health.json().get("embeddings", "?"))
-            described.append(
-                {
-                    "label": target.label,
-                    "url": target.url,
-                    "backend": backend,
-                    "auth": "bearer" if target.token_env else "none",
-                }
+
+    async def measure(
+        http: httpx.AsyncClient, target: Target
+    ) -> tuple[dict[str, str], list[RunSummary]]:
+        health = await http.get(f"{target.url}/health", headers=headers[target.label])
+        health.raise_for_status()
+        backend = str(health.json().get("embeddings", "?"))
+        service = HttpRetrievalService(http, target.url, headers[target.label])
+        runs: list[RunSummary] = []
+        for strategy in strategies:
+            outcomes = await evaluate_service(
+                service, items, strategy=strategy, top_k=top_k, candidate_k=candidate_k
             )
-            service = HttpRetrievalService(http, target.url, headers[target.label])
-            for strategy in strategies:
-                outcomes = await evaluate_service(
-                    service, items, strategy=strategy, top_k=top_k, candidate_k=candidate_k
-                )
-                runs.append(summarize(f"{target.label} ({backend})", strategy, outcomes, top_k))
+            runs.append(summarize(f"{target.label} ({backend})", strategy, outcomes, top_k))
+        described = {
+            "label": target.label,
+            "backend": backend,
+            "auth": "bearer" if target.token_env else "sin token",
+        }
+        return described, runs
+
+    # Servicios distintos, a la vez; dentro de cada uno, una petición cada vez: la latencia no
+    # incluye cola propia, pero sí compartir este equipo y su red con los demás. El arranque en
+    # frío (escala a cero) tarda hasta ~1 min.
+    async with httpx.AsyncClient(timeout=90.0, transport=transport) as http:
+        results = await asyncio.gather(
+            *(measure(http, target) for target in targets), return_exceptions=True
+        )
+    # Si falla un objetivo, se conserva lo ya medido (y pagado) de los demás.
+    measured: list[tuple[dict[str, str], list[RunSummary]]] = []
+    errors: dict[str, Exception] = {}
+    for target, result in zip(targets, results, strict=True):
+        if isinstance(result, Exception):
+            errors[target.label] = result
+        elif isinstance(result, BaseException):
+            raise result
+        else:
+            measured.append(result)
+    if not measured:
+        raise next(iter(errors.values()))
+    failed = {label: failure_reason(error) for label, error in errors.items()}
+    described = [description for description, _ in measured]
+    runs = [run for _, target_runs in measured for run in target_runs]
     report = RetrievalReport(
         meta, top_k, candidate_k, CLOUD_EMBEDDINGS[cloud], len(parents), len(records), runs
     )
-    return DeployedReport(report, measured_at, described)
+    return DeployedReport(report, measured_at, described, failed)
 
 
 def render_deployed_markdown(deployed: DeployedReport) -> str:
@@ -248,12 +281,10 @@ def render_deployed_markdown(deployed: DeployedReport) -> str:
         f"## Servicios desplegados (medido el {deployed.measured_at}, "
         f"golden v{deployed.report.dataset.version})",
         "",
-        "| Etiqueta | URL | Backend | Autenticación |",
-        "|---|---|---|---|",
-        *(
-            f"| {t['label']} | {t['url']} | `{t['backend']}` | {t['auth']} |"
-            for t in deployed.targets
-        ),
+        "| Etiqueta | Backend | Autenticación |",
+        "|---|---|---|",
+        *(f"| {t['label']} | `{t['backend']}` | {t['auth']} |" for t in deployed.targets),
+        *(f"| {label} | ❌ sin medir: {why} | — |" for label, why in deployed.failed.items()),
     ]
     return "\n".join(lines) + "\n"
 
@@ -324,6 +355,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             f"{run.engine} {run.strategy:>7}  hit@{deployed.report.top_k}={s.hit_at_k:.3f} "
             f"ndcg={s.ndcg_at_k:.3f} fugas={run.acl_leaks} p50={run.latency_p50_ms:.0f} ms"
         )
+    if deployed.failed:
+        raise SystemExit(f"Informe parcial. Objetivos sin medir: {deployed.failed}")
 
 
 if __name__ == "__main__":

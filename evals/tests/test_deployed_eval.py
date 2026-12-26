@@ -53,13 +53,14 @@ async def test_http_gives_the_same_metrics_as_the_service_in_process(tmp_path: P
     assert (report.documents, report.chunks) == (baseline.documents, baseline.chunks)
     assert report.embeddings == "azure:text-embedding-3-small-1024"
 
-    # El informe lleva golden, fecha y URL para comparar las tres nubes.
+    # El informe lleva golden y fecha para comparar las tres nubes, y nunca la URL.
     json_path, md_path = write_deployed_report(deployed, tmp_path)
     data = json.loads(json_path.read_text(encoding="utf-8"))
     assert json_path.name == "retrieval-deployed.json"
     assert (data["golden"], data["measured_at"]) == ("v2", deployed.measured_at)
-    assert data["targets"][0]["url"] == "http://test"
-    assert data["targets"][0]["auth"] == "none"
+    assert set(data["targets"][0]) == {"label", "backend", "auth"}
+    assert data["targets"][0]["auth"] == "sin token"
+    assert data["failed"] == {}
     assert f"medido el {deployed.measured_at}, golden v2" in md_path.read_text(encoding="utf-8")
 
 
@@ -82,7 +83,9 @@ async def test_private_targets_send_the_token_and_never_write_it(tmp_path: Path)
     assert seen == {f"Bearer {TOKEN}"}
     json_path, md_path = write_deployed_report(deployed, tmp_path)
     for path in (json_path, md_path):
-        assert TOKEN not in path.read_text(encoding="utf-8")
+        content = path.read_text(encoding="utf-8")
+        assert TOKEN not in content
+        assert "svc.example" not in content  # el repo es público: ni la URL ni el host
     assert deployed.targets[0]["auth"] == "bearer"
 
 
@@ -156,3 +159,29 @@ async def test_a_failing_service_stops_the_eval() -> None:
             cloud="azure",
             transport=httpx.MockTransport(handler),
         )
+
+
+async def test_a_failing_target_keeps_what_the_others_measured(tmp_path: Path) -> None:
+    app = (await local_transport()).app
+
+    async def one_down(scope, receive, send) -> None:  # type: ignore[no-untyped-def]
+        headers = {k.decode(): v.decode() for k, v in scope.get("headers", [])}
+        if headers["host"] == "down.example" and scope["path"] != "/health":
+            await send({"type": "http.response.start", "status": 503, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        await app(scope, receive, send)
+
+    deployed = await run_deployed_eval(
+        [Target("caido", "https://down.example"), Target("sano", "https://up.example")],
+        cloud="azure",
+        strategies=["bm25"],
+        transport=httpx.ASGITransport(app=one_down),
+    )
+    assert [target["label"] for target in deployed.targets] == ["sano"]
+    assert len(deployed.report.runs) == 1
+    assert deployed.failed == {"caido": "HTTP 503"}
+    json_path, md_path = write_deployed_report(deployed, tmp_path)
+    assert "| caido | ❌ sin medir: HTTP 503 |" in md_path.read_text(encoding="utf-8")
+    for path in (json_path, md_path):
+        assert "down.example" not in path.read_text(encoding="utf-8")
