@@ -30,6 +30,8 @@ mock_provider "google" {
 mock_provider "google-beta" {}
 
 variables {
+  # El edge sin balanceador (15.4) es el mismo servicio: el tfvars local puede tenerlo activo.
+  edge_enabled    = false
   project_id      = "genaipocs-test"
   billing_account = "000000-000000-000000"
   budget_email    = "alertas@genaipocs.example"

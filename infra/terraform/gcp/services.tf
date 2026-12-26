@@ -262,6 +262,8 @@ resource "google_cloud_run_v2_service" "edge_base" {
           EDGE__AUDIENCE          = "api://genaipocs-edge"
           EDGE__CASES_BACKEND     = "disabled"
           EDGE__ANSWER_MODE       = "extractive"
+          # Firestore Standard solo hace vector: con hybrid (por defecto) cada /ask da 503.
+          EDGE__RETRIEVAL_STRATEGY = "vector"
         })
         content {
           name  = env.key

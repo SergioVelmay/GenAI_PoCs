@@ -34,6 +34,7 @@ run "off_by_default" {
 
   # Explícito: `terraform test` también carga el terraform.tfvars local, que puede tenerlo activo.
   variables {
+    edge_enabled      = false
     retrieval_enabled = false
   }
 
@@ -47,6 +48,7 @@ run "needs_an_image" {
   command = plan
 
   variables {
+    edge_enabled      = false
     retrieval_enabled = true
     firestore_enabled = true
     retrieval_image   = ""
@@ -62,6 +64,7 @@ run "image_must_be_pinned_by_digest" {
   command = plan
 
   variables {
+    edge_enabled      = false
     retrieval_enabled = true
     firestore_enabled = true
     retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval:gcp-latest"
@@ -74,6 +77,7 @@ run "needs_firestore" {
   command = plan
 
   variables {
+    edge_enabled      = false
     retrieval_enabled = true
     firestore_enabled = false
     retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
@@ -161,6 +165,7 @@ run "collector_from_another_registry_is_rejected" {
   command = plan
 
   variables {
+    edge_enabled          = false
     retrieval_enabled     = true
     firestore_enabled     = true
     observability_enabled = true
@@ -211,6 +216,7 @@ run "edge_base_without_load_balancer" {
         { name = "EDGE__AUTH", value = "jwt" },
         { name = "EDGE__ISSUER", value = "https://accounts.google.com" },
         { name = "EDGE__CASES_BACKEND", value = "disabled" },
+        { name = "EDGE__RETRIEVAL_STRATEGY", value = "vector" },
         { name = "RETRIEVAL__BACKEND", value = "gcp_firestore" },
         { name = "GEMINI__LOCATION", value = "europe-west4" },
       ] : contains([for v in google_cloud_run_v2_service.edge_base[0].template[0].containers[0].env : { name = v.name, value = v.value }], e)
