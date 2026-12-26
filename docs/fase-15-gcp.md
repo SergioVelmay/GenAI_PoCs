@@ -514,9 +514,9 @@ asignada), en 1 min 13 s. Coste en reposo: 0 € (los dos escalan a cero; `min_i
 | Edge, `/ask` | 503: el asistente busca en modo híbrido y Firestore solo tiene vector | ❌ |
 
 **El 503 del edge:** `assistant.py` construye `RetrievalRequest(question, ...)` con la estrategia
-por defecto, `hybrid`, y el adaptador de Firestore la rechaza (solo vector). Hace falta poder elegir
-la estrategia del asistente (`EDGE__RETRIEVAL_STRATEGY`, cambio común propuesto a la coordinación),
-y una imagen nueva desde `main`.
+por defecto, `hybrid`, y el adaptador de Firestore la rechaza (solo vector). Arreglo en la PR #67
+(`EDGE__RETRIEVAL_STRATEGY`, `hybrid` por defecto); el Terraform del edge pone `vector`. Falta
+desplegar la imagen nueva y repetir `/ask`.
 
 **Trazas: la causa principal no era la CPU.** Al contar trazas por id se ve el porqué:
 
