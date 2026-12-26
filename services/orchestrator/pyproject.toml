@@ -26,7 +26,8 @@ dependencies = [
 # imagen base no los lleva y cada variante solo trae los de su nube.
 [project.optional-dependencies]
 azure = ["genaipocs-core[azure]"]
-aws = ["genaipocs-core[aws]"]
+# El checkpointer de LangGraph en DynamoDB (13.4) solo en la variante de AWS.
+aws = ["genaipocs-core[aws]", "langgraph-checkpoint-aws>=1.3,<2"]
 gcp = ["genaipocs-core[gcp]"]
 
 [tool.uv.sources]
