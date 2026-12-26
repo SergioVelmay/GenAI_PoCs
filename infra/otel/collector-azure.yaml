@@ -42,7 +42,8 @@ processors:
   # 14 A.8: el SDK exporta métricas acumuladas (lo que pide Prometheus en local) y Azure Monitor
   # guarda cada envío tal cual: el mismo total se repetía cada 15 s en customMetrics y un
   # `sum(valueSum)` (la alerta de coste) lo contaba unas 60 veces en 15 min. Aquí pasan a delta.
-  # AWS (EMF) y GCP (Managed Prometheus) no lo necesitan: sus exporters ya lo hacen.
+  # AWS también lo necesita (13.5): `awsemf` convierte, pero descarta el primer valor de cada
+  # serie. GCP (Managed Prometheus) no: trabaja con acumuladas.
   cumulativetodelta:
   # Igual que en local: prompts y respuestas no salen hacia el backend genérico.
   attributes/no-content:
