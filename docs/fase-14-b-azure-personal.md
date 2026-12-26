@@ -497,6 +497,27 @@ las 24 h.
 el `plan` falló con `expected template.0.custom_scale_rule.0.identity_id to be one of ["System"],
 got system`. azurerm 5.x cambió el valor; corregido en `queue_workers.tf`.
 
+### 14 B.6 (medido el 26-12-2026)
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Paquetes en local y en la CI | `sweeper.zip` 7,1 MB (`cloud_sweeper` sin `aws.py` ni `gcp.py`) y `review.zip` 4,9 MB | 41 s en local | Misma huella de contenido en el portátil (Windows) y en `functions-azure` (Linux) | ✅ |
+| `--smoke` en la CI | La app se carga desde el zip, sin el entorno del monorepo | — | 1 función (barrido) y 5 (revisión), las esperadas | ✅ |
+| `apply` de la espera humana | Function App, plan FC1, Storage sin claves, identidad, 8 roles y 3 colas | 146 s | `15 added, 2 changed, 0 destroyed`; capa efímera, caduca el 27-12 | ✅ |
+| Despliegue de los zips | `config-zip --build-remote false` con Entra ID | 139 s (revisión) y 154 s (barrido) | 5 y 1 funciones indexadas al primer intento | ✅ |
+| 4 resultados en `case.outcomes` | 2 pendientes, 1 resuelto y una copia del primero | ≤ 85 s hasta leer los avisos | 2 avisos en `case.review_requests`, sin el borrador; la copia no abre otra espera | ✅ |
+| Aprobación con la consola (`orchestrator.cases decide`) | POST a `decide` con la clave de función | 10,4 s (con el arranque de la CLI) | Entregada; en `case.reviews`, `decision` con `reviewer` y `approve: true` | ✅ |
+| Segunda aprobación del mismo aviso | — | 7,7 s | «la espera ya no está abierta»: 409 | ✅ |
+| Caso sin decidir | `review_sla_seconds = 120` | 120 s | `sla_expired` en `case.reviews` | ✅ |
+| Colas tras la prueba | `case.outcomes`, `case.review_requests` y `case.reviews` | — | 0 activos y 0 en las DLQ | ✅ |
+| Barrido desde el zip nuevo | Disparo manual (`POST /admin/functions/sweep`) | — | 17 de la base, 4 efímeros vigentes (los de la revisión), nada que borrar | ✅ |
+
+Frente a la 14 A (cuatro despliegues de la revisión hasta indexar sus funciones), los dos zips
+se indexaron al primer intento. Límite de `--smoke`: usa `get_functions()` de `azure-functions`,
+no el indexado del worker de Python de Azure; el error de anotaciones de la 14 A.7 lo cubre un
+test del registro de `review_functions`, y uno que solo vea el worker seguiría saliendo en el
+despliegue.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
