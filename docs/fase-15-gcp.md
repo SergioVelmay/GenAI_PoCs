@@ -185,6 +185,7 @@ la imagen en un Artifact Registry propio. Se descartó `google_cloud_run_v2_serv
 |---|---|
 | Función, identidades, Scheduler y suscripción | `infra/terraform/gcp/sweeper.tf` |
 | Entrada de la función (`sweeper = function_entry`) | `services/cloud_sweeper/gcp/main.py` y `requirements.txt` |
+| Módulos del zip: núcleo común + `gcp.py` + `gcp_http.py`, sin el código de otras nubes (`sweeper_modules`) | `infra/terraform/gcp/sweeper.tf` y `services/cloud_sweeper/tests/test_sweeper_gcp_zip.py` |
 | Tests (desactivado por defecto, mínimo privilegio, simulacro) | `infra/terraform/gcp/tests/sweeper.tftest.hcl` |
 
 ### Resultados en la nube (medido el 20-12-2026)
