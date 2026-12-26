@@ -11,7 +11,8 @@
 # usuario del tenant sin el rol no consigue ni el token.
 
 locals {
-  case_review_app_id_uri = "api://genaipocs-case-review"
+  # Con el tenant, como los servidores MCP (política de App ID URI de Entra, ver main.tf).
+  case_review_app_id_uri = "api://${local.tenant_id}/genaipocs-case-review"
   case_review_role       = "Reviews.Decide"
   case_review_scope      = "review.decide"
 }

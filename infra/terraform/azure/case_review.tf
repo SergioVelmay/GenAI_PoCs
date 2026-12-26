@@ -190,7 +190,8 @@ resource "azurerm_function_app_flex_consumption" "review" {
       active_directory_v2 {
         client_id            = var.case_review_entra_client_id
         tenant_auth_endpoint = "https://sts.windows.net/${data.azurerm_client_config.current.tenant_id}/"
-        allowed_audiences    = ["api://genaipocs-case-review"]
+        # App ID URI con el tenant (política de Entra, azure-identity/main.tf).
+        allowed_audiences = ["api://${data.azurerm_client_config.current.tenant_id}/genaipocs-case-review"]
       }
 
       login {

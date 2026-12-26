@@ -255,7 +255,7 @@ run "decide_with_entra_instead_of_the_function_key" {
   assert {
     condition = (
       azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].active_directory_v2[0].client_id == "00000000-0000-0000-0000-0000000000c7"
-      && azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].active_directory_v2[0].allowed_audiences == tolist(["api://genaipocs-case-review"])
+      && azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].active_directory_v2[0].allowed_audiences == tolist(["api://00000000-0000-0000-0000-000000000001/genaipocs-case-review"])
       && startswith(azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].active_directory_v2[0].tenant_auth_endpoint, "https://sts.windows.net/")
     )
     error_message = "Tokens v1 de genaipocs-case-review: emisor sts.windows.net y aud = App ID URI."

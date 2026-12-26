@@ -279,16 +279,22 @@ que solo necesita Entra ID:
   `Reviews.Decide` y `app_role_assignment_required`: Entra solo emite el token a quien tiene el rol
   asignado. Estado local (`terraform.tfvars` y `*.tfstate` ignorados), como decidió la S.6: son
   objetos del tenant, gratis y duraderos, que no se destruyen con cada sesión.
+- **App ID URI con el tenant** (`api://<tenant>/genaipocs-mcp/<servidor>`, `.../genaipocs-mcp-gateway`
+  y `.../genaipocs-case-review`): la política por defecto de Entra rechaza un App ID URI nuevo sin
+  el ID del tenant, un dominio verificado o el app ID (ver resultados). Los outputs
+  `mcp_audience_template` y `gateway_app_id_uri` dan `MCP__AUDIENCE_TEMPLATE` y
+  `MCP__GATEWAY_AUTH__AUDIENCE`; como la audiencia del gateway no sale de la plantilla, el gateway
+  necesita también `MCP__GATEWAY_AUTH__ISSUER` y `MCP__GATEWAY_AUTH__JWKS_URI` (los de Entra).
 - **Sin clave de función en `decide`** (secreto estático de la S.3, ASI03): con
   `case_review_entra_client_id`, la Function App lleva la autenticación de App Service (tokens
-  v1, emisor `sts.windows.net`, audiencia `api://genaipocs-case-review`, 401 sin token) y
+  v1, emisor `sts.windows.net`, audiencia `api://<tenant>/genaipocs-case-review`, 401 sin token) y
   `REVIEW_DECIDE_AUTH=entra`, que deja la función anónima. Las dos cosas van con la misma
   variable: sin la autenticación delante, cualquiera podría mandar la cabecera del principal.
 - **Quién decide sale del token, no del cuerpo**: `decide` lee `X-MS-CLIENT-PRINCIPAL` (la pone la
   autenticación de App Service y quita la del cliente), exige `Reviews.Decide` (403 sin él) y pone
   `reviewer = entra:<oid>`. Antes, el `reviewer` lo escribía quien llamaba con la clave.
 - **La consola del orquestador con token**: `ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE`
-  (`api://genaipocs-case-review/.default`) pide el token con `DefaultAzureCredential` (la CLI en
+  (`api://<tenant>/genaipocs-case-review/.default`) pide el token con `DefaultAzureCredential` (la CLI en
   local; la identidad gestionada del orquestador en Azure) y lo manda como `Bearer`. Clave y token a
   la vez no arrancan.
 
@@ -298,10 +304,11 @@ Tests: `services/review_functions/tests/test_entra_decide.py`,
 
 ```bash
 export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs"
-# terraform.tfvars (local): gateway_secret_enabled, test_client_ids (CLI de Azure) y case_reviewer_object_ids
-terraform -chdir=infra/terraform/azure-identity plan -out=id.tfplan   # leer; después, apply id.tfplan
+# e2e.tfvars (local; no terraform.tfvars, que `terraform test` cargaría): gateway_secret_enabled,
+# test_client_ids (CLI de Azure) y case_reviewer_object_ids
+terraform -chdir=infra/terraform/azure-identity plan -var-file=e2e.tfvars -out=id.tfplan   # leer; después, apply id.tfplan
 # default.tfvars del módulo azure: case_review_entra_client_id = output case_review_client_id
-export ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE=api://genaipocs-case-review/.default
+export ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE=$(terraform -chdir=infra/terraform/azure-identity output -raw case_review_app_id_uri)/.default
 uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
 ```
 
@@ -496,6 +503,7 @@ terminar):
 | `edge` `/ask/stream` extractivo | Sin modelo | 0,54 s el primer trozo, 0,72 s el total | 286 trozos y `done` | ✅ |
 | `edge` `/ask/stream` generativo | 3 preguntas distintas (sin caché), con `EDGE__ANSWER_MODE=generative` | 2,3–6,7 s el primer trozo; 2,9–8,3 s el total | `generative`, `verified: true`, `degraded: false`, 1–2 citas | ✅ |
 | Telemetría por el sidecar | `AppRequests`, `AppDependencies`, `AppMetrics` y `AppTraces` de `genaipocs.edge_api` y `genaipocs.retrieval` | — | Ingesta con la identidad gestionada | ✅ |
+| Trazas completas frente a peticiones (revisado a raíz de la 15.4) | 18 `POST /ask`, 8 `POST /ask/stream` y 4 `POST /search/hybrid`: las mismas que se enviaron, cada una con sus dependencias, también la última antes de bajar a cero | — | 30 de 30: en Container Apps la réplica tiene CPU mientras vive y el lote sale antes de escalar a cero (el apagado llega ~5 min después de la última petición) | ✅ |
 | Barrido en simulacro | 17 de la capa base, 4 efímeros vigentes (caducan el 27-12), 1 sin etiqueta | — | Nada que borrar; gasto del 0,17 % del presupuesto | ✅ |
 
 **Limpieza al cerrar la sesión** (26-12-2026, `container_apps_enabled = false`):
@@ -555,6 +563,37 @@ se indexaron al primer intento. Límite de `--smoke`: usa `get_functions()` de `
 no el indexado del worker de Python de Azure; el error de anotaciones de la 14 A.7 lo cubre un
 test del registro de `review_functions`, y uno que solo vea el worker seguiría saliendo en el
 despliegue.
+
+### 14 B.7 (medido el 26-12-2026)
+
+**Identidad en Entra ID** (módulo `azure-identity`, tenant personal):
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| Primer `apply` | `400 InvalidUniqueTenantIdentifierAsPerAppPolicy` en los 4 registros con App ID URI | 6 s | Nada creado | ❌ |
+| `terraform test` con un `terraform.tfvars` local | El test carga ese fichero: un `assert` falla y Terraform se cae al serializar el secreto (*value has marks*) | — | Renombrado a `e2e.tfvars` (con `-var-file`) | ⚠️ |
+| `apply` con el tenant en los URI | 5 aplicaciones, 5 *service principals*, 3 consentimientos, secreto de 24 h, 2 preautorizaciones y el rol asignado | 23 s | `17 added` | ✅ |
+
+**OBO de extremo a extremo** (gateway y servidores en local, `ticketing_api` con el PostgreSQL de
+Docker, token de la CLI de Azure):
+
+| Prueba | Resultado | |
+|---|---|---|
+| Token del usuario para el gateway | `ver 1.0`, `iss` = `https://sts.windows.net/<tenant>/`, `aud` = `api://<tenant>/genaipocs-mcp-gateway`, `scp` = los tres scopes separados por espacios | ✅ |
+| `list_my_orders` por el gateway | 3 pedidos de `cus_0129907` (el cliente de `MCP__IDENTITY_LINKS` para el `oid`) en 0,7–0,9 s; la primera conexión, 3,1 s | ✅ |
+| Token que el gateway pide por OBO para ticketing | `aud` = `api://<tenant>/genaipocs-mcp/ticketing`, `scp` = solo `orders:read`, mismo `oid` que el usuario y `appid` = el gateway | ✅ |
+| El token del usuario directamente en ticketing | `401`: sin *token passthrough* | ✅ |
+| Usuario fuera de `MCP__IDENTITY_LINKS` (mapeo con otro `oid`) | `forbidden`, «Usuario sin cliente de Genaipocs asociado», sin llamar a la API | ✅ |
+| `MCP__IDENTITY_LINKS={}` con `MCP__CUSTOMER_CLAIM=oid` | El servidor pide los pedidos del `oid` como si fuera un cliente: la API responde `422` y no hay datos, pero es por el formato | ⚠️ |
+
+**Qué pasó con los App ID URI.** El código de la S.6 usaba `api://genaipocs-mcp/<servidor>`. Desde
+2025, la política por defecto de Entra exige que un App ID URI nuevo contenga el ID del tenant, un
+dominio verificado o el app ID. Con `api://<tenant>/...` el código no cambia: la audiencia es
+configuración (`MCP__AUDIENCE_TEMPLATE`).
+
+**Qué pasó con `MCP__IDENTITY_LINKS={}`.** `{}` significa «el claim ya es el cliente», pero con
+`oid` nunca lo es. Propuesta para la 14 B.8 (servidores MCP desplegados): que el servidor no
+arranque con `MCP__CUSTOMER_CLAIM=oid` y el mapeo vacío.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 

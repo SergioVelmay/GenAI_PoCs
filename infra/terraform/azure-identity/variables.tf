@@ -1,7 +1,8 @@
 variable "gateway_app_id_uri" {
   description = "App ID URI del MCP Gateway: es el `aud` del token de entrada (MCP__GATEWAY_AUTH__AUDIENCE)."
   type        = string
-  default     = "api://genaipocs-mcp-gateway"
+  # Vacío: api://<tenant>/genaipocs-mcp-gateway (la política de Entra exige el tenant, 14 B.7).
+  default = ""
 }
 
 variable "gateway_secret_enabled" {

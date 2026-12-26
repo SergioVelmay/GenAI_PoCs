@@ -33,3 +33,13 @@ output "case_review_app_id_uri" {
   description = "Audiencia del token de `decide` (ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE = <uri>/.default)."
   value       = local.case_review_app_id_uri
 }
+
+output "mcp_audience_template" {
+  description = "MCP__AUDIENCE_TEMPLATE: App ID URI de cada servidor, con el tenant (14 B.7)."
+  value       = "${local.mcp_uri_prefix}/{server}"
+}
+
+output "gateway_app_id_uri" {
+  description = "MCP__GATEWAY_AUTH__AUDIENCE: audiencia del token de entrada del gateway."
+  value       = local.gateway_app_id_uri
+}
