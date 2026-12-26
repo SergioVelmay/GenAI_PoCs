@@ -859,6 +859,34 @@ variable "retrieval_image" {
   }
 }
 
+variable "mcp_services_enabled" {
+  description = "Servidores MCP y gateway propio en Cloud Run (15.4, capa base, 0 € en reposo). Privados con IAM."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_image" {
+  description = "Imagen común de los servidores MCP: ghcr.io/<owner>/genaipocs-mcp-servers@sha256:<digest> (variante gcp-). Vacío = sin servicios."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mcp_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-mcp-servers(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.mcp_image))
+    error_message = "mcp_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "ticketing_api_url" {
+  description = "URL de ticketing_api para las tools MCP (15.6+: necesita PostgreSQL). Vacío = las tools responden que el servicio no está disponible."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ticketing_api_url == "" || startswith(var.ticketing_api_url, "https://")
+    error_message = "ticketing_api_url debe ser https://."
+  }
+}
+
 variable "collector_image" {
   description = "Imagen del collector de OpenTelemetry (contrib) para el sidecar, fijada por digest. De GHCR: Cloud Run no mezcla imágenes de ghcr.io con las de otros registros en un servicio."
   type        = string

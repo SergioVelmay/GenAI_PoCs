@@ -574,6 +574,47 @@ Qué pasó, con la puntuación (coseno) que da el retrieval desplegado al primer
 Hay margen entre 0,52 y 0,75, pero son cuatro preguntas: orienta, no fija un umbral. La tercera
 muestra además que una puntuación alta no garantiza la fuente correcta.
 
+### Servidores MCP y gateway: Terraform (26-12-2026, sin aplicar)
+
+`mcp_services.tf` (`mcp_services_enabled`, apagado por defecto) crea cuatro servicios en Cloud Run con
+la imagen común `genaipocs-mcp-servers`: `catalog`, `ticketing`, `refunds` y el gateway propio.
+
+```mermaid
+flowchart LR
+  AG["Agente<br/>(cuenta de la aplicación)"] -->|"ID token de Google +<br/>token del cliente"| GW["Gateway MCP<br/>(cuenta que firma)"]
+  GW -->|"ID token de Google +<br/>JWT de signJwt (aud = catalog)"| C["catalog"]
+  GW -->|"aud = ticketing"| T["ticketing"]
+  GW -->|"aud = refunds"| R["refunds"]
+  C & T & R -.->|"15.6+"| API["ticketing_api<br/>+ PostgreSQL"]
+```
+
+| Capa | Cabecera | Quién la comprueba | Si falta |
+|---|---|---|---|
+| Cloud Run (IAM) | `X-Serverless-Authorization`: ID token de Google, audience = URL del servicio | Cloud Run, antes de arrancar el contenedor | 403, sin gasto |
+| Aplicación (OAuth 2.1) | `Authorization`: token del cliente (gateway) o JWT de `signJwt` (servidores) | FastMCP, con el JWKS del emisor | 401 |
+
+- **¿No se había descartado esa cabecera?** En los especialistas A2A (9.G4), sí: allí el contenedor
+  vuelve a verificar el propio ID token, y Cloud Run le quita la firma si llega en
+  `X-Serverless-Authorization`. Aquí el contenedor verifica otro token, el de `Authorization`, que
+  pasa intacto (así funciona ya el edge).
+- **Quién invoca a quién:** `run.invoker` por servicio. La aplicación solo invoca al gateway; a cada
+  servidor solo lo invoca el gateway. Cada servidor tiene su cuenta, con permiso solo de telemetría.
+- **Sin sesiones en memoria** (`FASTMCP_STATELESS_HTTP=true`): con dos instancias, una sesión
+  guardada en una se perdería al caer en la otra.
+- **Token de entrada del gateway:** con `identity_platform_enabled`, el del cliente (`customer_id`).
+  Sin él, un ID token de Google: prueba el circuito, pero su `sub` no es un cliente de Genaipocs.
+  ⚠️ Activar Identity Platform **no se deshace**, tampoco con `terraform destroy`: lo decide Sergio.
+- **Sin datos todavía:** las tools llaman a `ticketing_api`, que necesita PostgreSQL (de pago por
+  horas, sesión de la 15.6+). Hasta entonces se pueden probar la autenticación, `tools/list`, la
+  política por tool y las trazas.
+- **Falta en el código:** el gateway aún no manda la primera cabecera a los servidores; sin ella,
+  Cloud Run responderá 403. Va en una PR aparte desde `main`, para que llegue a la imagen.
+- **Coste:** 0 € en reposo. Una llamada puede despertar los cuatro servicios (2 vCPU cada uno, con el
+  collector) unos 15 minutos: ~7.200 vCPU-s de los 240.000 gratuitos al mes.
+
+`terraform test`: 7 casos (apagado por defecto, imagen por digest, puertos, sin estado, invocadores,
+token acordado entre gateway y servidores, Identity Platform y telemetría).
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |

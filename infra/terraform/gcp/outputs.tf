@@ -261,3 +261,13 @@ output "retrieval" {
     image = var.retrieval_image
   } : null
 }
+
+output "mcp_services" {
+  description = "URL /mcp del gateway y de los servidores MCP (15.4), y el audience del token de entrada. Al gateway se llama con dos tokens: X-Serverless-Authorization (Cloud Run) y Authorization."
+  value = local.mcp_services == 1 ? {
+    urls             = { for s, url in local.mcp_urls : s => "${url}/mcp" }
+    inbound_issuer   = local.mcp_inbound.issuer
+    inbound_audience = local.mcp_inbound.audience
+    image            = var.mcp_image
+  } : null
+}
