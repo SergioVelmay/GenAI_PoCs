@@ -11,6 +11,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
+| 13.4 | `f363eea`, `601287e` (+ modelos del plan Free) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles de RAG y DynamoDB, pendientes |
 
 ## Arquitectura
 
@@ -227,63 +228,81 @@ terraform -chdir=infra/terraform/aws apply sweeper.tfplan
 aws lambda invoke --function-name genaipocs-dev-sweeper --payload '{}' out.json   # simulacro
 ```
 
-### 13.4 · Bedrock con Claude 5.5
+### 13.4 · Modelos de Bedrock en el plan Free
 
-**Los modelos de Claude en AWS pasan a la generación 5.5.** Haiku 4.5 es ya un modelo *legacy*;
-Haiku 5.5 hace de `strong` del router (el `cheap` sigue siendo Nova Lite) y Sonnet 5.5 de juez de
-evals (nunca uno de los modelos del router: `judge_models`). Los dos son perfiles de inferencia
-`eu.` (residencia en la UE; el `global.` es un ~10 % más barato pero puede salir de la UE).
+**El plan era Claude 5.5; la cuenta no lo permite.** Se decidió Haiku 5.5 como `strong` y Sonnet
+5.5 como juez (commit `f363eea`), pero la primera llamada dio 403: *"anthropic.claude-haiku-5-5 is
+not available for this account"*. La cuenta está en el **plan Free** (`aws freetier
+get-account-plan-state` → `FREE`), que excluye *"certain AWS Marketplace offers that can incur
+charges"* (página de planes de AWS); los modelos de Anthropic se venden por Marketplace. Sergio
+eligió seguir en Free con modelos que vende AWS (opción A) y dejar Claude para una posible 13 B con
+la cuenta en plan Paid (idea aparcada en `plan-fases.md`).
 
-| Variable | Antes | Ahora |
-|---|---|---|
-| `BEDROCK__CHAT_MODEL_ID` (`strong`) | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | `eu.anthropic.claude-haiku-5-5` |
-| `BEDROCK__JUDGE_MODEL_ID` (juez) | `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` | `eu.anthropic.claude-sonnet-5-5` |
-| `agentcore_harness_model_id` (Terraform) | Haiku 4.5 | Haiku 5.5 |
+| Comprobado (26-12-2026, `eu-north-1`) | Resultado |
+|---|---|
+| `get-foundation-model-availability` de Haiku 4.5, Haiku 5.5 y Sonnet 5.5 | ❌ `agreementAvailability: NOT_AVAILABLE` (autorizado y con región) |
+| Lo mismo con Nova Lite | ✅ `AVAILABLE` |
+| Formulario de primer uso de Anthropic | No aplica: solo para modelos anteriores a Claude Opus 4.7 (guía de *model access* de Bedrock) |
+| Modelos de texto `AVAILABLE` en la cuenta | Nova (Micro, Lite, Pro, 2 Lite), gpt-oss 20B/120B, Qwen3, DeepSeek V3.2, Mistral, Kimi, GLM, Grok, MiniMax y Nemotron |
 
-Los IDs de la 5.5 no llevan fecha ni `-v1:0`. Se comprobaron en `eu-north-1` (26-12-2026), no de
-memoria:
+**Modelos elegidos:**
 
-```bash
-aws bedrock get-inference-profile --inference-profile-identifier eu.anthropic.claude-haiku-5-5
-# ACTIVE; enruta a eu-north-1, eu-west-1, eu-west-3, eu-central-1, eu-south-1 y eu-south-2
-aws bedrock get-inference-profile --inference-profile-identifier eu.anthropic.claude-sonnet-5-5
-# ACTIVE; las mismas seis regiones
-aws bedrock get-foundation-model --model-identifier anthropic.claude-haiku-5-5
-# ACTIVE, inferencia solo por perfil (INFERENCE_PROFILE), streaming sí (igual en Sonnet 5.5)
-```
+| Papel | Antes | Ahora | Invocación |
+|---|---|---|---|
+| `cheap` | Nova Lite | Nova Lite (sin cambio) | perfil `eu.` |
+| `strong` (`BEDROCK__CHAT_MODEL_ID`) | Haiku 4.5 | `eu.amazon.nova-2-lite-v1:0` | perfil `eu.` |
+| Juez (`BEDROCK__JUDGE_MODEL_ID`) | Sonnet 4.5 | `openai.gpt-oss-120b-1:0` | bajo demanda en la región |
+| Harness de AgentCore (Terraform) | Haiku 4.5 | Nova 2 Lite | perfil `eu.` |
 
-**Lo que cambia en la API para los Claude 5** (`adapters/bedrock.py`, detección por familia y
-versión del ID; Nova y Claude 4.5 siguen igual):
+El juez es de otra familia que los dos modelos del router: así no puntúa sus propias respuestas.
+
+**Prueba real** (medido el 26-12-2026; `.tmp/smoke_bedrock_13_4.py --budget-eur 0.5`, credenciales
+de `aws configure export-credentials`; boto3 no lee el `login_session` de `aws login` sin
+`botocore[crt]`):
+
+| Modelo | Prueba | ¿Funciona? | Tokens (ent./sal.) | ms | Coste € |
+|---|---|---|---|---|---|
+| Nova Lite | texto | ✅ | 13 / 26 | 940 | 0,000006 |
+| Nova 2 Lite | texto | ✅ | 60 / 31 | 748 | 0,000104 |
+| Nova 2 Lite | salida estructurada (tool forzado) | ✅ | 967 / 91 | 1.047 | 0,000567 |
+| Nova 2 Lite | llamada a tool (`auto`) | ✅ `buscar_evento({"ciudad": "Sevilla"})` | 921 / 28 | 640 | 0,000380 |
+| gpt-oss-120b | texto | ✅ | 80 / 82 | 648 | 0,000056 |
+| gpt-oss-120b | salida estructurada (tool forzado) | ✅ | 169 / 189 | 867 | 0,000126 |
+| gpt-oss-120b | salida estructurada (nativa, `outputConfig`) | ❌ respuesta sin texto (JSON vacío) | — | — | — |
+| Qwen3 235B | texto | ✅ | 23 / 41 | 674 | 0,000037 |
+| Qwen3 235B | salida estructurada (tool forzado) | ✅ | 222 / 52 | 778 | 0,000086 |
+| Qwen3 235B | salida estructurada (nativa) | ✅ | 52 / 99 | 1.231 | 0,000090 |
+| Titan v2 | embedding | ✅ 1.024 dimensiones | 6 / 0 | — | ~0 |
+| **Total** | | | | | **0,0015** |
+
+gpt-oss-120b gana como juez frente a Qwen3 235B: es más barato (0,15/0,60 $ frente a 0,22/0,88 $
+por millón) y funciona con el modo por defecto del adaptador (tool forzado). Con `outputConfig`
+devuelve el razonamiento sin bloque de texto: si algún día se usa en modo nativo, hay que leerlo
+de otra forma.
+
+**Precios** (Price List API de AWS, 26-12-2026, `eu-north-1`; `PriceTable` en dólares):
+
+| Modelo | Entrada $/M | Salida $/M | Caché leída $/M | Caché escrita $/M |
+|---|---|---|---|---|
+| Haiku 4.5 (antes, `strong`) | 1,00 | 5,00 | 0,10 | 1,25 |
+| Nova 2 Lite (`eu.`) | 0,363 | 2,992 | 0,091 | 0 |
+| Sonnet 4.5 (antes, juez) | 3,00 | 15,00 | 0,30 | 3,75 |
+| gpt-oss-120b | 0,15 | 0,60 | — | — |
+
+**Claude 5 queda soportado en el código** (para la 13 B o cualquier cuenta en plan Paid;
+`adapters/bedrock.py`, detección por familia y versión del ID, con tests). Nova y Claude 4.5 no
+cambian:
 
 | Comportamiento | Claude 4.5 y Nova | Claude 5 |
 |---|---|---|
 | `temperature` | Se envía (0 por defecto) | No se envía: un valor no predeterminado da 400 |
-| Razonamiento | No hay | Haiku 5.5 lo trae activado; se apaga (`thinking: disabled`) para que cueste y tarde como Haiku 4.5. Sonnet 5.5 no admite apagarlo: el juez razona |
-| Salida estructurada | Tool use forzado | Haiku 5.5, igual; Sonnet y Opus 5.5+ (y Fable 5.1+) rechazan el tool use forzado: `outputConfig` con JSON Schema |
+| Razonamiento | No hay | Haiku 5.5 lo trae activado; se apaga (`thinking: disabled`). Sonnet 5.5 no admite apagarlo |
+| Salida estructurada | Tool use forzado | Haiku 5.5, igual; Sonnet y Opus 5.5+ (y Fable 5.1+) rechazan el tool use forzado: `outputConfig` |
 | `choice` de tools distinto de `auto` | Se envía | Sonnet y Opus 5.5+: error local antes de llamar, en lugar del 400 |
 
 Con `LLM_GATEWAY__ENGINE=litellm`, el despliegue de Bedrock de un Claude 5 lleva
-`additional_drop_params: ["temperature"]`, que descarta la temperatura solo ahí, no en los demás
-proveedores de la cadena de fallback.
-El harness de AgentCore (`agentcore_harness_model_id`, apagado hasta la 13.8) pasa también a
-Haiku 5.5: en la 13.8 hay que comprobar que su bucle no envía `temperature`.
-
-**Precios** (Price List API de AWS, 26-12-2026, `eu-north-1`, perfil `eu.`; `PriceTable` en
-dólares, el código los muestra en euros):
-
-| Modelo | Entrada $/M | Salida $/M | Caché leída $/M | Caché escrita $/M |
-|---|---|---|---|---|
-| Haiku 4.5 (antes) | 1,00 | 5,00 | 0,10 | 1,25 |
-| Haiku 5.5 | 0,11 | 0,55 | 0,011 | 0,1375 |
-| Sonnet 4.5 (antes) | 3,00 | 15,00 | 0,30 | 3,75 |
-| Sonnet 5.5 | 2,20 | 11,00 | 0,11 | 2,75 |
-
-El `strong` pasa a costar ~9 veces menos por token que Haiku 4.5. Haiku 5.5 cobra 5 veces la
-entrada por encima de 100 K tokens (tarifa de contexto largo, que `PriceTable` no modela).
-
-**Primera llamada:** usar Claude en Bedrock exige aceptar una vez las condiciones de Anthropic
-(formulario de caso de uso en la consola de Bedrock). Lo hace Sergio; sin eso, la primera
-invocación da `AccessDeniedException`.
+`additional_drop_params: ["temperature"]`, que descarta la temperatura solo ahí. Precios de Claude
+5.5 (perfil `eu.`, misma fuente y fecha): Haiku 0,11/0,55 $ y Sonnet 2,20/11,00 $ por millón.
 
 ## 2. Resultados
 

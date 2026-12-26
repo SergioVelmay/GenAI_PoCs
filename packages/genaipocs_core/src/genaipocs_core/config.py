@@ -87,10 +87,10 @@ class AzureOpenAISettings(BaseModel):
 class BedrockSettings(BaseModel):
     region: str = "eu-north-1"
     profile: str | None = None
-    chat_model_id: str = "eu.anthropic.claude-haiku-5-5"
+    chat_model_id: str = "eu.amazon.nova-2-lite-v1:0"
     cheap_chat_model_id: str = "eu.amazon.nova-lite-v1:0"
     embedding_model_id: str = "amazon.titan-embed-text-v2:0"
-    judge_model_id: str = "eu.anthropic.claude-sonnet-5-5"
+    judge_model_id: str = "openai.gpt-oss-120b-1:0"
     # Bedrock Rerank (p. ej. Cohere Rerank 3.5); la disponibilidad depende de la region.
     rerank_model_arn: str = ""
     # Router gestionado (2.P, `LLM_GATEWAY__ROUTER=managed`): ARN de un prompt router, p. ej. el

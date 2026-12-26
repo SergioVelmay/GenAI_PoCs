@@ -61,6 +61,18 @@ def test_claude_5_5_on_bedrock_with_the_regional_eu_profile() -> None:
     assert PriceTable().cost("eu.anthropic.claude-sonnet-5-5", usage) == Decimal("0.00792")
 
 
+def test_aws_models_of_the_free_plan() -> None:
+    usage = TokenUsage(input_tokens=5000, output_tokens=100, cached_input_tokens=2000)
+
+    # Nova 2 Lite: (3000 x 0.363 + 2000 x 0.09075 + 100 x 2.992) / 1M
+    assert PriceTable().cost("eu.amazon.nova-2-lite-v1:0", usage) == Decimal("0.0015697")
+    # gpt-oss-120b, sin caché: (5000 x 0.15 + 100 x 0.60) / 1M
+    assert PriceTable().cost("openai.gpt-oss-120b-1:0", usage) == Decimal("0.00081")
+    # Nova 2 Lite no se confunde con Nova Lite (prefijo más largo).
+    table = PriceTable()
+    assert table.lookup("eu.amazon.nova-2-lite-v1:0") != table.lookup("eu.amazon.nova-lite-v1:0")
+
+
 def test_gemini_implicit_cache_and_thinking_tokens() -> None:
     # 4096 cacheados (dentro de la entrada) y 38 de salida, de ellos 30 de razonamiento.
     usage = TokenUsage(input_tokens=5000, output_tokens=38, cached_input_tokens=4096)

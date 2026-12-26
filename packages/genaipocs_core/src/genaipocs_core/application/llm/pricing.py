@@ -56,6 +56,11 @@ DEFAULT_PRICES: Mapping[str, ModelPrice] = {
     "amazon.nova-micro": _p("0.035", "0.14", "0.00875"),
     "amazon.nova-lite": _p("0.06", "0.24", "0.015"),
     "amazon.nova-pro": _p("0.80", "3.20", "0.20"),
+    # Modelos de AWS de la 13.4 (Price List API de AWS del 26-12-2026, `eu-north-1`): Nova 2 Lite
+    # con el perfil `eu.` (la escritura en caché es gratis) y gpt-oss-120b bajo demanda en la
+    # región, sin caché (la "cacheada" vale lo mismo que la entrada).
+    "amazon.nova-2-lite": _p("0.363", "2.992", "0.09075", "0"),
+    "openai.gpt-oss-120b": _p("0.15", "0.60", "0.15"),
     "anthropic.claude-haiku-4-5": _p("1.00", "5.00", "0.10", "1.25"),
     "anthropic.claude-sonnet-4-5": _p("3.00", "15.00", "0.30", "3.75"),
     # Claude 5.5 en Bedrock (13.4, Price List API de AWS del 26-12-2026, `eu-north-1`, perfil `eu.`

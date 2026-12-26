@@ -368,6 +368,8 @@ async def test_claude_sonnet_5_5_rejects_forced_tool_choice_before_calling() -> 
     ("model", "claude_5", "thinking_off", "no_forced_tools"),
     [
         ("eu.amazon.nova-lite-v1:0", False, False, False),
+        ("eu.amazon.nova-2-lite-v1:0", False, False, False),
+        ("openai.gpt-oss-120b-1:0", False, False, False),
         ("eu.anthropic.claude-haiku-4-5-20251001-v1:0", False, False, False),
         ("eu.anthropic.claude-sonnet-4-5-20250929-v1:0", False, False, False),
         ("eu.anthropic.claude-haiku-5-5", True, True, False),
@@ -386,3 +388,40 @@ def test_claude_5_detection_by_family_and_version(
     assert llm._claude_5 is claude_5
     assert llm._thinking_off is thinking_off
     assert llm._no_forced_tools is no_forced_tools
+
+
+async def test_gpt_oss_judge_always_uses_forced_tool_use() -> None:
+    """gpt-oss-120b (juez de AWS en el plan Free, 13.4) no devuelve texto con `outputConfig`:
+    su salida estructurada va siempre por tool use forzado, sin `temperature` omitida."""
+    model = "openai.gpt-oss-120b-1:0"
+    client = _client()
+    stubber = Stubber(client)
+    tool_use = {"toolUse": {"toolUseId": "t1", "name": "Answer", "input": {"ok": True}}}
+    stubber.add_response(
+        "converse",
+        _response([tool_use]),
+        {
+            "modelId": model,
+            "messages": [{"role": "user", "content": [{"text": "hola"}]}],
+            "inferenceConfig": {"temperature": 0.0},
+            "toolConfig": {
+                "tools": [
+                    {
+                        "toolSpec": {
+                            "name": "Answer",
+                            "description": "Respuesta",
+                            "inputSchema": {"json": dict(SCHEMA.json_schema)},
+                        }
+                    }
+                ],
+                "toolChoice": {"tool": {"name": "Answer"}},
+            },
+        },
+    )
+
+    with stubber:
+        response = await BedrockConverseLLM(client, model).complete(
+            [ChatMessage(Role.USER, "hola")], response_schema=SCHEMA
+        )
+
+    assert json.loads(response.content) == {"ok": True}
