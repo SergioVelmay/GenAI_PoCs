@@ -233,3 +233,57 @@ run "sla_out_of_range_is_rejected" {
 
   expect_failures = [var.review_sla_seconds]
 }
+
+run "decide_with_entra_instead_of_the_function_key" {
+  command = plan
+
+  variables {
+    case_review_enabled         = true
+    case_review_entra_client_id = "00000000-0000-0000-0000-0000000000c7"
+  }
+
+  assert {
+    condition = (
+      azurerm_function_app_flex_consumption.review[0].app_settings["REVIEW_DECIDE_AUTH"] == "entra"
+      && azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].auth_enabled
+      && azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].require_authentication
+      && azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].unauthenticated_action == "Return401"
+    )
+    error_message = "Con Entra, la app pasa a anónima solo con la autenticación de App Service exigida delante."
+  }
+
+  assert {
+    condition = (
+      azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].active_directory_v2[0].client_id == "00000000-0000-0000-0000-0000000000c7"
+      && azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].active_directory_v2[0].allowed_audiences == tolist(["api://genaipocs-case-review"])
+      && startswith(azurerm_function_app_flex_consumption.review[0].auth_settings_v2[0].active_directory_v2[0].tenant_auth_endpoint, "https://sts.windows.net/")
+    )
+    error_message = "Tokens v1 de genaipocs-case-review: emisor sts.windows.net y aud = App ID URI."
+  }
+}
+
+run "without_entra_the_function_key_stays" {
+  command = plan
+
+  variables {
+    case_review_enabled = true
+  }
+
+  assert {
+    condition = (
+      azurerm_function_app_flex_consumption.review[0].app_settings["REVIEW_DECIDE_AUTH"] == "key"
+      && length(azurerm_function_app_flex_consumption.review[0].auth_settings_v2) == 0
+    )
+    error_message = "Sin client ID, la clave de función como en la 14 A (nunca anónima sin autenticación delante)."
+  }
+}
+
+run "entra_client_id_must_be_a_guid" {
+  command = plan
+
+  variables {
+    case_review_entra_client_id = "genaipocs-case-review"
+  }
+
+  expect_failures = [var.case_review_entra_client_id]
+}

@@ -268,6 +268,43 @@ az functionapp deployment source config-zip -g rg-genaipocs-dev -n <app> \
   --src build/azure-functions/<sweeper|review>.zip --build-remote false
 ```
 
+### 14 B.7 · Identidad: OBO real y Entra ID delante de la espera humana
+
+Decisión de Sergio (26-12-2026): los servidores MCP en Container Apps van con la 14 B.8, que trae
+PostgreSQL y `ticketing_api` (una sola sesión con el entorno de Container Apps). En la 14 B.7, lo
+que solo necesita Entra ID:
+
+- **Módulo `azure-identity` aplicado en el tenant personal**: los tres servidores MCP y el gateway
+  de la S.6 (OBO), y una aplicación nueva, `genaipocs-case-review` (`case_review.tf`), con el rol
+  `Reviews.Decide` y `app_role_assignment_required`: Entra solo emite el token a quien tiene el rol
+  asignado. Estado local (`terraform.tfvars` y `*.tfstate` ignorados), como decidió la S.6: son
+  objetos del tenant, gratis y duraderos, que no se destruyen con cada sesión.
+- **Sin clave de función en `decide`** (secreto estático de la S.3, ASI03): con
+  `case_review_entra_client_id`, la Function App lleva la autenticación de App Service (tokens
+  v1, emisor `sts.windows.net`, audiencia `api://genaipocs-case-review`, 401 sin token) y
+  `REVIEW_DECIDE_AUTH=entra`, que deja la función anónima. Las dos cosas van con la misma
+  variable: sin la autenticación delante, cualquiera podría mandar la cabecera del principal.
+- **Quién decide sale del token, no del cuerpo**: `decide` lee `X-MS-CLIENT-PRINCIPAL` (la pone la
+  autenticación de App Service y quita la del cliente), exige `Reviews.Decide` (403 sin él) y pone
+  `reviewer = entra:<oid>`. Antes, el `reviewer` lo escribía quien llamaba con la clave.
+- **La consola del orquestador con token**: `ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE`
+  (`api://genaipocs-case-review/.default`) pide el token con `DefaultAzureCredential` (la CLI en
+  local; la identidad gestionada del orquestador en Azure) y lo manda como `Bearer`. Clave y token a
+  la vez no arrancan.
+
+Tests: `services/review_functions/tests/test_entra_decide.py`,
+`services/orchestrator/tests/test_review_callbacks.py` y los `plan` simulados de
+`infra/terraform/azure/tests/case_review.tftest.hcl` y `infra/terraform/azure-identity/tests/obo.tftest.hcl`.
+
+```bash
+export AZURE_CONFIG_DIR="$USERPROFILE/.azure-genaipocs"
+# terraform.tfvars (local): gateway_secret_enabled, test_client_ids (CLI de Azure) y case_reviewer_object_ids
+terraform -chdir=infra/terraform/azure-identity plan -out=id.tfplan   # leer; después, apply id.tfplan
+# default.tfvars del módulo azure: case_review_entra_client_id = output case_review_client_id
+export ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE=api://genaipocs-case-review/.default
+uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
+```
+
 ## 2. Resultados
 
 ### 14 B.1 (medido el 19-12-2026)

@@ -129,26 +129,53 @@ class DurableDecideCallback:
 
     La URL sale de la configuración (output `case_review.decide_url` de Terraform), no del aviso:
     la clave de función nunca va a un destino que venga de la cola.
+
+    Con Entra ID delante (14 B.7), un token de la aplicación `genaipocs-case-review` en lugar de la
+    clave: `ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE`. Las dos a la vez, no: sería ambiguo cuál vale.
     """
 
     def __init__(
-        self, http: httpx.AsyncClient, decide_url: str, function_key: SecretStr | None
+        self,
+        http: httpx.AsyncClient,
+        decide_url: str,
+        function_key: SecretStr | None,
+        token: TokenProvider | None = None,
     ) -> None:
         if "{case_id}" not in decide_url:
             raise ValueError("ORCHESTRATOR__REVIEW_AZURE_DECIDE_URL debe llevar {case_id}.")
+        if function_key is not None and token is not None:
+            raise ValueError("O clave de función o token de Entra ID para decide, no las dos.")
         self._http = http
         self._decide_url = decide_url
         self._key = function_key
+        self._token = token
 
     async def deliver(self, notice: ReviewNotice, decision: ReviewDecision) -> Delivery:
         url = self._decide_url.replace("{case_id}", quote(notice.case_id, safe=""))
-        headers = {"x-functions-key": self._key.get_secret_value()} if self._key else {}
+        headers: dict[str, str] = {}
+        if self._token is not None:
+            headers["Authorization"] = f"Bearer {await self._token()}"
+        elif self._key is not None:
+            headers["x-functions-key"] = self._key.get_secret_value()
         response = await self._http.post(url, json=decision_body(decision), headers=headers)
         # 404: no hay espera para el caso; 409: ya terminó (decidida o vencida).
         if response.status_code in {404, 409}:
             return Delivery.NOT_WAITING
         response.raise_for_status()
         return Delivery.DELIVERED
+
+
+def _azure_access_token(scope: str) -> TokenProvider:
+    """Token de Entra ID para `decide` con las credenciales del entorno: la identidad gestionada
+    del orquestador en Azure o la CLI de quien opera en local (14 B.7)."""
+    from azure.identity import DefaultAzureCredential
+
+    credential = DefaultAzureCredential()
+
+    async def token() -> str:
+        return (await asyncio.to_thread(credential.get_token, scope)).token
+
+    return token
 
 
 def _google_access_token() -> TokenProvider:
@@ -192,6 +219,10 @@ async def open_review_callback(
         if cloud == "gcp":
             yield WorkflowsCallback(http, _google_access_token())
         else:
+            scope = settings.review_azure_token_scope
             yield DurableDecideCallback(
-                http, settings.review_azure_decide_url, settings.review_azure_function_key
+                http,
+                settings.review_azure_decide_url,
+                settings.review_azure_function_key,
+                _azure_access_token(scope) if scope else None,
             )

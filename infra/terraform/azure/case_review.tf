@@ -33,6 +33,10 @@ locals {
   review_task_hub = "CaseReview"
   # Una orquestación por caso pendiente: el volumen es bajo y el techo limita el gasto.
   review_max_instances = 10
+  # 14 B.7: Entra ID delante de `decide`. La app pasa a anónima (sin clave) solo con la
+  # autenticación de App Service activa, que es la que pone la cabecera del principal y quita la
+  # del cliente: los dos van con la misma variable.
+  review_entra = var.case_review_entra_client_id != ""
 }
 
 # ---------- Colas (Service Bus Basic: colas sí; topics no) ----------
@@ -162,13 +166,37 @@ resource "azurerm_function_app_flex_consumption" "review" {
 
   https_only                                     = true
   webdeploy_publish_basic_authentication_enabled = false # Despliegue con Entra ID, sin usuario y clave.
-  # Pública: operaciones decide por HTTP con clave de función; Entra ID delante en la fase 14.
+  # Pública: operaciones decide por HTTP con clave de función o, desde la 14 B.7, con Entra ID.
   public_network_access_enabled = true
   tags                          = local.ephemeral_tags
 
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.review[0].id]
+  }
+
+  # 14 B.7: autenticación de App Service (Easy Auth) con Entra ID. Valida el token antes de la
+  # función: emisor del tenant (tokens v1) y audiencia de genaipocs-case-review; sin token, 401.
+  # Los disparadores de Service Bus y Durable no pasan por aquí, solo el HTTP.
+  dynamic "auth_settings_v2" {
+    for_each = local.review_entra ? [1] : []
+    content {
+      auth_enabled           = true
+      require_authentication = true
+      unauthenticated_action = "Return401"
+      default_provider       = "azureactivedirectory"
+      require_https          = true
+
+      active_directory_v2 {
+        client_id            = var.case_review_entra_client_id
+        tenant_auth_endpoint = "https://sts.windows.net/${data.azurerm_client_config.current.tenant_id}/"
+        allowed_audiences    = ["api://genaipocs-case-review"]
+      }
+
+      login {
+        token_store_enabled = false
+      }
+    }
   }
 
   # Conexiones por identidad (<PREFIJO>__accountName / __fullyQualifiedNamespace + credential +
@@ -187,6 +215,7 @@ resource "azurerm_function_app_flex_consumption" "review" {
       SERVICEBUS__clientId                = azurerm_user_assigned_identity.review[0].client_id
       DURABLE_TASK_HUB                    = local.review_task_hub
       REVIEW_SLA_SECONDS                  = tostring(var.review_sla_seconds)
+      REVIEW_DECIDE_AUTH                  = local.review_entra ? "entra" : "key"
     },
     var.observability_enabled ? {
       APPLICATIONINSIGHTS_AUTHENTICATION_STRING = "ClientId=${azurerm_user_assigned_identity.review[0].client_id};Authorization=AAD"

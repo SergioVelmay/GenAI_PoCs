@@ -10,8 +10,14 @@ disparadores y enlaces: la lógica está en `review_functions` y se prueba sin h
 - `decide` (HTTP POST `/api/reviews/{case_id}`): operaciones entrega la decisión (`raise_event`).
 
 Configuración (app settings): `SERVICEBUS__fullyQualifiedNamespace` (conexión con identidad
-gestionada, sin cadenas con clave) y `REVIEW_SLA_SECONDS`. El HTTP exige clave de función; en la
-fase 14, Entra ID delante (Easy Auth) para saber quién decide.
+gestionada, sin cadenas con clave), `REVIEW_SLA_SECONDS` y `REVIEW_DECIDE_AUTH`:
+
+- `key` (por defecto, 9.P3 y 14 A): el HTTP exige la clave de función y quién decide es el
+  `reviewer` del cuerpo.
+- `entra` (14 B.7): la autenticación de App Service valida el token de Entra ID antes de la
+  función, que pasa a anónima (sin clave); `decide` exige el rol `Reviews.Decide` y quién decide
+  sale del token (`entra:<oid>`), no del cuerpo. Terraform solo lo pone con la autenticación de
+  App Service activa: sin ella, cualquiera podría mandar la cabecera del principal.
 """
 
 from __future__ import annotations
@@ -24,7 +30,7 @@ from typing import Any
 import azure.durable_functions as df
 import azure.functions as func
 
-from review_functions.handlers import send_decision, start_review
+from review_functions.handlers import reviewer_from_principal, send_decision, start_review
 from review_functions.orchestration import (
     CASE_OUTCOMES,
     CASE_REVIEW_REQUESTS,
@@ -40,7 +46,13 @@ SERVICEBUS = (
     "SERVICEBUS"  # Prefijo de la conexión con identidad: SERVICEBUS__fullyQualifiedNamespace.
 )
 
-app = df.DFApp(http_auth_level=func.AuthLevel.FUNCTION)
+DECIDE_AUTH = os.environ.get("REVIEW_DECIDE_AUTH", "key")
+if DECIDE_AUTH not in {"key", "entra"}:
+    raise ValueError(f"REVIEW_DECIDE_AUTH debe ser key o entra, no {DECIDE_AUTH!r}.")
+
+app = df.DFApp(
+    http_auth_level=func.AuthLevel.ANONYMOUS if DECIDE_AUTH == "entra" else func.AuthLevel.FUNCTION
+)
 
 
 @app.service_bus_queue_trigger(arg_name="message", connection=SERVICEBUS, queue_name=CASE_OUTCOMES)
@@ -83,6 +95,12 @@ async def decide(req: func.HttpRequest, client: Any) -> func.HttpResponse:
         decision = req.get_json()
     except ValueError:
         return _json(400, "El cuerpo debe ser JSON: {reviewer, approve, note}.")
+    if DECIDE_AUTH == "entra":
+        reviewer = reviewer_from_principal(req.headers.get("x-ms-client-principal"))
+        if reviewer is None:
+            return _json(403, "Hace falta un token de Entra ID con el rol Reviews.Decide.")
+        if isinstance(decision, dict):
+            decision = {**decision, "reviewer": reviewer}
     result = await send_decision(req.route_params["case_id"], decision, client)
     return _json(result.status_code, result.detail)
 

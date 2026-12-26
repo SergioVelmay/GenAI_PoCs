@@ -547,6 +547,17 @@ variable "review_sla_seconds" {
   }
 }
 
+variable "case_review_entra_client_id" {
+  description = "14 B.7: client ID de genaipocs-case-review (output case_review_client_id de azure-identity). Con valor, Entra ID delante de decide (autenticación de App Service) en lugar de la clave de función; vacío, la clave."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.case_review_entra_client_id == "" || can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.case_review_entra_client_id))
+    error_message = "Un client ID de Entra (GUID en minúsculas) o vacío."
+  }
+}
+
 # ---------- Fase 14 A.9: red de seguridad de costes (sweeper.tf y etiquetas de main.tf) ----------
 
 variable "ephemeral_expires_on" {

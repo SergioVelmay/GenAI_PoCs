@@ -44,4 +44,7 @@ class OrchestratorSettings(BaseSettings):
     # función (secreto: en local, en .env; en la nube, Key Vault o Entra ID en la fase 14).
     review_azure_decide_url: str = ""
     review_azure_function_key: SecretStr | None = None
+    # 14 B.7: con Entra ID delante de decide, el token en lugar de la clave (output
+    # case_review_app_id_uri de azure-identity + "/.default"). Vacío: la clave.
+    review_azure_token_scope: str = ""
     review_timeout_s: float = Field(default=10.0, gt=0)

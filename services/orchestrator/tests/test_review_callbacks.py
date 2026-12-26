@@ -262,3 +262,44 @@ async def test_cli_explains_a_closed_wait_and_rejects_bad_notices(tmp_path: Path
     path.write_text("no es json", encoding="utf-8")
     with pytest.raises(SystemExit, match="Aviso no válido"):
         read_notice(str(path))
+
+
+async def test_azure_with_entra_sends_a_bearer_token_and_no_key() -> None:
+    # 14 B.7: Entra ID delante de decide en lugar de la clave de función.
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(202)
+
+    async def token() -> str:
+        return "token-de-entra"
+
+    async with _http(handler) as http:
+        callback = DurableDecideCallback(http, DECIDE_URL, None, token)
+        delivery = await callback.deliver(notice_from_payload(AZURE_NOTICE), DECISION)
+
+    assert delivery is Delivery.DELIVERED
+    [request] = seen
+    assert request.headers["authorization"] == "Bearer token-de-entra"
+    assert "x-functions-key" not in request.headers
+
+
+async def test_azure_key_and_token_together_are_refused() -> None:
+    async def token() -> str:
+        return "token-de-entra"
+
+    async with _http(lambda _: httpx.Response(202)) as http:
+        with pytest.raises(ValueError, match="no las dos"):
+            DurableDecideCallback(http, DECIDE_URL, SecretStr("clave"), token)
+
+
+async def test_azure_without_the_role_is_an_error_not_a_finished_wait() -> None:
+    # 403 de decide (token sin Reviews.Decide): no es "la espera ya terminó".
+    async def token() -> str:
+        return "token-sin-rol"
+
+    async with _http(lambda _: httpx.Response(403)) as http:
+        callback = DurableDecideCallback(http, DECIDE_URL, None, token)
+        with pytest.raises(httpx.HTTPStatusError):
+            await callback.deliver(notice_from_payload(AZURE_NOTICE), DECISION)

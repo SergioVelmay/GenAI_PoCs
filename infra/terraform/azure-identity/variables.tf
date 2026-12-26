@@ -26,3 +26,9 @@ variable "test_client_ids" {
   type        = list(string)
   default     = []
 }
+
+variable "case_reviewer_object_ids" {
+  description = "Object IDs (usuarios o identidades gestionadas) con el rol Reviews.Decide de la espera humana (14 B.7)."
+  type        = list(string)
+  default     = []
+}
