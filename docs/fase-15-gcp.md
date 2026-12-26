@@ -341,6 +341,7 @@ vectorial y donde se vuelve a medir la latencia con dos ACL desde la misma regi�
 | Pieza | Azure (14 B) | AWS (13) | GCP (15.4) |
 |---|---|---|---|
 | Cómputo con escala a cero | Container Apps | ECS Fargate / App Runner | Cloud Run (`cpu_idle`) |
+| Embeddings | Foundry | Bedrock (Titan v2) | Gemini en `europe-west4` (la multirregión `eu` no los sirve) |
 | Imagen | GHCR por digest | GHCR (ECR donde se exige) | GHCR por digest, sin registro propio |
 | Identidad | Managed Identity | Rol de tarea | Cuenta de servicio `genaipocs-dev-app` |
 | Telemetría | Sidecar del collector | Sidecar ADOT | Sidecar del collector (`collector-gcp.yaml`) |
@@ -413,6 +414,33 @@ resumen, eran justo las anteriores al `apply`.
 
 El test de observabilidad comprueba el filtro exacto. Las aplicaciones no tenían el problema: con
 `TELEMETRY__LOG_FORMAT=gcp` cada línea lleva su severidad.
+
+### Segundo `apply` y primeras pruebas (26-12-2026)
+
+`plan` con 5 altas y 1 cambio en sitio (el filtro); `apply` en 1 min 33 s, de ellos 1 min 14 s el
+servicio. Pruebas desde el portátil con un ID token del usuario:
+
+| Prueba | Resultado | |
+|---|---|---|
+| Sin token | 403 de Cloud Run, antes del contenedor | ✅ |
+| `/health` | 200: `gcp_firestore`, embeddings `gcp`, reranker local | ✅ |
+| `/search/hybrid` | 503 "Firestore Standard no tiene búsqueda de texto: solo el modo vector" | ✅ |
+| `/search/vector` | 502 "Respuesta del modelo no valida" en todas las consultas | ❌ |
+| IP de cliente que ve uvicorn | `169.254.169.126`: el front de Cloud Run, no el cliente (dato para el edge) | ⚠️ |
+
+**Qué pasaba con el 502:** el error de Gemini (`LLMError`) llegaba al manejador sin log. La misma
+composición en local funcionaba porque el `.env` de Sergio no usa `eu`. Probado con la cuenta de la
+app en las tres ubicaciones:
+
+| `GEMINI__LOCATION` | `gemini-embedding-001` | |
+|---|---|---|
+| `eu` (valor por defecto desde la S.6) | 404 NOT_FOUND: la multirregión no sirve el modelo | ❌ |
+| `europe-west4` | 1024 dimensiones | ✅ |
+| `global` | 1024 dimensiones | ✅ |
+
+Arreglo: el retrieval usa la región del proyecto (`europe-west4`), que mantiene los datos en la UE.
+Los servicios que necesiten chat en `eu` y embeddings a la vez necesitarían una ubicación propia
+para los embeddings (cambio común, propuesto a la coordinación).
 
 ## Verificación previa (19-12-2026)
 

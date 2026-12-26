@@ -85,13 +85,15 @@ resource "google_cloud_run_v2_service" "retrieval" {
         for_each = merge(local.service_telemetry_env, {
           TELEMETRY__SERVICE_NAME = "genaipocs-retrieval"
           ENVIRONMENT             = var.environment
-          # Retrieval sobre Firestore (15.3) con los embeddings de Gemini en `eu`: los mismos que
-          # en la ingesta, si no los vectores no son comparables.
+          # Retrieval sobre Firestore (15.3) con los embeddings de Gemini: los mismos que en la
+          # ingesta, si no los vectores no son comparables. En la región y no en `eu` (el valor
+          # por defecto desde la S.6): la multirregión `eu` no sirve `gemini-embedding-001` (404
+          # NOT_FOUND, medido el 26-12-2026); europe-west4 mantiene los datos en la UE.
           RETRIEVAL__BACKEND        = "gcp_firestore"
           RETRIEVAL__EMBEDDINGS     = "gcp"
           GCP__PROJECT              = var.project_id
           GCP__REGION               = var.region
-          GEMINI__LOCATION          = "eu"
+          GEMINI__LOCATION          = var.region
           GCP_FIRESTORE__DATABASE   = google_firestore_database.default[0].name
           GCP_FIRESTORE__COLLECTION = local.firestore_collection
         })

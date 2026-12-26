@@ -1,5 +1,5 @@
 # Fase 15.4: plan simulado (sin credenciales, sin red, sin coste) del retrieval en Cloud Run:
-# apagado por defecto, imagen de GHCR por digest, escala a cero, Firestore y Gemini en `eu`, y el
+# apagado por defecto, imagen de GHCR por digest, escala a cero, Firestore y Gemini en la región, y el
 # collector como sidecar solo con la observabilidad activa.
 #
 #   terraform test   (en infra/terraform/gcp; lo ejecuta la CI)
@@ -107,12 +107,12 @@ run "retrieval_on_firestore_scales_to_zero" {
       for e in [
         { name = "RETRIEVAL__BACKEND", value = "gcp_firestore" },
         { name = "RETRIEVAL__EMBEDDINGS", value = "gcp" },
-        { name = "GEMINI__LOCATION", value = "eu" },
+        { name = "GEMINI__LOCATION", value = "europe-west4" },
         { name = "GCP_FIRESTORE__DATABASE", value = "(default)" },
         { name = "TELEMETRY__EXPORTER", value = "none" },
       ] : contains([for v in google_cloud_run_v2_service.retrieval[0].template[0].containers[0].env : { name = v.name, value = v.value }], e)
     ])
-    error_message = "Firestore con los embeddings de Gemini en eu, como la ingesta; sin collector no se exporta."
+    error_message = "Firestore con los embeddings de Gemini en la región (la multirregión eu no los sirve), como la ingesta; sin collector no se exporta."
   }
 
   assert {
