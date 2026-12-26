@@ -11,7 +11,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
-| 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; DynamoDB, pendiente |
+| 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; checkpointer de LangGraph en DynamoDB (`bc8fcf0`) |
 
 ## Arquitectura
 
@@ -501,6 +501,40 @@ Cost Explorer lo confirmará en un día o dos.
 - El `.env` de Sergio no cambia. Se ejecuta desde una copia en `.tmp/` sin `SQS__ENDPOINT_URL`, por
   dos motivos: con un endpoint, el adaptador de SQS usa credenciales ficticias (ElasticMQ), y un
   valor vacío no pisa al `.env` (`env_ignore_empty`).
+
+### 13.4 · Estado de LangGraph en DynamoDB (medido el 26-12-2026)
+
+El orquestador ya puede guardar sus checkpoints en DynamoDB (`dynamodb_checkpointer`, con
+`langgraph-checkpoint-aws` 1.3.2), igual que en PostgreSQL. Es el equivalente gestionado de
+`AsyncPostgresSaver`: Cosmos DB serverless en Azure y Firestore en GCP. La dependencia va solo en
+la imagen de AWS (extra `aws` del orquestador).
+
+**Tabla** (`checkpoints.tf`, capa base, se queda): un apply revisado, 1 recurso creado y nada más.
+
+| Decisión | Valor | Por qué |
+|---|---|---|
+| Facturación | Bajo demanda | ✅ Sin tráfico, 0 €; 25 GB de almacenamiento en la capa gratuita permanente |
+| Caducidad | TTL en `ttl`, 7 días (`DYNAMODB__TTL_SECONDS`) | ✅ La tabla no crece; DynamoDB borra lo caducado sin cobrar escrituras |
+| Tope | 25 unidades por segundo de lectura y de escritura | ✅ Un bucle descontrolado se queda en throttling, no en factura |
+| PITR | No | Cobra por GB y mes; el estado del orquestador se puede perder sin daño |
+
+**Prueba real:** un caso de reembolso que espera la revisión humana y que otra instancia retoma.
+Es el mismo flujo que el test de integración con PostgreSQL, con el LLM simulado:
+
+| Paso | Resultado | Tiempo |
+|---|---|---:|
+| Triaje → Reembolsos → `request_refund` bloqueada por el harness (`approval_required`) | ✅ Caso pausado | 4.621 ms |
+| Saver y grafo nuevos (el "reinicio") leen el caso | ✅ Sigue pausado | — |
+| Revisión humana aprobada → reanuda | ✅ `resolved` | 3.634 ms |
+| Ítems del caso en la tabla | ✅ 48, todos con `ttl`: caducan en 7,0 días | — |
+
+La latencia incluye la red de Madrid a Estocolmo: en cada paso del grafo, el saver escribe los
+metadatos, los trozos del checkpoint y los writes pendientes. El coste es prácticamente 0 €: unas
+decenas de escrituras bajo demanda.
+
+**Actividad de crédito "Create your first Amazon DynamoDB table":** justo después de crear la tabla
+seguía en `NOT_STARTED`. Con la de Lambda, AWS tardó en actualizar el estado. Se revisa en la
+siguiente sesión.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
