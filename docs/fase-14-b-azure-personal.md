@@ -344,7 +344,8 @@ llevará `ticketing_api`, los servidores MCP y el gateway a Container Apps (la i
   local por ASGI con el mismo servicio en proceso: si el contrato HTTP pierde un campo, las
   métricas dejan de coincidir. Sirve también para la 13 y la 15 (ajustes de la coordinadora):
   dry-run con estimación por defecto y `--budget-eur` obligatorio con `--apply`, token opcional
-  por objetivo leído de una variable de entorno, y golden, fecha y URL en el informe.
+  por objetivo leído de una variable de entorno, y golden y fecha en el informe, que nunca lleva la
+  URL (el repo es público). Si falla un objetivo, el informe conserva los demás y sale con error.
 
 ```bash
 terraform -chdir=infra/terraform/azure plan -var-file=default.tfvars -out=b8a.tfplan   # leer; después, apply
@@ -666,6 +667,74 @@ configuración (`MCP__AUDIENCE_TEMPLATE`).
 no carga y el servidor no arranca; `sub` no se comprueba, porque en local, Cognito y GCP sí es el
 cliente.
 
+### 14 B.8a (medido el 26-12-2026)
+
+**Despliegue**
+
+| Paso | Resultado | Tiempo | |
+|---|---|---:|---|
+| `apply` con PostgreSQL en `swedencentral` | AI Search (9 min 38 s), entorno (15 min 10 s) y red creados; PostgreSQL falla | 1.064 s | ❌ |
+| `apply` con PostgreSQL en `spaincentral` | `34 added, 3 changed, 0 destroyed`; PostgreSQL en 5 min 6 s | 709 s | ✅ |
+| Migraciones de Alembic e índice DiskANN | 10 migraciones | 58 s (migraciones) | ✅ |
+| Corpus en AI Search | 116 documentos, 131 chunks, DLQ vacía | 142 s (1 worker y luego 2) | ✅ |
+| Corpus en PostgreSQL | 116 documentos, 131 chunks, DLQ vacía | 109 s (2 workers) | ✅ |
+| Rol de solo lectura de `rtvpg` | `grant_postgres_principal.py` | 39 s | ✅ |
+| Arranque en frío de los tres `retrieval` | `GET /health` | 73 s | ⚠️ |
+
+**Qué pasó con la región.** `swedencentral` no tenía capacidad para B1ms, como en la 14 A.5:
+
+```text
+RegionalAllocationFailed: We do not have sufficient capacity for the requested compute size in this region.
+```
+
+`az postgres flexible-server list-skus` daba B1ms como disponible en esa región: la consulta de SKU
+no garantiza capacidad (segunda vez: ver [lecciones aprendidas](lecciones-aprendidas.md)). El private endpoint se queda en `swedencentral` y apunta a `spaincentral`.
+
+**Golden v2 contra lo desplegado** (144 preguntas por estrategia; latencia desde el portátil,
+medida con los tres servicios a la vez y una petición cada vez en cada uno: ojo al compararla con
+latencias en serie; sin token, con la IP del portátil permitida;
+informe en `evals/reports/azure/retrieval-deployed.md`):
+
+| Backend | Estrategia | Hit@5 | nDCG@5 | p50 cliente | p50 servidor | Fugas ACL |
+|---|---|---:|---:|---:|---:|---:|
+| Cosmos DB | bm25 | 0,974 | 0,819 | 588 ms | 461 ms | 0 ✅ |
+| Cosmos DB | vectorial | 1,000 | 0,979 | 228 ms | 112 ms | 0 ✅ |
+| Cosmos DB | híbrida | 1,000 | 0,942 | 517 ms | 384 ms | 0 ✅ |
+| PostgreSQL + DiskANN | bm25 | 0,983 | 0,875 | 479 ms | 350 ms | 0 ✅ |
+| PostgreSQL + DiskANN | vectorial | 1,000 | 0,979 | 673 ms | 544 ms | 0 ✅ |
+| PostgreSQL + DiskANN | híbrida | 1,000 | 0,937 | 705 ms | 549 ms | 0 ✅ |
+| AI Search | bm25 | 1,000 | 0,904 | 198 ms | 68 ms | 0 ✅ |
+| AI Search | vectorial | 1,000 | 0,979 | 281 ms | 154 ms | 0 ✅ |
+| AI Search | híbrida | 1,000 | 0,924 | 286 ms | 171 ms | 0 ✅ |
+
+El p50 del servidor sale de `AppRequests`. Las tres apps comparten `AppRoleName`, así que cada
+instancia se asigna a su backend por la diferencia con el cliente, casi constante (115–156 ms).
+
+- **Calidad:** empate en vectorial, que supera a la híbrida en los tres. Con 131 chunks no se
+  extrapola a producción.
+- **Latencia de PostgreSQL:** no mide DiskANN. La app está en `swedencentral` y la base en
+  `spaincentral`, y cada consulta hace varias idas y vueltas (desde el portátil, 63 ms un `SELECT 1`
+  y 339 ms un bm25 completo). Hipótesis, sin medir con las dos en la misma región.
+- **Coste de los embeddings:** 1.296 consultas, estimación de 0,0005 € como máximo.
+
+**Red y permisos**
+
+| Comprobación | Resultado | |
+|---|---|---|
+| Origen de `rtvpg` en `pg_stat_activity` | IPv6 privada (`fd40:…`), con TLS | ✅ |
+| Private endpoints y DNS | Los dos `Approved`; registros A en `10.40.0.36` y `10.40.0.37` | ✅ |
+| AI Search desde la app | Responde con el acceso público limitado a dos IPs que no son las del entorno: entra por el endpoint | ✅ |
+| Rol de `rtvpg` en `knowledge_chunks` | `SELECT` sí; `INSERT`, `UPDATE` y `DELETE` no; ni superusuario ni `azure_pg_admin` | ✅ |
+
+| Limpieza al cerrar la sesión | Resultado | Tiempo | |
+|---|---|---:|---|
+| `apply` con lo efímero apagado | `0 added, 3 changed, 45 destroyed` | 2.233 s | ✅ |
+| Lo más lento | Entorno de Container Apps (23m31s) y regla de red de Cosmos (8 min 31 s) | — | ⚠️ |
+| `plan` de comprobación | Sin altas ni bajas; los 2 cambios en sitio conocidos | — | ✅ |
+| Inventario del barrido | Nada efímero que borrar | — | ✅ |
+
+Cosmos conserva su corpus. Volver a levantar la 14 B.8a exige reindexar PostgreSQL y AI Search.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
@@ -736,6 +805,10 @@ cliente.
 - **Logs de Container Apps por Azure Monitor (14 B.5):** el workspace no admite claves
   compartidas, así que `log-analytics` no sirve. Límite: un recurso más (diagnostic setting) y
   tablas propias (`ContainerAppConsoleLogs`), no las `_CL` de los ejemplos.
+
+- **PostgreSQL en otra región que la app (14 B.8a):** `spaincentral`, porque `swedencentral` no tenía
+  capacidad para B1ms. Límite: la latencia medida incluye la distancia entre regiones; en producción,
+  app y base van en la misma.
 
 ## 5. Pendiente con coste
 
