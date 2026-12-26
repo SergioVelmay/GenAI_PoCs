@@ -8334,12 +8334,27 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+aws = [
+    { name = "genaipocs-core", extra = ["aws"] },
+]
+azure = [
+    { name = "genaipocs-core", extra = ["azure"] },
+]
+gcp = [
+    { name = "genaipocs-core", extra = ["gcp"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "genaipocs-core", extras = ["aws"], marker = "extra == 'aws'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["azure"], marker = "extra == 'azure'", editable = "packages/genaipocs_core" },
+    { name = "genaipocs-core", extras = ["gcp"], marker = "extra == 'gcp'", editable = "packages/genaipocs_core" },
     { name = "genaipocs-core", extras = ["postgres", "telemetry"], editable = "packages/genaipocs_core" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
+provides-extras = ["azure", "aws", "gcp"]
 
 [[package]]
 name = "tiktoken"
