@@ -239,6 +239,35 @@ uv run python -m indexer.producer --source data/synthetic/knowledge-classified.j
 uv run python -m indexer.worker                  # Ctrl+C con la cola vacía
 ```
 
+### 14 B.6 · Paquetes de las Functions y espera humana en Durable Functions
+
+Decisión de Sergio (26-12-2026): partir la 14 B.6 (**cambio del plan**). Los workers del flujo
+asíncrono con KEDA y A2A con Entra ID necesitan PostgreSQL (outbox y casos, 14 B.8),
+`ticketing_api` y las App Registrations (14 B.7): van detrás de esas dos subfases. Ahora, lo que
+no depende de ellas:
+
+- **Paquetes reproducibles** (`scripts/build_azure_functions.py`): hasta ahora el zip se montaba a
+  mano en `.tmp/`, con `pip install` sin versiones y el barrido entero (con los adaptadores de AWS
+  y GCP). El script recorre los `import` desde `function_app.py`, también los de dentro de
+  funciones (el barrido importa `azure.identity` al ejecutarse) y los que se cargan por nombre
+  (`cloud_sweeper.azure`); instala las versiones de `uv.lock` para Linux x86_64 y Python 3.12, y
+  deja el zip con fecha fija y la huella de su contenido. `--smoke` carga la app desde el zip y
+  compara sus funciones con las esperadas: en la 14 A, cuatro despliegues quedaron con 0 funciones
+  y solo se vio en App Insights. Tests: `evals/tests/test_build_azure_functions.py`.
+- **Workflow solo de Azure** (`.github/workflows/functions-azure.yml`): en cada PR que toca el
+  barrido, la revisión o el script, construye los dos zips con `--smoke` y los publica como
+  artefacto. Sin nube ni secretos: el despliegue sigue a mano con Entra ID.
+- **Espera humana efímera** (`case_review.tf`): el sondeo de Durable sobre Azure Storage costó
+  0,03 €/día sin ningún caso en la 14 A (~1 € al mes, todo el tope de la capa base), así que la
+  Function App, su plan, su Storage y su identidad pasan a la capa efímera. Las colas son del
+  namespace de la capa base y no cobran en reposo.
+
+```bash
+uv run --no-project python scripts/build_azure_functions.py            # build/azure-functions/{sweeper,review}.zip
+az functionapp deployment source config-zip -g rg-genaipocs-dev -n <app> \
+  --src build/azure-functions/<sweeper|review>.zip --build-remote false
+```
+
 ## 2. Resultados
 
 ### 14 B.1 (medido el 19-12-2026)

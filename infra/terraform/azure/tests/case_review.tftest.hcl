@@ -161,6 +161,16 @@ run "flex_consumption_app_without_keys" {
     condition     = length(azurerm_function_app_flex_consumption.review[0].name) <= 32
     error_message = "Nombre de la Function App <= 32 caracteres."
   }
+
+  assert {
+    condition = alltrue([
+      azurerm_function_app_flex_consumption.review[0].tags.layer == "ephemeral",
+      azurerm_service_plan.review[0].tags.layer == "ephemeral",
+      azurerm_storage_account.review[0].tags.layer == "ephemeral",
+      azurerm_user_assigned_identity.review[0].tags.layer == "ephemeral",
+    ])
+    error_message = "Capa efímera (14 B.6): el sondeo de Durable cuesta ~1 € al mes sin casos."
+  }
 }
 
 run "least_privilege" {

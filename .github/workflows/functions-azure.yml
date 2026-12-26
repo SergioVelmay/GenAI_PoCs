@@ -1,0 +1,54 @@
+name: functions-azure
+
+# Fase 14 B.6: paquetes zip de las Function Apps de Azure (barrido y espera humana) en cada PR que
+# toca su código, con scripts/build_azure_functions.py: las versiones de uv.lock para Linux x86_64
+# y Python 3.12, solo los módulos que importa cada app y huella del contenido reproducible.
+#
+#   PR que toca cloud_sweeper, review_functions o el script → zip + carga de la app desde el zip
+#   (--smoke: las funciones registradas son las esperadas) → artefacto con el zip y su huella
+#
+# Sin nube ni secretos: el despliegue sigue a mano con Entra ID (az functionapp deployment source
+# config-zip --build-remote false) y el zip de la CI es el mismo que el del portátil (misma huella).
+
+on:
+  pull_request:
+    paths:
+      - services/cloud_sweeper/src/**
+      - services/cloud_sweeper/function_app.py
+      - services/cloud_sweeper/host.json
+      - services/review_functions/**
+      - scripts/build_azure_functions.py
+      - uv.lock
+      - .github/workflows/functions-azure.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: functions-azure-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [sweeper, review]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Paquete y carga de la app desde el zip
+        run: uv run --no-project python scripts/build_azure_functions.py --smoke "${{ matrix.app }}"
+
+      - name: Publicar el zip y su huella
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: function-${{ matrix.app }}
+          path: |
+            build/azure-functions/${{ matrix.app }}.zip
+            build/azure-functions/${{ matrix.app }}.content.sha256
+          retention-days: 7

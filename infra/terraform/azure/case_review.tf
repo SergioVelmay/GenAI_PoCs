@@ -7,8 +7,10 @@
 #   o sla_expired) ─▶ ReviewHandler (dominio)
 #
 # Coste en reposo ~0 €: Flex Consumption escala a cero (sin "always ready") y tiene una cuota
-# gratuita mensual; Durable sobre Azure Storage solo paga transacciones de colas y tablas (céntimos
-# al mes) y Service Bus Basic, por operación. Sin claves: el almacenamiento no admite claves de
+# gratuita mensual; Durable sobre Azure Storage solo paga transacciones de colas y tablas y Service
+# Bus Basic, por operación. Medido en la 14 A: el sondeo de Durable cuesta 0,03 €/día sin ningún
+# caso (~1 € al mes), así que es capa efímera desde la 14 B.6 (el barrido la borra al caducar). Las
+# colas son del namespace de la capa base y no llevan etiquetas. Sin claves: el almacenamiento no admite claves de
 # cuenta y todas las conexiones usan la identidad gestionada asignada por el usuario.
 
 locals {
@@ -61,7 +63,7 @@ resource "azurerm_user_assigned_identity" "review" {
   name                = "id-rev-${local.caf_suffix}"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
-  tags                = local.tags
+  tags                = local.ephemeral_tags
 }
 
 # ---------- Almacenamiento propio: paquete de despliegue y estado de Durable ----------
@@ -77,7 +79,7 @@ resource "azurerm_storage_account" "review" {
   min_tls_version                 = "TLS1_2"
   allow_nested_items_to_be_public = false
   shared_access_key_enabled       = false # Solo Entra ID: ni la app ni Durable usan claves.
-  tags                            = local.tags
+  tags                            = local.ephemeral_tags
 }
 
 # Con storage_account_id el contenedor se crea por Resource Manager (no por el plano de datos):
@@ -137,7 +139,7 @@ resource "azurerm_service_plan" "review" {
   location            = azurerm_resource_group.main.location
   os_type             = "Linux"
   sku_name            = "FC1"
-  tags                = local.tags
+  tags                = local.ephemeral_tags
 }
 
 resource "azurerm_function_app_flex_consumption" "review" {
@@ -162,7 +164,7 @@ resource "azurerm_function_app_flex_consumption" "review" {
   webdeploy_publish_basic_authentication_enabled = false # Despliegue con Entra ID, sin usuario y clave.
   # Pública: operaciones decide por HTTP con clave de función; Entra ID delante en la fase 14.
   public_network_access_enabled = true
-  tags                          = local.tags
+  tags                          = local.ephemeral_tags
 
   identity {
     type         = "UserAssigned"
