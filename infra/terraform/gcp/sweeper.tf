@@ -16,6 +16,20 @@ locals {
   sweeper     = var.sweeper_enabled ? 1 : 0
   sweeper_src = "${path.module}/../../../services/cloud_sweeper"
 
+  # Solo el núcleo común y lo de GCP: con `*.py`, el aws.py de otra fase cambiaba la huella del zip
+  # y obligaba a redesplegar sin cambio propio (lección de la 13.3). Un test comprueba que la lista
+  # es justo lo que importan main.py y sus módulos (test_sweeper_gcp_zip.py).
+  sweeper_modules = [
+    "__init__.py",
+    "config.py",
+    "gcp.py",
+    "gcp_http.py",
+    "policy.py",
+    "ports.py",
+    "runner.py",
+    "sweep.py",
+  ]
+
   # Lo que el barrido sabe borrar (la tabla de cloud_sweeper/gcp.py) y nada más: sin `editor`.
   # Ningún permiso sobre el proyecto, la facturación ni IAM.
   sweeper_permissions = [
@@ -156,7 +170,7 @@ data "archive_file" "sweeper" {
     filename = "requirements.txt"
   }
   dynamic "source" {
-    for_each = fileset("${local.sweeper_src}/src/cloud_sweeper", "*.py")
+    for_each = toset(local.sweeper_modules)
     content {
       content  = file("${local.sweeper_src}/src/cloud_sweeper/${source.value}")
       filename = "cloud_sweeper/${source.value}"
