@@ -84,10 +84,18 @@ async def test_cloud_strategies_are_disabled(client: AsyncClient, strategy: str)
         {"query": "a", "candidate_k": 101},
         {"query": "a", "filters": {"acl": "internal"}},
         {"query": "a", "scope": "internal"},
+        {"query": "a", "filters": {"doc_type": "brochure"}},
+        {"query": "a", "filters": {"category": "circus"}},
     ],
 )
 async def test_invalid_requests(client: AsyncClient, body: dict[str, object]) -> None:
     assert (await client.post("/search/hybrid", json=body)).status_code == 422
+
+
+async def test_enum_filters_accept_their_json_values(client: AsyncClient) -> None:
+    """15.4: `doc_type` y `category` llegan como texto en el JSON y no deben dar 422."""
+    body = {"query": "reembolso", "filters": {"doc_type": "policy", "category": "candlelit"}}
+    assert (await client.post("/search/hybrid", json=body)).status_code == 200
 
 
 async def test_schema_registers_each_strategy(client: AsyncClient) -> None:
