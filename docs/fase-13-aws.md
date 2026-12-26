@@ -336,9 +336,13 @@ en la CI.
 42/42 en `aws` (6 nuevos; el de la etiqueta de costes, quitado), `ruff` y `mypy` en verde.
 
 **Coste de la 13.3:** ~0 €. Cada hora, 6 s con 256 MB: ~1.100 GB-s al mes, frente a los 400.000
-gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita. La Lambda no cumple la actividad
-de crédito "Create a web app using AWS Lambda", que pide una *function URL*: el barrido no debe
-tener un endpoint público.
+gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita.
+
+**Actividad de crédito "Create a web app using AWS Lambda".** La guía de la consola pide una
+*function URL*, y por eso se planeó una Lambda aparte (13.3b). No hizo falta: el 26-12-2026,
+`aws freetier list-account-activities` la daba como `COMPLETED` con la Lambda del barrido, que no
+tiene endpoint público. AWS cuenta la función creada, no la URL; la 13.3b se descarta sin crear
+nada.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
@@ -395,8 +399,6 @@ tener un endpoint público.
 ## 5. Pendientes
 
 - Coste de la capa base en Cost Explorer por servicio, un día sin nada efímero encendido.
-- Actividad de crédito de Lambda: una Lambda mínima y efímera con *function URL*
-  (`AuthType = AWS_IAM`), detrás de un flag y destruida al comprobar la actividad.
 - Barrido con `sweeper_apply = true`: probar un borrado real con el primer recurso efímero.
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
@@ -434,8 +436,7 @@ con el `sub` inmutable, plan en la PR sin valores en el log y barrido en simulac
 Sin presupuesto por capa (13.3), la comprobación es medir en Cost Explorer, por servicio, un día
 sin nada efímero encendido.
 
-**Pendiente para la siguiente PR:** esa medición, la actividad de crédito de Lambda (13.3b), el
-primer apply desde la CI en `main`, un borrado real del barrido y las subfases 13.4 a 13.11.
+**Pendiente para la siguiente PR:** esa medición, el primer apply desde la CI en `main`, un borrado real del barrido y las subfases 13.4 a 13.11.
 
 ## Preguntas y respuestas
 
