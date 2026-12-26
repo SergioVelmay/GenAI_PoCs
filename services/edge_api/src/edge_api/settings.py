@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from genaipocs_core.ports.retrieval import RetrievalStrategy
+
 
 class EdgeSettings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -31,6 +33,9 @@ class EdgeSettings(BaseSettings):
     # extractive: citas literales sin modelo (coste 0). llm-extractive: el modelo elige citas
     # (coste). generative: el modelo redacta en streaming con citas verificadas al final (coste).
     answer_mode: Literal["extractive", "llm-extractive", "generative"] = "extractive"
+    # Estrategia de búsqueda del asistente. hybrid (BM25 + vector) por defecto; con un almacén
+    # que solo hace vector (Firestore Standard, 15.4), vector: si no, cada pregunta da 503.
+    retrieval_strategy: RetrievalStrategy = "hybrid"
     # Plan B (10.7): con el modelo saturado, responder con citas literales en vez de un 503.
     degrade_on_saturation: bool = True
     # Cada cuánto se manda un comentario SSE si no hay datos (proxies que cortan conexiones
