@@ -94,7 +94,7 @@ queue_worker_image    = "" # europe-west4-docker.pkg.dev/<proyecto>/agents/orche
 # Edge en Cloud Run tras un ALB externo con Cloud Armor (10.G4): coste fijo del balanceador.
 # Sin edge_domain, HTTP en el 80 solo para validar; output edge_url.
 edge_armor_enabled = false
-edge_image         = "" # europe-west4-docker.pkg.dev/<proyecto>/edge/edge-api:<tag>
+edge_image         = "" # ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:<digest> (también para edge_enabled, 15.4)
 edge_domain        = ""
 
 # Agente en Agent Runtime (7.G4). true = motor standalone con Sessions + Memory Bank (pago por
@@ -150,3 +150,11 @@ log_retention_days    = 30
 vector_db_enabled      = false
 vector_db_subscription = "STANDARD"
 vector_db_client_cidr  = "" # Tu IP pública /32
+
+# Servicios en Cloud Run (15.4): imágenes `gcp-` de GHCR fijadas por digest. Escala a cero (0 € en
+# reposo). El digest sale de la CI de main (publish-images) o de `docker buildx imagetools inspect`.
+# retrieval_enabled = true
+# retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:<digest>"
+# Edge sin balanceador (15.4): Cloud Run directo, privado con IAM. Con Cloud Armor, edge_armor_enabled.
+# edge_enabled = true
+# edge_image   = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:<digest>"

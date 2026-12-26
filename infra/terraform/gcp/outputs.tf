@@ -253,3 +253,11 @@ output "firestore" {
     collection = local.firestore_collection
   } : null
 }
+
+output "retrieval" {
+  description = "URL del retrieval en Cloud Run (15.4); se llama con un ID token de Google. null si no está desplegado."
+  value = local.retrieval == 1 ? {
+    url   = google_cloud_run_v2_service.retrieval[0].uri
+    image = var.retrieval_image
+  } : null
+}

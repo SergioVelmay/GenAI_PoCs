@@ -37,10 +37,15 @@ RUNBOOK_BASE = "__RUNBOOK_BASE__"
 
 # Límites de Cloud Monitoring para PromQL (docs: "PromQL-based alerting policies").
 RETEST_MAX_LOOKBACK_S = 25 * 3600
-FAST_EVALUATION_S = (
-    60  # Mínimo 30 s; 60 s reduce a la mitad los puntos devueltos (coste desde 2027).
+# Intervalo de evaluación según la ventana de la consulta: (ventana máxima, intervalo). Cloud
+# Monitoring exige intervalos más largos cuanto más mira atrás la consulta: con 8 días rechaza
+# 5 min ("Evaluation interval must be at least 1h for a lookback window of 8d", 15.4).
+# 60 s y no 30 s (el mínimo): la mitad de puntos devueltos, que se cobran desde 2027.
+EVALUATION_STEPS: tuple[tuple[int, int], ...] = (
+    (RETEST_MAX_LOOKBACK_S, 60),  # Hasta 25 h.
+    (7 * 86400, 300),  # Hasta 7 días.
 )
-SLOW_EVALUATION_S = 300  # Consultas de 25 h a 8 días.
+LONGEST_EVALUATION_S = 3600  # Más de 7 días (deriva: 7 d con 1 d de desfase).
 DOCUMENTATION_MAX_CHARS = 8192
 
 SEVERITY = {"page": "CRITICAL", "ticket": "WARNING"}
@@ -60,6 +65,14 @@ _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 def seconds(duration: str) -> int:
     """`5m` → 300 (formato de duración de Prometheus con una sola unidad)."""
     return int(duration[:-1]) * _UNITS[duration[-1]]
+
+
+def evaluation_interval_seconds(lookback_s: int) -> int:
+    """Intervalo de evaluación que admite Cloud Monitoring para una ventana de `lookback_s`."""
+    for max_lookback_s, interval_s in EVALUATION_STEPS:
+        if lookback_s <= max_lookback_s:
+            return interval_s
+    return LONGEST_EVALUATION_S
 
 
 def lookback_seconds(query: str) -> int:
@@ -242,7 +255,7 @@ def build_alert_policies(rules: dict[str, Any]) -> list[tuple[AlertPolicy, dict[
             alert_rule=rule["alert"],
             query=query,
             duration_s=0 if long_query else seconds(rule.get("for", "0s")),
-            evaluation_interval_s=SLOW_EVALUATION_S if long_query else FAST_EVALUATION_S,
+            evaluation_interval_s=evaluation_interval_seconds(lookback),
             severity=SEVERITY[rule["labels"]["severity"]],
             labels=dict(rule["labels"]),
             subject=rule["annotations"]["summary"],

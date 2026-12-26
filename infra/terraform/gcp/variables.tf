@@ -615,9 +615,20 @@ variable "edge_armor_enabled" {
 }
 
 variable "edge_image" {
-  description = "Imagen del edge (services/edge_api) en Artifact Registry (fase 15)."
+  description = "Imagen del edge: ghcr.io/<owner>/genaipocs-edge-api@sha256:<digest> (variante gcp-). Vacío = sin edge."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.edge_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-edge-api(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.edge_image))
+    error_message = "edge_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "edge_enabled" {
+  description = "Edge en Cloud Run directo, sin balanceador (15.4, capa base, 0 € en reposo). Con Cloud Armor: edge_armor_enabled (efímero)."
+  type        = bool
+  default     = false
 }
 
 variable "edge_domain" {
@@ -827,4 +838,51 @@ variable "vector_db_client_cidr" {
   description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única red externa autorizada en AlloyDB."
   type        = string
   default     = ""
+}
+
+# ---------- Servicios en Cloud Run (15.4) ----------
+
+variable "retrieval_enabled" {
+  description = "Retrieval en Cloud Run sobre Firestore (15.4). Escala a cero: 0 € en reposo."
+  type        = bool
+  default     = false
+}
+
+variable "retrieval_image" {
+  description = "Imagen del retrieval: ghcr.io/<owner>/genaipocs-retrieval@sha256:<digest> (variante gcp-). Vacío = sin servicio."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.retrieval_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-retrieval(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.retrieval_image))
+    error_message = "retrieval_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "collector_image" {
+  description = "Imagen del collector de OpenTelemetry (contrib) para el sidecar, fijada por digest. De GHCR: Cloud Run no mezcla imágenes de ghcr.io con las de otros registros en un servicio."
+  type        = string
+  default     = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+
+  validation {
+    condition     = can(regex("^ghcr\\.io/.+@sha256:[0-9a-f]{64}$", var.collector_image))
+    error_message = "collector_image debe venir de GHCR (como las imágenes de los servicios) y fijada por digest."
+  }
+}
+
+variable "services_cpu_idle" {
+  description = "CPU solo durante las peticiones (true) o siempre asignada mientras vive la instancia (false). Con true se pierden las trazas: el SDK y el collector no vacían sus lotes (15.4)."
+  type        = bool
+  default     = false
+}
+
+variable "services_max_instances" {
+  description = "Máximo de instancias por servicio de Cloud Run (tope de coste y de concurrencia)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.services_max_instances >= 1 && var.services_max_instances <= 10
+    error_message = "services_max_instances va de 1 a 10."
+  }
 }

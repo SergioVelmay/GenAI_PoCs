@@ -9,7 +9,7 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 |---|---|---|
 | 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
 | 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
-| 15.3 | `2e6e232` | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
+| 15.3 | `2e6e232`, `66d27fc` (PR #57) | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
 | 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
 | 15.6+ | | Capa efímera por sesiones: AlloyDB/Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
@@ -330,6 +330,209 @@ la misma región (15.4) se vuelve a medir antes de cambiar nada.
 | Lecturas por búsqueda | 5 documentos + 1 por cada 100 entradas del índice recorridas (2 con ~130 chunks) | 50 000 (~7 000 búsquedas) | 0 € |
 | Almacenamiento | Documentos y ~4 700 entradas con vector: decenas de MB (se mira en la consola) | 1 GiB | 0 € |
 | Embeddings de Gemini | ~131 textos de ~100 palabras | Sin capa gratuita | < 0,01 € |
+
+## 15.4 · Servicios en Cloud Run
+
+Los servicios de la aplicación pasan a Cloud Run con las mismas imágenes que Azure y AWS: las de
+GHCR que publica la CI al fusionar en `main`, variante `gcp-`, firmadas con cosign y **fijadas por
+digest**. Se empieza por el retrieval sobre Firestore (15.3): es el que da sentido a la base
+vectorial y donde se vuelve a medir la latencia con dos ACL desde la misma región.
+
+| Pieza | Azure (14 B) | AWS (13) | GCP (15.4) |
+|---|---|---|---|
+| Cómputo con escala a cero | Container Apps | ECS Fargate / App Runner | Cloud Run (`cpu_idle`) |
+| Embeddings | Foundry | Bedrock (Titan v2) | Gemini en `europe-west4` (la multirregión `eu` no los sirve) |
+| Imagen | GHCR por digest | GHCR (ECR donde se exige) | GHCR por digest, sin registro propio |
+| Identidad | Managed Identity | Rol de tarea | Cuenta de servicio `genaipocs-dev-app` |
+| Telemetría | Sidecar del collector | Sidecar ADOT | Sidecar del collector (`collector-gcp.yaml`) |
+| Quién puede llamar | Entra ID | IAM / SigV4 | `roles/run.invoker` (ID token de Google) |
+
+**Imágenes: GHCR directo, sin repositorio remoto** (criterio de la coordinación para las tres
+nubes, 26-12-2026). Cloud Run admite imágenes públicas de GHCR y las guarda en caché hasta 1 h;
+Google recomienda un repositorio remoto de Artifact Registry por disponibilidad, pero en un
+laboratorio pesan más su almacenamiento y su limpieza. Solo hay registro propio donde el servicio
+lo exige (ECR para Lambda con contenedor y AgentCore en la 13). Como la `gcp-sha-07dc61c` (20-12)
+no llevaba el adaptador de Firestore, su código se adelantó a `main` en la PR #57 para que la CI
+publicara una imagen que lo lleve.
+
+| Decisión | Por qué |
+|---|---|
+| Digest obligatorio (`retrieval_image` lo valida) | Una etiqueta se mueve; el digest es lo que firmó la CI y lo que se probó |
+| Collector como sidecar con la configuración en una variable (`--config=env:`) | Sin Secret Manager ni imagen propia: el mismo `infra/otel/collector-gcp.yaml` de la 11.G1 |
+| Observabilidad desde el primer cómputo | La primera petición ya deja traza en Cloud Trace y métricas en Managed Prometheus |
+| `cpu_idle` y escala a cero, máximo 2 instancias | 0 € en reposo (capa base); el tope limita el coste de un bucle |
+| Ingress público con IAM | Sin `roles/run.invoker` (o `run.routes.invoke`), 403 antes del contenedor; VPC y `INTERNAL_ONLY` cuando haya algo que proteger dentro |
+| Precondición: Firestore activo | El retrieval no arranca sin su base; falla el `plan`, no la primera petición |
+
+CPU: al principio con `cpu_idle` (facturación por petición); las trazas no salían y se pasó a CPU
+siempre asignada mientras vive la instancia (`services_cpu_idle = false`, ver más abajo).
+
+**Por comprobar al desplegar el edge** (lección de la 14 B.5, de la coordinación): en Container
+Apps, `--forwarded-allow-ips` apuntaba a la subred pero Envoy llegaba desde `100.100.0.0/17`, así
+que uvicorn tomaba la IP del proxy como cliente y todos los anónimos compartían la cuota del rate
+limiting. La prueba del 429 pasaba igual (misma IP); solo lo destapó la IP de origen en las trazas.
+En GCP, `edge_armor.tf` sobrescribe el `command` sin `--forwarded-allow-ips`, así que uvicorn solo
+confía en `127.0.0.1`. Antes de dar el edge por bueno:
+
+1. Ver desde qué IP llega el front de Cloud Run (o el balanceador con Cloud Armor) al contenedor y
+   cómo rellena `X-Forwarded-For`.
+2. Fijar `--forwarded-allow-ips` a ese origen, y solo a ese.
+3. Comprobar en Cloud Trace que `client.address` es la IP del cliente, además del 429 (con dos IP
+   de origen distintas: cada una con su cuota).
+
+### Resultados en local (medido el 26-12-2026)
+
+| Comprobación | Resultado | |
+|---|---|---|
+| `terraform test` de los servicios | 6 en verde: apagado por defecto, sin imagen no hay servicio, etiqueta sin digest rechazada, sin Firestore falla, escala a cero con Firestore y Gemini en `eu`, sidecar con observabilidad | ✅ |
+| Collector 0.167.0 con la configuración por variable (`validate --config=env:`) | Válida; control con un receptor inexistente: falla | ✅ |
+
+### Primer `apply` (26-12-2026): dos rechazos
+
+El `plan` traía 44 altas, sin cambios ni borrados. El `apply` creó 39 y la API rechazó 5: el
+retrieval, su permiso de invocación (depende de él) y 3 alertas.
+
+| Qué pasó | Causa | Arreglo | |
+|---|---|---|---|
+| `Mixing ghcr.io container images with images from other registries… is not supported` | El retrieval venía de GHCR y el collector de Docker Hub: Cloud Run no mezcla registros en un servicio con imágenes de ghcr.io | Collector desde GHCR, la réplica oficial del contrib (`ghcr.io/open-telemetry/opentelemetry-collector-releases/…:0.167.0`, el mismo digest); `collector_image` exige GHCR y un test lo comprueba | ✅ |
+| `Evaluation interval must be at least 1h for a lookback window of 8d, but the evaluation interval is 5m` | Las 3 alertas `DistributionDrift` miran 8 días (7 d con 1 d de desfase) y el generador solo tenía dos escalones: 60 s y 300 s | Tercer escalón en `cloud_monitoring.py` (hasta 25 h: 60 s; hasta 7 d: 300 s; más: 3.600 s), con un test de los tres bordes; `alert_policies.json` regenerado: solo cambian esas 3 | ✅ |
+
+Las otras 33 alertas, el canal de guardia, la retención y exclusiones de logs y los permisos del
+collector quedaron creados en ese primer `apply`.
+
+**Efecto secundario: el resumen del barrido dejó de llegar a Cloud Logging** (lo vio la
+coordinación el 26-12-2026). El Scheduler seguía recibiendo 200 cada hora, pero la última línea
+`sweeper: {...}` era de las 12:28 UTC, justo antes del `apply`. La exclusión `debug-logs` filtraba
+`severity<=DEBUG`, y DEFAULT está por debajo de DEBUG: es la severidad de cualquier línea de texto
+sin JSON, y el barrido escribe su resumen así por stderr. Medido con `gcloud logging read`: en el
+servicio solo llegaban `INFO` (peticiones y sistema), y las líneas de stderr sin severidad, la del
+resumen, eran justo las anteriores al `apply`.
+
+| Antes | Ahora | |
+|---|---|---|
+| `severity<=DEBUG`: se pierden DEBUG y DEFAULT | `severity=DEBUG`: solo DEBUG | ✅ |
+
+El test de observabilidad comprueba el filtro exacto. Las aplicaciones no tenían el problema: con
+`TELEMETRY__LOG_FORMAT=gcp` cada línea lleva su severidad.
+
+### Segundo `apply` y primeras pruebas (26-12-2026)
+
+`plan` con 5 altas y 1 cambio en sitio (el filtro); `apply` en 1 min 33 s, de ellos 1 min 14 s el
+servicio. Pruebas desde el portátil con un ID token del usuario:
+
+| Prueba | Resultado | |
+|---|---|---|
+| Sin token | 403 de Cloud Run, antes del contenedor | ✅ |
+| `/health` | 200: `gcp_firestore`, embeddings `gcp`, reranker local | ✅ |
+| `/search/hybrid` | 503 "Firestore Standard no tiene búsqueda de texto: solo el modo vector" | ✅ |
+| `/search/vector` | 502 "Respuesta del modelo no valida" en todas las consultas | ❌ |
+| IP de cliente que ve uvicorn | `169.254.169.126`: el front de Cloud Run, no el cliente (dato para el edge) | ⚠️ |
+
+**Qué pasaba con el 502:** el error de Gemini (`LLMError`) llegaba al manejador sin log. La misma
+composición en local funcionaba porque el `.env` de Sergio no usa `eu`. Probado con la cuenta de la
+app en las tres ubicaciones:
+
+| `GEMINI__LOCATION` | `gemini-embedding-001` | |
+|---|---|---|
+| `eu` (valor por defecto desde la S.6) | 404 NOT_FOUND: la multirregión no sirve el modelo | ❌ |
+| `europe-west4` | 1024 dimensiones | ✅ |
+| `global` | 1024 dimensiones | ✅ |
+
+Arreglo: el retrieval usa la región del proyecto (`europe-west4`), que mantiene los datos en la UE.
+Los servicios que necesiten chat en `eu` y embeddings a la vez necesitarían una ubicación propia
+para los embeddings (`GEMINI__EMBEDDING_LOCATION`, opcional: visto bueno de la coordinación, llega con los agentes).
+
+### Retrieval funcionando (medido el 26-12-2026)
+
+Tercer `apply` (1 cambio en sitio, `GEMINI__LOCATION`: 33 s, revisión nueva). Mismas 10 consultas
+que en la 15.3, con un ID token del usuario:
+
+| Medida | Antes (portátil → Gemini y Firestore, 15.3) | Ahora (Cloud Run en la región) | |
+|---|---|---|---|
+| Búsqueda vector, alcance público (servidor, log de peticiones) | — | p50 156 ms · máx 434 ms | ✅ |
+| Búsqueda vector vista desde el portátil | p50 1.025 ms · p95 1.519 ms | p50 266 ms · p95 444 ms | ✅ |
+| Resultados | 5 por consulta | Los mismos documentos y puntuaciones (p. ej. `policy-candlelit-es::0000` 0,805) | ✅ |
+| ACL | Solo `public` | Solo `public` (la API HTTP no admite otro alcance) | ✅ |
+| Filtro `doc_type` (422 en la imagen de la #57; arreglado en la PR #61) | — | En local, misma composición: 200, 5 resultados `policy` y `es`; en Cloud Run, con la imagen siguiente | ⚠️ |
+
+**Resumen del barrido de vuelta:** la línea `sweeper: {...}` vuelve a llegar desde las 17:00 UTC.
+Faltaron los resúmenes de las 13:00 a las 16:00 (de las 12:52, `apply` de observabilidad, a las
+16:39, `apply` del arreglo). El barrido clasifica ahora 77 recursos como `base` (antes 40: alertas,
+servicio y demás de la 15.4), ninguno a borrar.
+
+**Trazas con `cpu_idle`:** de 11 peticiones, en Cloud Trace hay 1 traza completa de la aplicación
+(`POST /search/vector` → `retrieval knowledge` → `search`); el resto solo con los spans del front de
+Cloud Run. Es el límite apuntado arriba: entre peticiones, ni el SDK ni el collector tienen CPU para
+vaciar sus lotes. Se vuelve a mirar cuando la instancia se apague (sale lo pendiente) antes de
+decidir entre `cpu_idle = false` (facturación por instancia) y exportar al final de cada petición.
+
+La latencia con dos ACL desde la región se mide con los agentes: la API HTTP del retrieval solo
+busca con alcance público.
+
+**Trazas al apagarse la instancia:** la instancia se apagó a las 17:34 UTC y seguía sin haber
+trazas de la aplicación de esas 11 peticiones (0 de 11; solo los spans del front). Con `cpu_idle`
+los lotes del SDK y del collector no se vacían ni al final. Container Apps deja CPU unos minutos tras
+la última petición (la 14 B: 30 de 30 trazas); en Cloud Run hay que pedirlo:
+
+| Opción | Coste | Trazas | |
+|---|---|---|---|
+| `cpu_idle = true` (por petición) | CPU solo en peticiones | Se pierden | ❌ |
+| `cpu_idle = false` (por instancia) | CPU mientras vive la instancia (~15 min tras la última petición); 0 € en reposo y dentro de la capa gratuita | Salen con el lote | ✅ elegida |
+| Vaciar los lotes al final de cada petición | Código común y latencia en cada respuesta | Salen | Aparcada |
+
+### Edge sin balanceador (15.4)
+
+Decisión de Sergio (26-12-2026): el edge entra en la 15.4 sin coste, en Cloud Run directo; el
+balanceador con Cloud Armor, Memorystore y Cloud SQL quedan para la sesión efímera de la 15.6+.
+
+| Pieza | En la 15.4 | En la 15.6+ |
+|---|---|---|
+| Entrada | Cloud Run directo, privado con IAM (`X-Serverless-Authorization`) | Balanceador externo + Cloud Armor (`edge_armor.tf`) |
+| Identidad | JWT de Google (`accounts.google.com` + JWKS) con audience propio; sin token, anónimo por IP | Igual o el IdP elegido |
+| IP del cliente | `--forwarded-allow-ips 169.254.0.0/16`: solo el front de Cloud Run | La subred del balanceador |
+| Rate limiting y caché | En memoria por instancia (máximo 2) | Valkey en Memorystore |
+| Respuesta | Extractiva, retrieval en proceso sobre Firestore | La misma o con LLM |
+| Casos | Desactivados | PostgreSQL (Cloud SQL) |
+
+`edge_enabled` y `edge_armor_enabled` crean el mismo servicio: una precondición impide activar los
+dos.
+
+### Edge y trazas en Cloud Run (medido el 26-12-2026)
+
+Cuarto `apply`: 1 alta (edge) y 1 cambio en sitio (retrieval con la imagen `gcp-sha-95ac54e` y CPU
+asignada), en 1 min 13 s. Coste en reposo: 0 € (los dos escalan a cero; `min_instance_count = 0`).
+
+| Prueba | Resultado | |
+|---|---|---|
+| Retrieval, filtro `doc_type=policy` + `language=es` (422 antes de la #61) | 200, 5 resultados `policy` | ✅ |
+| Retrieval, 10 consultas desde el portátil | p50 264 ms · p95 366 ms | ✅ |
+| Edge sin ID token de Cloud Run | 403 | ✅ |
+| Edge, token roto en `Authorization` | 401 (no se degrada a anónimo) | ✅ |
+| Edge, token de identidad de Google (audience `api://genaipocs-edge`) | Aceptado (pasa a la búsqueda) | ✅ |
+| Edge, anónimo: 7 peticiones en un minuto | 5 pasan, la 6.ª y la 7.ª dan 429 con `Retry-After: 12` | ✅ |
+| IP del cliente en uvicorn y en la traza (`net.peer.ip`) | La IP pública del cliente, la misma que `httpRequest.remoteIp` del log de Cloud Run (antes, `169.254.169.126`) | ✅ |
+| Edge, `/ask` | 503: el asistente busca en modo híbrido y Firestore solo tiene vector | ❌ |
+
+**El 503 del edge:** `assistant.py` construye `RetrievalRequest(question, ...)` con la estrategia
+por defecto, `hybrid`, y el adaptador de Firestore la rechaza (solo vector). Arreglo en la PR #67
+(`EDGE__RETRIEVAL_STRATEGY`, `hybrid` por defecto); el Terraform del edge pone `vector`. Falta
+desplegar la imagen nueva y repetir `/ask`.
+
+**Trazas: la causa principal no era la CPU.** Al contar trazas por id se ve el porqué:
+
+| Peticiones | Trazas con spans de la aplicación | |
+|---|---|---|
+| 11 sin `traceparent`, con `cpu_idle` (17:19) | 0 de 11; Cloud Run solo muestreó 1 | ❌ |
+| ~25 sin `traceparent`, con CPU asignada (17:58) | 2; Cloud Run muestreó 4 | ⚠️ |
+| 10 con `traceparent` muestreado (`-01`), con CPU asignada (18:07) | 10 de 10 | ✅ |
+
+El front de Cloud Run decide el muestreo de cada petición y lo manda en `traceparent`; el SDK usa
+`ParentBased(TraceIdRatioBased(...))`, que respeta esa decisión, así que una petición que Cloud Run
+no muestrea no deja spans de la aplicación aunque `TELEMETRY__SAMPLE_RATIO=1.0`. Con `cpu_idle`, la
+única petición muestreada tampoco dejó spans (1 caso: indicio, no prueba), por lo que se mantiene
+la CPU asignada. Para ver todas las peticiones en el laboratorio: que el cliente mande `traceparent`
+con `-01` (lo hacen el edge y los agentes hacia dentro) o un muestreador que no siga al padre remoto
+no muestreado (cambio común, aparcado).
 
 ## Verificación previa (19-12-2026)
 
