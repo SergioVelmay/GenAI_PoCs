@@ -168,7 +168,7 @@ como máximo (80 $)**.
 |---|---|---|---|---|
 | Presupuesto con AWS Budgets | Sí | `aws_budgets_budget` en `infra/terraform/aws/main.tf` | Primera subfase (capa base, coste 0) | ✅ |
 | Primera tabla de DynamoDB | No (el repo solo la cita como alternativa) | — | Checkpointer de LangGraph con DynamoDB (`langgraph-checkpoint-aws`) o tabla de prueba; coste 0 | ⚠️ |
-| Web app con Lambda | Sí, con otro uso | Lambda para los *triggers* de indexación (sin Terraform aún) | Lambda mínima y efímera con URL de función (`AuthType AWS_IAM`, no pública), solo para la actividad: el barrido de la 13.3 no lleva URL ni debe llevarla (decidido el 20-12-2026); coste 0 | ⚠️ |
+| Web app con Lambda | Sí, con otro uso | Lambda para los *triggers* de indexación (sin Terraform aún) | Completada por la Lambda del barrido de la 13.3, aunque no tiene URL de función (comprobado el 26-12-2026); la Lambda mínima con URL que se decidió el 20-12-2026 ya no hace falta | ✅ |
 | Base de datos Aurora o RDS | Sí | `aws_rds_cluster.vector_db` en `infra/terraform/aws/vector_db.tf` | Subfase del carril B de retrieval, efímera | ✅ |
 | Lanzar una instancia de EC2 | No | — | Solo si el tope permite más de 4: `t4g.micro` unos minutos y se termina (céntimos) | ❌ |
 | Web full-stack con Amplify | No | — | Solo si el tope permite más de 4; céntimos y se borra | ❌ |
@@ -179,7 +179,8 @@ como máximo (80 $)**.
   confirmación.
 - **Cuentan aunque se creen con Terraform** (comprobado en la 13.1, 19-12-2026): el presupuesto de
   `infra/terraform/aws` pasó la actividad a `COMPLETED` en minutos, sin la consola guiada. Quedan 3
-  útiles: DynamoDB, Lambda y Aurora o RDS.
+  útiles: DynamoDB, Lambda y Aurora o RDS. **La de Lambda la completó la Lambda del barrido**
+  (13.3), sin URL de función: quedan DynamoDB y Aurora o RDS (26-12-2026).
 - Cuando el crédito suba, se recalcula el tope mensual de la [capa efímera](#presupuesto).
 
 ## 8. Siguientes pasos
