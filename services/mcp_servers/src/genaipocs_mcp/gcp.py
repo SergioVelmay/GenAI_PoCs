@@ -14,6 +14,10 @@ audience ni el scope de un servidor nuestro. Así que el gateway hace de STS **s
 
 Nunca se reenvía el token de entrada (sin *token passthrough*). La firma necesita
 `iam.serviceAccounts.signJwt` sobre la cuenta (Terraform: `infra/terraform/gcp/mcp_gateway.tf`).
+
+Con los servidores en Cloud Run privados con IAM (15.4), cada llamada lleva dos tokens: el JWT de
+arriba en `Authorization` (lo valida el servidor) y un ID token de Google de la cuenta del gateway
+en `X-Serverless-Authorization` (lo valida Cloud Run antes de arrancar el contenedor).
 """
 
 from __future__ import annotations
@@ -22,15 +26,19 @@ import asyncio
 import json
 import time
 import uuid
-from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Protocol
-from urllib.parse import quote
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import quote, urlsplit
 
 import httpx
+from fastmcp import Client
+from fastmcp.client.auth import BearerAuth
 
+from genaipocs_core.adapters.id_token_source import TokenSource, google_id_token_source
 from genaipocs_core.config import GcpSettings, McpSettings
 
 if TYPE_CHECKING:
+    import httpx2
     from google.auth.credentials import Credentials
 
 IAM_CREDENTIALS_URL = "https://iamcredentials.googleapis.com"
@@ -183,3 +191,79 @@ class GcpTokenExchanger:
             raise ValueError("El token de un servidor necesita al menos un scope.")
         payload = self.claims(subject=subject, audience=audience, scopes=scopes)
         return await self._signer.sign_jwt(self._service_account, json.dumps(payload))
+
+
+# ---------- Llamadas del gateway a servidores privados en Cloud Run (15.4) ----------
+
+SERVERLESS_AUTHORIZATION = "X-Serverless-Authorization"
+
+
+def cloud_run_audience(url: str) -> str | None:
+    """Origen del servicio (`https://host`), que es el audience que Cloud Run espera en el ID token.
+
+    None si no es Cloud Run: un token de Google no se manda a un host ajeno (Apigee, otro dominio)
+    ni en claro.
+    """
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not host.endswith(".run.app"):
+        return None
+    return f"https://{host}"
+
+
+class CloudRunAuth(BearerAuth):
+    """`Authorization` con el JWT del servidor y `X-Serverless-Authorization` con el ID token.
+
+    La segunda se **sustituye** siempre: el `ProxyClient` de FastMCP reenvía las cabeceras entrantes
+    y no la excluye, y la que trajo quien llamó al gateway no debe llegar a los servidores.
+    """
+
+    def __init__(self, token: str, source: TokenSource) -> None:
+        super().__init__(token)
+        self._source = source
+
+    async def async_auth_flow(
+        self, request: httpx2.Request
+    ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        request.headers.pop(SERVERLESS_AUTHORIZATION, None)
+        try:
+            id_token = await self._source()
+        except Exception as exc:
+            # Sin el detalle: el error de `google-auth` puede traer la respuesta entera.
+            raise TokenExchangeError(
+                f"Sin ID token de Google para {request.url.host} ({type(exc).__name__})."
+            ) from None
+        if not id_token:
+            raise TokenExchangeError(f"Sin ID token de Google para {request.url.host}.")
+        request.headers["Authorization"] = f"Bearer {self.token.get_secret_value()}"
+        request.headers[SERVERLESS_AUTHORIZATION] = f"Bearer {id_token}"
+        yield request
+
+
+def server_auth(
+    servers: Mapping[str, str], fetch: Callable[[str], str]
+) -> Callable[[str, str], CloudRunAuth | str]:
+    """(servidor, JWT) -> credencial del cliente MCP. Una caché de ID token por servidor."""
+    sources = {
+        name: google_id_token_source(audience, fetch)
+        for name, url in servers.items()
+        if (audience := cloud_run_audience(url)) is not None
+    }
+
+    def auth(name: str, token: str) -> CloudRunAuth | str:
+        source = sources.get(name)
+        return token if source is None else CloudRunAuth(token, source)
+
+    return auth
+
+
+def gcp_connector(mcp: McpSettings, gcp: GcpSettings) -> Callable[[str, str], Client[Any]]:
+    """`BackendConnector` del gateway con `MCP__EXCHANGER=gcp`."""
+
+    def fetch(audience: str) -> str:
+        from genaipocs_core.adapters.gcp_auth import google_id_token
+
+        return google_id_token(gcp, audience)
+
+    auth = server_auth(mcp.servers, fetch)
+    return lambda name, token: Client(mcp.servers[name], auth=auth(name, token))

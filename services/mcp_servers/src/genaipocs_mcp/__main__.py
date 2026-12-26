@@ -32,7 +32,12 @@ from genaipocs_core.adapters.ticketing_http import HttpTicketingClient
 from genaipocs_core.config import Settings, get_settings
 from genaipocs_mcp.adapter import anonymous, fixed_identity
 from genaipocs_mcp.auth import DevTokenIssuer, gateway_auth, jwt_auth, token_identity
-from genaipocs_mcp.gateway import DevTokenExchanger, TokenExchanger, create_gateway
+from genaipocs_mcp.gateway import (
+    BackendConnector,
+    DevTokenExchanger,
+    TokenExchanger,
+    create_gateway,
+)
 from genaipocs_mcp.servers import create_server
 
 DEFAULT_PORTS = {
@@ -61,13 +66,22 @@ def _exchanger(settings: Settings) -> TokenExchanger:
     return DevTokenExchanger(issuer)
 
 
+def _connector(settings: Settings) -> BackendConnector:
+    if settings.mcp.exchanger == "gcp":
+        # Servidores en Cloud Run privados con IAM (15.4): además del JWT, un ID token de Google.
+        from genaipocs_mcp.gcp import gcp_connector
+
+        return gcp_connector(settings.mcp, settings.gcp)
+    return lambda name, token: Client(settings.mcp.servers[name], auth=token)
+
+
 def _gateway(settings: Settings, public_url: str) -> FastMCP[Any]:
     if settings.mcp.auth != "jwt":
         raise SystemExit("El gateway exige MCP__AUTH=jwt.")
     return create_gateway(
         list(settings.mcp.servers),
         settings=settings.mcp,
-        connect=lambda name, token: Client(settings.mcp.servers[name], auth=token),
+        connect=_connector(settings),
         exchanger=_exchanger(settings),
         auth=gateway_auth(settings.mcp, public_url=public_url),
     )
