@@ -440,7 +440,34 @@ app en las tres ubicaciones:
 
 Arreglo: el retrieval usa la región del proyecto (`europe-west4`), que mantiene los datos en la UE.
 Los servicios que necesiten chat en `eu` y embeddings a la vez necesitarían una ubicación propia
-para los embeddings (cambio común, propuesto a la coordinación).
+para los embeddings (`GEMINI__EMBEDDING_LOCATION`, opcional: visto bueno de la coordinación, llega con los agentes).
+
+### Retrieval funcionando (medido el 26-12-2026)
+
+Tercer `apply` (1 cambio en sitio, `GEMINI__LOCATION`: 33 s, revisión nueva). Mismas 10 consultas
+que en la 15.3, con un ID token del usuario:
+
+| Medida | Antes (portátil → Gemini y Firestore, 15.3) | Ahora (Cloud Run en la región) | |
+|---|---|---|---|
+| Búsqueda vector, alcance público (servidor, log de peticiones) | — | p50 156 ms · máx 434 ms | ✅ |
+| Búsqueda vector vista desde el portátil | p50 1.025 ms · p95 1.519 ms | p50 266 ms · p95 444 ms | ✅ |
+| Resultados | 5 por consulta | Los mismos documentos y puntuaciones (p. ej. `policy-candlelit-es::0000` 0,805) | ✅ |
+| ACL | Solo `public` | Solo `public` (la API HTTP no admite otro alcance) | ✅ |
+| Filtro `doc_type` (422 en la imagen de la #57; arreglado en la PR #61) | — | En local, misma composición: 200, 5 resultados `policy` y `es`; en Cloud Run, con la imagen siguiente | ⚠️ |
+
+**Resumen del barrido de vuelta:** la línea `sweeper: {...}` vuelve a llegar desde las 17:00 UTC.
+Faltaron los resúmenes de las 13:00 a las 16:00 (de las 12:52, `apply` de observabilidad, a las
+16:39, `apply` del arreglo). El barrido clasifica ahora 77 recursos como `base` (antes 40: alertas,
+servicio y demás de la 15.4), ninguno a borrar.
+
+**Trazas con `cpu_idle`:** de 11 peticiones, en Cloud Trace hay 1 traza completa de la aplicación
+(`POST /search/vector` → `retrieval knowledge` → `search`); el resto solo con los spans del front de
+Cloud Run. Es el límite apuntado arriba: entre peticiones, ni el SDK ni el collector tienen CPU para
+vaciar sus lotes. Se vuelve a mirar cuando la instancia se apague (sale lo pendiente) antes de
+decidir entre `cpu_idle = false` (facturación por instancia) y exportar al final de cada petición.
+
+La latencia con dos ACL desde la región se mide con los agentes: la API HTTP del retrieval solo
+busca con alcance público.
 
 ## Verificación previa (19-12-2026)
 
