@@ -87,10 +87,10 @@ class AzureOpenAISettings(BaseModel):
 class BedrockSettings(BaseModel):
     region: str = "eu-north-1"
     profile: str | None = None
-    chat_model_id: str = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    chat_model_id: str = "eu.amazon.nova-2-lite-v1:0"
     cheap_chat_model_id: str = "eu.amazon.nova-lite-v1:0"
     embedding_model_id: str = "amazon.titan-embed-text-v2:0"
-    judge_model_id: str = "eu.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    judge_model_id: str = "openai.gpt-oss-120b-1:0"
     # Bedrock Rerank (p. ej. Cohere Rerank 3.5); la disponibilidad depende de la region.
     rerank_model_arn: str = ""
     # Router gestionado (2.P, `LLM_GATEWAY__ROUTER=managed`): ARN de un prompt router, p. ej. el
@@ -458,6 +458,17 @@ class S3VectorsSettings(BaseModel):
     profile: str | None = None
     bucket_name: str = "genaipocs-knowledge-vectors"
     index_name: str = "knowledge"
+
+
+class DynamoDbSettings(BaseModel):
+    """Checkpointer de LangGraph en DynamoDB (13.4): tabla `checkpoints.tf`, bajo demanda."""
+
+    region: str = "eu-north-1"
+    profile: str | None = None
+    table_name: str = "genaipocs-dev-checkpoints"
+    endpoint_url: str | None = None
+    # Caducidad de cada checkpoint (atributo `ttl` de la tabla): 7 días, para que no crezca.
+    ttl_seconds: int = Field(default=604_800, ge=3_600)
 
 
 class GcpVectorSearchSettings(BaseModel):
@@ -1106,6 +1117,7 @@ class Settings(BaseSettings):
     azure_search: AzureSearchSettings = AzureSearchSettings()
     cosmos: CosmosSettings = CosmosSettings()
     s3_vectors: S3VectorsSettings = S3VectorsSettings()
+    dynamodb: DynamoDbSettings = DynamoDbSettings()
     gcp_vector_search: GcpVectorSearchSettings = GcpVectorSearchSettings()
     gcp_firestore: GcpFirestoreSettings = GcpFirestoreSettings()
     gcp_ranking: GcpRankingSettings = GcpRankingSettings()

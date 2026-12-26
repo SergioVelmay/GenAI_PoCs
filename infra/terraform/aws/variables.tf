@@ -150,7 +150,7 @@ variable "agentcore_harness_enabled" {
 variable "agentcore_harness_model_id" {
   description = "Perfil de inferencia del harness (el mismo modelo que BEDROCK__CHAT_MODEL_ID)."
   type        = string
-  default     = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+  default     = "eu.amazon.nova-2-lite-v1:0"
 }
 
 variable "mcp_gateway_enabled" {

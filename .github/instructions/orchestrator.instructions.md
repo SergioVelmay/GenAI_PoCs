@@ -27,6 +27,7 @@ description: "Orquestación multi-agente: Triaje → Reembolsos / Creativo / Con
 - `SupervisorGraph` (comparativa): el LLM elige la siguiente intención; el dominio enruta, corta repeticiones y limita pasos.
 - Revisión humana compartida por LangGraph y MAF: `review.py` (`parse_decision`, `apply_review`, `ReviewError`).
 - PostgreSQL: `postgres_checkpointer` en el esquema `langgraph` (fuera de Alembic). En Windows, psycopg async necesita el bucle Selector: lo pone `conftest.py` de la raíz para los tests `integration`.
+- DynamoDB (13.4): `dynamodb_checkpointer` (`DynamoDBSaver` de `langgraph-checkpoint-aws`, variables `DYNAMODB__*`), solo con el extra `aws` del orquestador: import tardío y `RuntimeError` claro sin él; en mypy, `ignore_missing_imports`. La tabla (PK/SK, TTL en `ttl`, bajo demanda con tope de 25 unidades por segundo) es de `checkpoints.tf`; el saver no la crea.
 
 ## A2A (`remote/`, `serve.py`)
 

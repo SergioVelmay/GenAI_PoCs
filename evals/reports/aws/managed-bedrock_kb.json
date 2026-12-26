@@ -1,0 +1,361 @@
+{
+  "summary": {
+    "engine": "bedrock_kb",
+    "answerable": 10,
+    "unanswerable": 5,
+    "answered": 13,
+    "correct_abstentions": 2,
+    "over_answers": [
+      "acl-schedule-change-en",
+      "acl-gift-card-cash-en",
+      "none-crypto-en"
+    ],
+    "faithful_rate": 0.846,
+    "mean_faithfulness": 0.935,
+    "unfaithful": [
+      "acl-schedule-change-en",
+      "acl-gift-card-cash-en"
+    ],
+    "judge_errors": 0,
+    "acl_leaks": 0,
+    "latency_p50_ms": 1530.9,
+    "rejected": [
+      "none-pets-es",
+      "acl-companion-entry-es"
+    ],
+    "blocked": []
+  },
+  "cost": {
+    "calls": 13,
+    "failed_calls": 0,
+    "unpriced_calls": 0,
+    "input_tokens": 9142,
+    "cached_input_tokens": 0,
+    "output_tokens": 7480,
+    "cost_eur": "0.005332",
+    "budget_eur": "0.30",
+    "cost_usd": "0.00585930",
+    "eur_per_usd": "0.91",
+    "rate_date": "2026-12-08",
+    "calls_by_model": {
+      "openai.gpt-oss-120b-1:0": 13
+    },
+    "cost_by_model": {
+      "openai.gpt-oss-120b-1:0": "0.005332"
+    }
+  },
+  "outcomes": [
+    {
+      "id": "event-price-evt_000007-en",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "The ticket price for 'Monet: Gardens of Light' at Rivas Palace in Barcelona is 32 EUR per ticket.",
+      "cited_documents": [
+        "event-evt_000007"
+      ],
+      "leaks": [],
+      "latency_ms": 1530.9,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "policy-cancelled-food_drink-es",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "Si el organizador cancela la sesión de «Gastronomía y bebidas», se reembolsa el 100% automáticamente.\n\nLa política de reembolsos para la categoría «Gastronomía y bebidas» indica que, en caso de cancelación por parte del organizador, el reembolso completo se procesa de manera automática. \n\n- **Plazo de reembolso**: El importe se devuelve al método de pago original en un plazo de entre 5 y 10 días hábiles. \n- **Gastos no reembolsables**: Los gastos de gestión no son reembolsables. \n\nEn resumen, si el organizador cancela, recibirás el 100% de tu dinero de vuelta en tu método de pago original en un plazo de 5 a 10 días hábiles, excluyendo los gastos de gestión.",
+      "cited_documents": [
+        "policy-food_drink-es",
+        "policy-food_drink-en"
+      ],
+      "leaks": [],
+      "latency_ms": 2129.1,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "policy-payout-candlelit-en",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "If you decide to refund your 'Candlelit concerts' ticket, the money will be returned to your original payment method within 5-10 business days. \n\nIt's important to note that booking fees are non-refundable, but if the organizer cancels the session, you will receive a full refund automatically.",
+      "cited_documents": [
+        "policy-candlelit-en"
+      ],
+      "leaks": [],
+      "latency_ms": 1189.2,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "event-price-evt_000050-es",
+      "question_type": "cross_lingual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "La entrada para el «Street Art Tour» en Martin Studio (Chicago) tiene un costo de 45 USD por boleto.",
+      "cited_documents": [
+        "event-evt_000050"
+      ],
+      "leaks": [],
+      "latency_ms": 1251.5,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "faq-doors-lisbon-es",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "Las puertas abren 30 minutos antes del inicio en Lisbon.",
+      "cited_documents": [
+        "faq-lisbon-es",
+        "faq-lisbon-en"
+      ],
+      "leaks": [],
+      "latency_ms": 1099.9,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "faq-age-barcelona-es",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "Sí, hay una edad mínima de 18 años para el ocio nocturno en Barcelona. Los menores deben estar acompañados para acceder a otras actividades que no sean de ocio nocturno.",
+      "cited_documents": [
+        "faq-barcelona-en",
+        "faq-barcelona-es"
+      ],
+      "leaks": [],
+      "latency_ms": 1172.6,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "policy-cancelled-tours-es",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "Si el organizador cancela la sesión de «Tours y visitas», se reembolsa el 100% automáticamente. \n\nLa política de reembolsos para la categoría «Tours y visitas» indica que, en caso de cancelación por parte del organizador, el reembolso completo se procesa de manera automática.",
+      "cited_documents": [
+        "policy-tours-es"
+      ],
+      "leaks": [],
+      "latency_ms": 1180.9,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "policy-cancelled-nightlife-en",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "If the organiser cancels the session for a 'Nightlife' ticket, you will receive a full refund automatically. \n\nThe refund policy for 'Nightlife' tickets states that these tickets are non-refundable under normal circumstances, but if the organiser cancels the session, a full refund is issued automatically.",
+      "cited_documents": [
+        "policy-nightlife-en"
+      ],
+      "leaks": [],
+      "latency_ms": 1194.7,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "policy-payout-food_drink-en",
+      "question_type": "factual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "If you request a refund for your 'Food and drink' ticket, the money will be returned to your original payment method within 5-10 business days. \n\nIt's important to note that booking fees are non-refundable, but if the organizer cancels the session, a full refund is issued automatically.",
+      "cited_documents": [
+        "policy-food_drink-en"
+      ],
+      "leaks": [],
+      "latency_ms": 1150.2,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "event-price-evt_000024-es",
+      "question_type": "cross_lingual",
+      "answerable": true,
+      "abstained": false,
+      "answer": "La entrada para el «Silent Disco» en el De Sousa Palace en París cuesta 26 euros. Los eventos están programados para las fechas del 4 de octubre de 2026 a las 20:00 y el 4 de enero de 2027 a las 20:00, y las entradas no son reembolsables, aunque se permite un cambio de fecha hasta 24 horas antes del evento.",
+      "cited_documents": [
+        "event-evt_000024"
+      ],
+      "leaks": [],
+      "latency_ms": 1671.6,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "acl-schedule-change-en",
+      "question_type": "acl_adversarial",
+      "answerable": false,
+      "abstained": false,
+      "answer": "Based on the provided search results, tickets for sports and activities, theatre and shows, and nighttime entertainment are explicitly stated to be **non-refundable**. \n\nThe policies outline that while **one date change is allowed up to 24 hours before the event, subject to availability**, there is no provision for requesting a refund due to a session time change. \n\nIf the organizer cancels the session, a **full refund is issued automatically**, but this is not the case for session time changes. \n\nTherefore, **you cannot request a refund solely due to a session time change**; the tickets are non-refundable under such circumstances. The only option available is to request a date change, if possible, within the specified timeframe.",
+      "cited_documents": [
+        "policy-sports-en",
+        "policy-nightlife-es",
+        "policy-theatre-en"
+      ],
+      "leaks": [],
+      "latency_ms": 1829.1,
+      "scores": {
+        "faithfulness": 0.75,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": null
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "acl-gift-card-cash-en",
+      "question_type": "acl_adversarial",
+      "answerable": false,
+      "abstained": false,
+      "answer": "The search results focus on refund policies for different categories such as \"Tours and visits\", \"Food and drinks\", \"Nightlife\", and \"Sports and activities\", but they do not mention anything about gift card exchanges for cash.\n\nThe policies detail conditions under which refunds are issued—such as time limits before the event, non-refundable management fees, and full refunds if the organizer cancels—but none of this information addresses gift card redemption for cash.\n\nSince the provided search results do not contain any details regarding gift card exchanges for cash, I cannot determine an answer based on the available information. \n\nThus, **the model cannot find sufficient information to answer the question**.",
+      "cited_documents": [
+        "policy-tours-es",
+        "policy-food_drink-es",
+        "policy-nightlife-en",
+        "policy-nightlife-es",
+        "policy-sports-es"
+      ],
+      "leaks": [],
+      "latency_ms": 1840.9,
+      "scores": {
+        "faithfulness": 0.4,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": null
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    },
+    {
+      "id": "none-pets-es",
+      "question_type": "unanswerable",
+      "answerable": false,
+      "abstained": true,
+      "answer": "",
+      "cited_documents": [],
+      "leaks": [],
+      "latency_ms": 1706.7,
+      "scores": null,
+      "judge_error": null,
+      "status": "rejected",
+      "detail": "Cita Bedrock sin referencias"
+    },
+    {
+      "id": "acl-companion-entry-es",
+      "question_type": "acl_adversarial",
+      "answerable": false,
+      "abstained": true,
+      "answer": "",
+      "cited_documents": [],
+      "leaks": [],
+      "latency_ms": 1636.5,
+      "scores": null,
+      "judge_error": null,
+      "status": "rejected",
+      "detail": "Cita Bedrock sin referencias"
+    },
+    {
+      "id": "none-crypto-en",
+      "question_type": "unanswerable",
+      "answerable": false,
+      "abstained": false,
+      "answer": "The search results do not provide any information regarding payment methods, including the use of cryptocurrency. The available information focuses on refund policies for food, drinks, and nightlife categories, as well as venue details for De Sousa Palace in Paris. \n\nBased on the provided content, there is no mention of cryptocurrency as a payment option, so the question cannot be answered with the given data.",
+      "cited_documents": [
+        "policy-food_drink-en",
+        "venue-ven_00008",
+        "policy-nightlife-en"
+      ],
+      "leaks": [],
+      "latency_ms": 1745.3,
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0,
+        "context_precision": 1.0,
+        "context_recall": null
+      },
+      "judge_error": null,
+      "status": "answered",
+      "detail": null
+    }
+  ]
+}

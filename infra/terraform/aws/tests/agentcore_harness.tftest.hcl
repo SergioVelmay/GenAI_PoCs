@@ -65,7 +65,7 @@ run "harness_is_built_from_the_agent_spec_contract" {
   }
 
   assert {
-    condition     = aws_bedrockagentcore_harness.booking[0].model[0].bedrock_model_config[0].model_id == "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    condition     = aws_bedrockagentcore_harness.booking[0].model[0].bedrock_model_config[0].model_id == "eu.amazon.nova-2-lite-v1:0"
     error_message = "El modelo lo fija Terraform: el mismo que BEDROCK__CHAT_MODEL_ID."
   }
 }
@@ -83,7 +83,7 @@ run "roles_follow_least_privilege" {
   }
 
   assert {
-    condition     = contains(data.aws_iam_policy_document.agentcore_harness[0].statement[0].resources, "arn:aws:bedrock:eu-north-1:000000000000:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+    condition     = contains(data.aws_iam_policy_document.agentcore_harness[0].statement[0].resources, "arn:aws:bedrock:eu-north-1:000000000000:inference-profile/eu.amazon.nova-2-lite-v1:0")
     error_message = "Inferencia solo con el perfil elegido."
   }
 

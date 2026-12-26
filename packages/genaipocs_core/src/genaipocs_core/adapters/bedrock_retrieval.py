@@ -105,6 +105,16 @@ def knowledge_filter(
     return cast("RetrievalFilterTypeDef", {"andAll": clauses} if len(clauses) > 1 else acl)
 
 
+# Puntuación de frase que una respuesta gestionada puede dejar sin citar. Lista cerrada: "-" o
+# "%" fuera de una cita cambian el sentido de una cifra citada ("50" → "-50", "50 %").
+SENTENCE_PUNCTUATION = frozenset(".,;:!?¡¿…\"'«»()")
+
+
+def _is_glue(character: str) -> bool:
+    """Espacio o puntuación de frase: lo único que puede quedar fuera de las citas."""
+    return character.isspace() or character in SENTENCE_PUNCTUATION
+
+
 class BedrockKnowledgeBase:
     def __init__(
         self,
@@ -243,15 +253,13 @@ class BedrockKnowledgeBase:
             part = citation.get("generatedResponsePart", {}).get("textResponsePart", {})
             text = part.get("text", "")
             span = part.get("span", {})
-            start, provider_end = span.get("start", -1), span.get("end", -1)
+            span_start, provider_end = span.get("start", -1), span.get("end", -1)
+            # Medido en la 13.4 (KB real con Nova 2 Lite): el span puede empezar en el espacio o
+            # el salto de línea que precede al texto citado, que llega sin él. Se busca el texto
+            # desde `span.start`, y entre los dos solo puede haber espacio.
+            start = answer.find(text, span_start) if text and span_start >= 0 else -1
             end = start + len(text)
-            if (
-                not text
-                or start < 0
-                or end > len(answer)
-                or provider_end not in (end, end - 1)
-                or answer[start:end] != text
-            ):
+            if start < 0 or answer[span_start:start].strip() or provider_end not in (end, end - 1):
                 raise InvalidCitationError("Span Bedrock no corresponde al texto generado")
             references = tuple(
                 self._reference(item, filters, scope)
@@ -261,8 +269,10 @@ class BedrockKnowledgeBase:
                 raise InvalidCitationError("Cita Bedrock sin referencias")
             citations.append(ManagedCitation(text, start, end, references))
             covered.update(range(start, end))
+        # Fuera de las citas solo espacio o puntuación de frase (la KB deja fuera el punto final
+        # de cada frase, 13.4): ninguna letra, cifra ni signo que cambie una cifra.
         if any(
-            index not in covered and not character.isspace()
+            index not in covered and not _is_glue(character)
             for index, character in enumerate(answer)
         ):
             raise InvalidCitationError("Respuesta Bedrock contiene texto sin cita")

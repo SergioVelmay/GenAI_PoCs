@@ -11,6 +11,8 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
+| 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; checkpointer de LangGraph en DynamoDB (`bc8fcf0`) |
+| 13.5 (en curso) | `3d19df7` | X-Ray Transaction Search en Terraform y collector de AWS probado contra la cuenta: trazas contadas span a span, contadores y alarma de coste corregidos, y coste por caso |
 
 ## Arquitectura
 
@@ -227,6 +229,82 @@ terraform -chdir=infra/terraform/aws apply sweeper.tfplan
 aws lambda invoke --function-name genaipocs-dev-sweeper --payload '{}' out.json   # simulacro
 ```
 
+### 13.4 · Modelos de Bedrock en el plan Free
+
+**El plan era Claude 5.5; la cuenta no lo permite.** Se decidió Haiku 5.5 como `strong` y Sonnet
+5.5 como juez (commit `f363eea`), pero la primera llamada dio 403: *"anthropic.claude-haiku-5-5 is
+not available for this account"*. La cuenta está en el **plan Free** (`aws freetier
+get-account-plan-state` → `FREE`), que excluye *"certain AWS Marketplace offers that can incur
+charges"* (página de planes de AWS); los modelos de Anthropic se venden por Marketplace. Sergio
+eligió seguir en Free con modelos que vende AWS (opción A) y dejar Claude para una posible 13 B con
+la cuenta en plan Paid (idea aparcada en `plan-fases.md`).
+
+| Comprobado (26-12-2026, `eu-north-1`) | Resultado |
+|---|---|
+| `get-foundation-model-availability` de Haiku 4.5, Haiku 5.5 y Sonnet 5.5 | ❌ `agreementAvailability: NOT_AVAILABLE` (autorizado y con región) |
+| Lo mismo con Nova Lite | ✅ `AVAILABLE` |
+| Formulario de primer uso de Anthropic | No aplica: solo para modelos anteriores a Claude Opus 4.7 (guía de *model access* de Bedrock) |
+| Modelos de texto `AVAILABLE` en la cuenta | Nova (Micro, Lite, Pro, 2 Lite), gpt-oss 20B/120B, Qwen3, DeepSeek V3.2, Mistral, Kimi, GLM, Grok, MiniMax y Nemotron |
+
+**Modelos elegidos:**
+
+| Papel | Antes | Ahora | Invocación |
+|---|---|---|---|
+| `cheap` | Nova Lite | Nova Lite (sin cambio) | perfil `eu.` |
+| `strong` (`BEDROCK__CHAT_MODEL_ID`) | Haiku 4.5 | `eu.amazon.nova-2-lite-v1:0` | perfil `eu.` |
+| Juez (`BEDROCK__JUDGE_MODEL_ID`) | Sonnet 4.5 | `openai.gpt-oss-120b-1:0` | bajo demanda en la región |
+| Harness de AgentCore (Terraform) | Haiku 4.5 | Nova 2 Lite | perfil `eu.` |
+
+El juez es de otra familia que los dos modelos del router: así no puntúa sus propias respuestas.
+
+**Prueba real** (medido el 26-12-2026; `.tmp/smoke_bedrock_13_4.py --budget-eur 0.5`, credenciales
+de `aws configure export-credentials`; boto3 no lee el `login_session` de `aws login` sin
+`botocore[crt]`):
+
+| Modelo | Prueba | ¿Funciona? | Tokens (ent./sal.) | ms | Coste € |
+|---|---|---|---|---|---|
+| Nova Lite | texto | ✅ | 13 / 26 | 940 | 0,000006 |
+| Nova 2 Lite | texto | ✅ | 60 / 31 | 748 | 0,000104 |
+| Nova 2 Lite | salida estructurada (tool forzado) | ✅ | 967 / 91 | 1.047 | 0,000567 |
+| Nova 2 Lite | llamada a tool (`auto`) | ✅ `buscar_evento({"ciudad": "Sevilla"})` | 921 / 28 | 640 | 0,000380 |
+| gpt-oss-120b | texto | ✅ | 80 / 82 | 648 | 0,000056 |
+| gpt-oss-120b | salida estructurada (tool forzado) | ✅ | 169 / 189 | 867 | 0,000126 |
+| gpt-oss-120b | salida estructurada (nativa, `outputConfig`) | ❌ respuesta sin texto (JSON vacío) | — | — | — |
+| Qwen3 235B | texto | ✅ | 23 / 41 | 674 | 0,000037 |
+| Qwen3 235B | salida estructurada (tool forzado) | ✅ | 222 / 52 | 778 | 0,000086 |
+| Qwen3 235B | salida estructurada (nativa) | ✅ | 52 / 99 | 1.231 | 0,000090 |
+| Titan v2 | embedding | ✅ 1.024 dimensiones | 6 / 0 | — | ~0 |
+| **Total** | | | | | **0,0015** |
+
+gpt-oss-120b gana como juez frente a Qwen3 235B: es más barato (0,15/0,60 $ frente a 0,22/0,88 $
+por millón) y funciona con el modo por defecto del adaptador (tool forzado). Con `outputConfig`
+devuelve el razonamiento sin bloque de texto: si algún día se usa en modo nativo, hay que leerlo
+de otra forma.
+
+**Precios** (Price List API de AWS, 26-12-2026, `eu-north-1`; `PriceTable` en dólares):
+
+| Modelo | Entrada $/M | Salida $/M | Caché leída $/M | Caché escrita $/M |
+|---|---|---|---|---|
+| Haiku 4.5 (antes, `strong`) | 1,00 | 5,00 | 0,10 | 1,25 |
+| Nova 2 Lite (`eu.`) | 0,363 | 2,992 | 0,091 | 0 |
+| Sonnet 4.5 (antes, juez) | 3,00 | 15,00 | 0,30 | 3,75 |
+| gpt-oss-120b | 0,15 | 0,60 | — | — |
+
+**Claude 5 queda soportado en el código** (para la 13 B o cualquier cuenta en plan Paid;
+`adapters/bedrock.py`, detección por familia y versión del ID, con tests). Nova y Claude 4.5 no
+cambian:
+
+| Comportamiento | Claude 4.5 y Nova | Claude 5 |
+|---|---|---|
+| `temperature` | Se envía (0 por defecto) | No se envía: un valor no predeterminado da 400 |
+| Razonamiento | No hay | Haiku 5.5 lo trae activado; se apaga (`thinking: disabled`). Sonnet 5.5 no admite apagarlo |
+| Salida estructurada | Tool use forzado | Haiku 5.5, igual; Sonnet y Opus 5.5+ (y Fable 5.1+) rechazan el tool use forzado: `outputConfig` |
+| `choice` de tools distinto de `auto` | Se envía | Sonnet y Opus 5.5+: error local antes de llamar, en lugar del 400 |
+
+Con `LLM_GATEWAY__ENGINE=litellm`, el despliegue de Bedrock de un Claude 5 lleva
+`additional_drop_params: ["temperature"]`, que descarta la temperatura solo ahí. Precios de Claude
+5.5 (perfil `eu.`, misma fuente y fecha): Haiku 0,11/0,55 $ y Sonnet 2,20/11,00 $ por millón.
+
 ## 2. Resultados
 
 ### 13.1 (medido el 19-12-2026)
@@ -309,6 +387,10 @@ test del resumen del plan (5/5) en verde.
 | Huella del contenido, local → CI | `k8v8AUMR…` → `k8v8AUMR…`: la misma | ✅ |
 | `apply` del arreglo | 0 creados, 1 cambiado (código de la Lambda), 1 borrado (presupuesto `base`) | ✅ |
 | Plan local y de la CI tras el arreglo ([run 50663761915](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/50663761915)) | `No changes. Your infrastructure matches the configuration.` | ✅ |
+| Plan tras traer la fase 15 (PR #41) | 1 a cambiar: `gcp.py` y `gcp_http.py` entraban en el zip | ❌ |
+| `apply` del zip solo con el adaptador de AWS (26-12-2026) | 0 creados, 1 cambiado (código de la Lambda), 0 borrados | ✅ |
+| Invocación sin los módulos de Azure y GCP | Gasto 0,02 % del presupuesto, 11 recursos `base`, 0 a borrar | ✅ |
+| Plan después | `No changes` | ✅ |
 
 **Qué pasó con las etiquetas de costes.** La cuenta de la nueva experiencia es miembro de una
 organización que gestiona AWS, y las etiquetas de asignación de costes solo las activa la cuenta
@@ -336,9 +418,186 @@ en la CI.
 42/42 en `aws` (6 nuevos; el de la etiqueta de costes, quitado), `ruff` y `mypy` en verde.
 
 **Coste de la 13.3:** ~0 €. Cada hora, 6 s con 256 MB: ~1.100 GB-s al mes, frente a los 400.000
-gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita. La Lambda no cumple la actividad
-de crédito "Create a web app using AWS Lambda", que pide una *function URL*: el barrido no debe
-tener un endpoint público.
+gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita.
+
+**Actividad de crédito "Create a web app using AWS Lambda".** La guía de la consola pide una
+*function URL*, y por eso se planeó una Lambda aparte (13.3b). No hizo falta: el 26-12-2026,
+`aws freetier list-account-activities` la daba como `COMPLETED` con la Lambda del barrido, que no
+tiene endpoint público. AWS cuenta la función creada, no la URL; la 13.3b se descarta sin crear
+nada.
+
+### 13.4 · RAG en AWS: carriles A y B (medido el 26-12-2026)
+
+Primera vez que los carriles de RAG de AWS corren contra la nube: hasta ahora solo había stubs y el
+emulador. Corpus completo, clasificado y con ACL: 116 documentos (114 `public` y 2 `internal`), el
+mismo de Azure y GCP. Se lee en solo lectura de `data/synthetic/` de la carpeta principal, porque
+el worktree no lo tiene.
+
+| Carril | Ingesta | Resultado |
+|---|---|---|
+| B. SDK nativo | Producer → SQS → worker → Titan v2 → S3 Vectors | ✅ 116 documentos, 131 chunks y 131 vectores; todo a la primera entrega, DLQ vacía |
+| A. Gestionado | `managed_ingestion.py aws --apply` → S3 + sincronización de la KB | ✅ Job `COMPLETE`: 116 escaneados, 116 indexados, 0 fallidos |
+
+**Carril B: retrieval con el golden v2** (`retrieval_eval --engine aws`, 144 preguntas, top-5, solo
+vector: S3 Vectors no tiene búsqueda de texto). La ACL va en el filtro de `QueryVectors`:
+
+| Motor | Hit@1 | Hit@5 | Recall@5 | MRR | nDCG@5 | Fugas ACL | p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ✅ AWS S3 Vectors + Titan | 0,991 | 1,000 | 0,991 | 0,996 | 0,980 | 0 | 668 ms |
+| Azure AI Search, vector (14 A) | 1,000 | 1,000 | 0,952 | 1,000 | 0,979 | 0 | 186 ms |
+| Local, `native` vector (hashing) | 0,947 | 1,000 | 0,759 | 0,974 | 0,897 | 0 | 0,2 ms |
+
+Calidad a la par con Azure, con 0 fugas en las 14 preguntas `acl_adversarial`. La latencia incluye
+la red desde Madrid a Estocolmo y el embedding de cada consulta en Bedrock.
+
+**Carril A: fidelidad de la KB** (`managed_eval --engine bedrock_kb --budget-eur 0.30`: 10
+preguntas con respuesta y 5 sin ella; genera Nova 2 Lite y juzga gpt-oss-120b). La primera
+ejecución se quedó en 0 de 10 por dos fallos de nuestro código, no del servicio. Se arreglaron y
+se repitió:
+
+| Medida | Antes | Ahora |
+|---|---|---|
+| Respuestas aceptadas (de 10) | ❌ 0: 5 «texto sin cita» y 5 «span no corresponde» | ✅ 10 |
+| Faithfulness de esas 10 | — | ✅ 1,00 en las 10 |
+| Juez | ❌ `AccessDeniedException` en la primera llamada | ✅ 0 errores |
+| Fugas ACL | 0 | ✅ 0 |
+| Sin respuesta (5) | — | ⚠️ 2 rechazadas, 3 respondidas (2 con faithfulness 0,75 y 0,40) |
+| p50 | 1.329 ms | 1.531 ms |
+
+Qué pasó, literal:
+
+| Fallo | Caso medido | Arreglo |
+|---|---|---|
+| La KB deja fuera de la cita el punto final de cada frase, y el validador exigía citar todo lo que no fuera espacio | «Las puertas abren 30 minutos antes del inicio en Lisbon.»: cita de 55 caracteres en una respuesta de 56; el hueco es el `.` | Fuera de las citas solo se admite espacio y una lista cerrada de puntuación de frase (`. , ; : ! ? ¡ ¿ … " ' « » ( )`). No entran `-` ni `%`, que cambian una cifra citada («50» → «-50», «50 %»), ni ninguna letra o cifra |
+| El span empieza en el espacio que precede al texto citado, que llega sin él | Span 95–274 (180 caracteres) para un texto de 177: los 3 primeros son ` \n\n` | El texto se busca desde `span.start`, y entre los dos solo puede haber espacio |
+| gpt-oss-120b no admite prompt caching y el juez marca `cache_checkpoint` | `AccessDeniedException: ... your request did not allow prompt caching` | `cachePoint` solo para Claude y Nova (`_PROMPT_CACHE`, también con prefijos `eu.` y `global.`); con otros modelos no se envía |
+
+Las dos preguntas rechazadas traían una cita sin referencias («Cita Bedrock sin referencias»). Se
+rechazan a propósito: es el comportamiento fail-closed, y cuentan como abstención. Las respuestas
+a 2 preguntas `acl_*` usaron solo documentos `public`, sin fugas, pero el juez las puntúa como poco
+fieles. Es el mismo patrón de sobre-respuesta que ya se vio en el carril A de las otras nubes.
+
+**Prompt caching por modelo** (`llm_cache_benchmark.py --runs 2`, manual de unos 9.000 tokens). Lo
+pidió la coordinadora para comprobar que gpt-oss devuelve 0 aciertos sin error:
+
+| Modelo | Tokens cacheados | Coste sin → con caché | Ahorro |
+|---|---:|---|---:|
+| ✅ Nova 2 Lite | 9.000 (segunda llamada) | 0,0061 € → 0,0009 € | 85 % |
+| ✅ gpt-oss-120b | 0, sin errores | 0,0026 € → 0,0026 € | 1 % |
+
+**Coste del bloque:**
+
+| Concepto | Coste € |
+|---|---:|
+| Juez gpt-oss-120b | 0,005 (medido) |
+| Benchmark de caché | 0,012 (medido) |
+| Embeddings de Titan, generación de la KB con Nova 2 Lite, SQS y S3 Vectors | ≈ 0,02 (estimado) |
+| **Total** | **≈ 0,04** (tope: 0,50) |
+
+Cost Explorer lo confirmará en un día o dos.
+
+**Cómo se ejecutó** (para repetirlo):
+- Las salidas de Terraform y las credenciales temporales de `aws login` van solo en el entorno del
+  proceso, a través de un perfil `genaipocs` en ficheros de `.tmp/` que se borran al terminar.
+- El `.env` de Sergio no cambia. Se ejecuta desde una copia en `.tmp/` sin `SQS__ENDPOINT_URL`, por
+  dos motivos: con un endpoint, el adaptador de SQS usa credenciales ficticias (ElasticMQ), y un
+  valor vacío no pisa al `.env` (`env_ignore_empty`).
+
+### 13.4 · Estado de LangGraph en DynamoDB (medido el 26-12-2026)
+
+El orquestador ya puede guardar sus checkpoints en DynamoDB (`dynamodb_checkpointer`, con
+`langgraph-checkpoint-aws` 1.3.2), igual que en PostgreSQL. Es el equivalente gestionado de
+`AsyncPostgresSaver`: Cosmos DB serverless en Azure y Firestore en GCP. La dependencia va solo en
+la imagen de AWS (extra `aws` del orquestador).
+
+**Tabla** (`checkpoints.tf`, capa base, se queda): un apply revisado, 1 recurso creado y nada más.
+
+| Decisión | Valor | Por qué |
+|---|---|---|
+| Facturación | Bajo demanda | ✅ Sin tráfico, 0 €; 25 GB de almacenamiento en la capa gratuita permanente |
+| Caducidad | TTL en `ttl`, 7 días (`DYNAMODB__TTL_SECONDS`) | ✅ La tabla no crece; DynamoDB borra lo caducado sin cobrar escrituras |
+| Tope | 25 unidades por segundo de lectura y de escritura | ✅ Un bucle descontrolado se queda en throttling, no en factura |
+| PITR | No | Cobra por GB y mes; el estado del orquestador se puede perder sin daño |
+
+**Prueba real:** un caso de reembolso que espera la revisión humana y que otra instancia retoma.
+Es el mismo flujo que el test de integración con PostgreSQL, con el LLM simulado:
+
+| Paso | Resultado | Tiempo |
+|---|---|---:|
+| Triaje → Reembolsos → `request_refund` bloqueada por el harness (`approval_required`) | ✅ Caso pausado | 4.621 ms |
+| Saver y grafo nuevos (el "reinicio") leen el caso | ✅ Sigue pausado | — |
+| Revisión humana aprobada → reanuda | ✅ `resolved` | 3.634 ms |
+| Ítems del caso en la tabla | ✅ 48, todos con `ttl`: caducan en 7,0 días | — |
+
+La latencia incluye la red de Madrid a Estocolmo: en cada paso del grafo, el saver escribe los
+metadatos, los trozos del checkpoint y los writes pendientes. El coste es prácticamente 0 €: unas
+decenas de escrituras bajo demanda.
+
+**Actividad de crédito "Create your first Amazon DynamoDB table":** justo después de crear la tabla
+seguía en `NOT_STARTED`. Con la de Lambda, AWS tardó en actualizar el estado. Se revisa en la
+siguiente sesión.
+
+### 13.5 · Trazas y métricas en CloudWatch y X-Ray (medido el 26-12-2026)
+
+Tráfico de `scripts/telemetry_demo.py` (modelos simulados, 0 € en tokens) contra el collector de
+AWS en local, con credenciales temporales de la cuenta. Un segundo collector delante guarda en un
+fichero todo lo enviado, y se compara span a span con el grupo `aws/spans`.
+
+**¿Llega todo?** Cada ronda son 81 trazas (la D, 82):
+
+| Cómo termina el collector | Spans recibidos | Trazas completas |
+|---|---:|---:|
+| A · Espera de 10 s y `docker stop` | ✅ 238/238 | 81/81 |
+| B · `docker stop` (SIGTERM) justo al acabar | ✅ 238/238 | 81/81 |
+| C · `docker kill` (SIGKILL) justo al acabar | ❌ 0/238 | 0/81 |
+| D · Como B, con la corrección de los contadores | ✅ 239/239 | 82/82 |
+
+Con SIGTERM el collector vacía su lote; con SIGKILL pierde lo que tenga en memoria. En Fargate
+(13.7) hay que dejarle tiempo para terminar (`stopTimeout`) y pararlo después de la aplicación.
+
+**Qué se corrige.** Dos fallos que los tests sin nube no podían ver:
+
+| Fallo | Antes | Ahora |
+|---|---|---|
+| Los contadores llegaban acumulados y `awsemf` descarta el primer valor de cada serie | ❌ Sin coste, tokens, respuestas ni admisiones en CloudWatch | ✅ Las 21 métricas suman lo enviado (coste: 0,005 € = 0,005 €) |
+| La alarma de coste sumaba el total por servicio y el desglose por agente | ❌ 0,0100 € con un gasto de 0,0050 € (el doble) | ✅ 0,0050 € con `FROM SCHEMA(..., "service.name")` |
+
+Lo primero se arregla con `cumulativetodelta` en `collector-aws.yaml` (Azure ya lo necesitó en la
+14 A.8). Con poco tráfico, la alarma de coste no habría saltado nunca. La consulta corregida está
+en Terraform; falta aplicarla y ver saltar la alarma.
+
+**Contenido y dimensiones:**
+
+| Comprobación | Resultado |
+|---|---|
+| Atributos `gen_ai.*` (modelo, tokens, coste, agente, tool) | ✅ Llegan |
+| Span trampa con un texto secreto en 7 atributos y en un evento | ✅ El texto no llega a AWS |
+| Dimensiones de las métricas EMF | ✅ Solo las declaradas: 37 métricas |
+| Retardo desde que acaba el span hasta que se ingiere | 3,0 s de mediana, 4,8 s de máximo |
+| Imagen ADOT 0.52.0 | ❌ No trae el procesador `transform`, que borra el contenido de los eventos: se usa `contrib` |
+
+**Transaction Search:**
+
+| Punto | Qué pasa |
+|---|---|
+| Activarlo | 6 min 4 s; el destino pasa a `CloudWatchLogs` |
+| Indexado (regla `Default`) | Pasa solo del 0 % al 1 %: 1 traza indexada de 244. ⚠️ Los grupos de X-Ray (`errors`) y los resúmenes solo ven las indexadas; las demás se consultan en `aws/spans` |
+| `aws/spans` | Lo crea AWS con 30 días. Terraform no puede crearlo (prefijo `aws/` reservado): 1 día de retención por CLI y borrado a mano al cerrar |
+| `/aws/application-signals/data` | ⚠️ También lo crea AWS, sin caducidad: Application Signals se activa solo y publica 112 métricas propias. Mismo tratamiento |
+
+**Volumen y coste** (0,54 $/GB en `eu-north-1`, API de precios; 0,91 €/$):
+
+| Concepto | Medido |
+|---|---:|
+| Tamaño medio de un span | 1,15 KB (Application Insights: ~1,3 KB) |
+| Un caso asíncrono de 14 spans | 16,3 KB (Application Insights: ~18 KB) |
+| Proyección de spans con 1.000 casos al día | ~0,47 GB/mes, ~0,23 €/mes |
+| Logs de Application Signals | La mitad más: 0,45 MB por 0,88 MB de spans |
+| 37 métricas propias activas todo el mes (0,30 $ cada una) | ⚠️ ~10 €/mes sin capa gratuita |
+| Ingesta de toda la sesión (1,4 MB) | < 0,01 € |
+
+A escala de PoC lo caro son las métricas, no las trazas: cada agente nuevo añade 4. Queda por ver en
+Cost Explorer cómo se facturan Application Signals y sus 112 métricas.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
@@ -395,8 +654,6 @@ tener un endpoint público.
 ## 5. Pendientes
 
 - Coste de la capa base en Cost Explorer por servicio, un día sin nada efímero encendido.
-- Actividad de crédito de Lambda: una Lambda mínima y efímera con *function URL*
-  (`AuthType = AWS_IAM`), detrás de un flag y destruida al comprobar la actividad.
 - Barrido con `sweeper_apply = true`: probar un borrado real con el primer recurso efímero.
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
@@ -434,8 +691,7 @@ con el `sub` inmutable, plan en la PR sin valores en el log y barrido en simulac
 Sin presupuesto por capa (13.3), la comprobación es medir en Cost Explorer, por servicio, un día
 sin nada efímero encendido.
 
-**Pendiente para la siguiente PR:** esa medición, la actividad de crédito de Lambda (13.3b), el
-primer apply desde la CI en `main`, un borrado real del barrido y las subfases 13.4 a 13.11.
+**Pendiente para la siguiente PR:** esa medición, el primer apply desde la CI en `main`, un borrado real del barrido y las subfases 13.4 a 13.11.
 
 ## Preguntas y respuestas
 
