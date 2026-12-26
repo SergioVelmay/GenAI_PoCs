@@ -759,6 +759,10 @@ class McpEntraSettings(BaseModel):
     client_secret: SecretStr = SecretStr("")
 
 
+# Claim del usuario en Entra ID (S.6, parte 5): identifica al usuario, no al cliente.
+ENTRA_USER_CLAIM = "oid"
+
+
 class McpSettings(BaseModel):
     """Servidores MCP (fase 6) como resource servers OAuth 2.1 y URLs que usa el agente."""
 
@@ -804,6 +808,19 @@ class McpSettings(BaseModel):
 
     def audience(self, server: str) -> str:
         return self.audience_template.format(server=server)
+
+    @model_validator(mode="after")
+    def _oid_needs_identity_links(self) -> Self:
+        # El `oid` de Entra nunca es un `customer_id`: sin vínculos, el servidor pediría los datos
+        # del `oid` como si fuera un cliente (medido en la 14 B.7: la API respondía 422). `sub` no
+        # se comprueba: en local, Cognito y GCP es el cliente.
+        claims = {self.customer_claim, self.gateway_customer_claim}
+        if self.auth == "jwt" and ENTRA_USER_CLAIM in claims and not self.identity_links:
+            raise ValueError(
+                f"MCP__CUSTOMER_CLAIM={ENTRA_USER_CLAIM} necesita MCP__IDENTITY_LINKS con el "
+                'cliente de cada usuario (\'{"<oid>": "cus_1"}\'): el oid de Entra no es cliente.'
+            )
+        return self
 
     @property
     def gateway_customer_claim(self) -> str:

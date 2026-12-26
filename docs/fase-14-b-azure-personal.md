@@ -614,8 +614,10 @@ dominio verificado o el app ID. Con `api://<tenant>/...` el código no cambia: l
 configuración (`MCP__AUDIENCE_TEMPLATE`).
 
 **Qué pasó con `MCP__IDENTITY_LINKS={}`.** `{}` significa «el claim ya es el cliente», pero con
-`oid` nunca lo es. Propuesta para la 14 B.8 (servidores MCP desplegados): que el servidor no
-arranque con `MCP__CUSTOMER_CLAIM=oid` y el mapeo vacío.
+`oid` nunca lo es. Arreglado en un commit `fix:` aparte (visto bueno de la coordinadora): con
+`MCP__AUTH=jwt`, `MCP__CUSTOMER_CLAIM=oid` (o el del gateway) y el mapeo vacío, la configuración
+no carga y el servidor no arranca; `sub` no se comprueba, porque en local, Cognito y GCP sí es el
+cliente.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
