@@ -12,7 +12,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
 | 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; checkpointer de LangGraph en DynamoDB (`bc8fcf0`) |
-| 13.5 (en curso) | `3d19df7` | X-Ray Transaction Search en Terraform y collector de AWS probado contra la cuenta: trazas contadas span a span, contadores y alarma de coste corregidos, y coste por caso |
+| 13.5 (en curso) | `3d19df7`, `a8bbcec` | X-Ray Transaction Search en Terraform y collector de AWS probado contra la cuenta: trazas contadas span a span, contadores y alarma de coste corregidos, y coste por caso |
 
 ## Arquitectura
 
@@ -563,8 +563,21 @@ Con SIGTERM el collector vacía su lote; con SIGKILL pierde lo que tenga en memo
 | La alarma de coste sumaba el total por servicio y el desglose por agente | ❌ 0,0100 € con un gasto de 0,0050 € (el doble) | ✅ 0,0050 € con `FROM SCHEMA(..., "service.name")` |
 
 Lo primero se arregla con `cumulativetodelta` en `collector-aws.yaml` (Azure ya lo necesitó en la
-14 A.8). Con poco tráfico, la alarma de coste no habría saltado nunca. La consulta corregida está
-en Terraform; falta aplicarla y ver saltar la alarma.
+14 A.8). Con poco tráfico, la alarma de coste no habría saltado nunca.
+
+**La alarma de coste salta** (`genaipocs-dev-llm-cost-runaway`). Se aplica la consulta corregida con
+un presupuesto diario ficticio de 0,03 € (1 recurso cambiado) y se lanza una ronda de la demo:
+
+| Paso | Hora (UTC) | Resultado |
+|---|---|---|
+| Empieza la ronda | 21:55:17 | Umbral: 0,00094 € en 15 min (el triple del ritmo diario) |
+| Termina la ronda y se para el collector | 21:55:32 | ✅ Coste simulado en CloudWatch: 0,0045 € |
+| La alarma pasa de `OK` a `ALARM` | 21:56:13 | ✅ 56 s desde el inicio (Azure, 14 A.8: 4 min 25 s) |
+| La alarma publica en SNS | 21:56:13 | ✅ Publicado en `genaipocs-dev-alerts` |
+| Correo | — | ⚠️ No llega: la suscripción está sin confirmar (`PendingConfirmation`) |
+
+SNS no guarda los avisos para una suscripción sin confirmar: se pierden, y la alarma sigue diciendo
+que la acción se ha ejecutado bien. Al desplegar hay que confirmar el correo antes de fiarse de ella.
 
 **Contenido y dimensiones:**
 
