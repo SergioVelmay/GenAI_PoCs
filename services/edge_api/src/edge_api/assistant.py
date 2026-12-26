@@ -27,6 +27,7 @@ from genaipocs_core.application.retrieval import RetrievalRequest, RetrievalServ
 from genaipocs_core.application.telemetry import genai, get_telemetry
 from genaipocs_core.domain.admission import Caller, access_scope
 from genaipocs_core.ports import LLMTransientError
+from genaipocs_core.ports.retrieval import RetrievalStrategy
 
 type AnswerMode = Literal["extractive", "llm-extractive", "generative"]
 
@@ -86,6 +87,7 @@ class RagAssistant:
         mode: AnswerMode = "extractive",
         answerer: StreamingAnswerer | None = None,
         degrade_on_saturation: bool = True,
+        strategy: RetrievalStrategy = "hybrid",
     ) -> None:
         if mode == "generative" and answerer is None:
             raise ValueError("El modo generativo necesita un StreamingAnswerer (con modelo).")
@@ -93,12 +95,13 @@ class RagAssistant:
         self._mode = mode
         self._answerer = answerer
         self._degrade = degrade_on_saturation
+        self._strategy: RetrievalStrategy = strategy
         self.outcomes: Counter[str] = Counter()
 
     async def answer(self, question: str, caller: Caller) -> Answer:
         if self._mode == "generative":
             return await final_answer(self.stream(question, caller))
-        request = RetrievalRequest(question, scope=access_scope(caller.plan))
+        request = self._request(question, caller)
         try:
             return await self._retrieve(request, generate=self._mode == "llm-extractive")
         except LLMTransientError:
@@ -111,7 +114,7 @@ class RagAssistant:
             async for event in replay(await self.answer(question, caller)):
                 yield event
             return
-        request = RetrievalRequest(question, scope=access_scope(caller.plan))
+        request = self._request(question, caller)
         started = False
         try:
             async for part in self._answerer.stream(request):
@@ -130,6 +133,9 @@ class RagAssistant:
             return
         async for event in replay(fallback):
             yield event
+
+    def _request(self, question: str, caller: Caller) -> RetrievalRequest:
+        return RetrievalRequest(question, strategy=self._strategy, scope=access_scope(caller.plan))
 
     async def _retrieve(self, request: RetrievalRequest, *, generate: bool) -> Answer:
         response = await self._service.answer(request, generate=generate)
