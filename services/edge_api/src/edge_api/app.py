@@ -283,13 +283,20 @@ def with_cache(
 def build_assistant(service: RetrievalService, settings: Settings, edge: EdgeSettings) -> Assistant:
     """El RAG en proceso. En modo generativo, con el gateway completo (cuota, breaker, coste)."""
     degrade = edge.degrade_on_saturation
+    strategy = edge.retrieval_strategy
     if edge.answer_mode != "generative":
-        return RagAssistant(service, mode=edge.answer_mode, degrade_on_saturation=degrade)
+        return RagAssistant(
+            service, mode=edge.answer_mode, degrade_on_saturation=degrade, strategy=strategy
+        )
     from genaipocs_core.adapters.llm_factory import build_gateway
 
     answerer = StreamingAnswerer(service, build_gateway(settings))
     return RagAssistant(
-        service, mode="generative", answerer=answerer, degrade_on_saturation=degrade
+        service,
+        mode="generative",
+        answerer=answerer,
+        degrade_on_saturation=degrade,
+        strategy=strategy,
     )
 
 
