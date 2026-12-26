@@ -7,6 +7,7 @@ botocore. El camino real de AWS, contra el emulador, está en `test_case_review_
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,9 @@ from orchestrator.review_callbacks import (
     StepFunctionsCallback,
     WorkflowsCallback,
     notice_from_payload,
+    open_review_callback,
 )
+from orchestrator.settings import OrchestratorSettings
 
 CALLBACK = (
     "https://workflowexecutions.googleapis.com/v1/projects/genaipocs-dev/locations/europe-west4"
@@ -303,3 +306,40 @@ async def test_azure_without_the_role_is_an_error_not_a_finished_wait() -> None:
         callback = DurableDecideCallback(http, DECIDE_URL, None, token)
         with pytest.raises(httpx.HTTPStatusError):
             await callback.deliver(notice_from_payload(AZURE_NOTICE), DECISION)
+
+
+def _without_azure_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Como la imagen base, sin el extra azure: `import azure.identity` falla.
+    monkeypatch.setitem(sys.modules, "azure.identity", None)
+
+
+async def test_without_the_azure_extra_the_key_still_works(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _without_azure_identity(monkeypatch)
+    # Sin el .env de quien ejecuta los tests: solo lo que se pasa aquí.
+    settings = OrchestratorSettings(
+        _env_file=None,
+        review_azure_decide_url=DECIDE_URL,
+        review_azure_function_key=SecretStr("clave"),
+        review_azure_token_scope="",
+    )
+
+    async with open_review_callback("azure", settings) as callback:
+        assert isinstance(callback, DurableDecideCallback)
+
+
+async def test_without_the_azure_extra_the_token_fails_with_a_clear_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _without_azure_identity(monkeypatch)
+    settings = OrchestratorSettings(
+        _env_file=None,
+        review_azure_decide_url=DECIDE_URL,
+        review_azure_function_key=None,
+        review_azure_token_scope="api://genaipocs-case-review/.default",
+    )
+
+    with pytest.raises(RuntimeError, match="extra azure"):
+        async with open_review_callback("azure", settings):
+            pass

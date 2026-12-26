@@ -167,8 +167,16 @@ class DurableDecideCallback:
 
 def _azure_access_token(scope: str) -> TokenProvider:
     """Token de Entra ID para `decide` con las credenciales del entorno: la identidad gestionada
-    del orquestador en Azure o la CLI de quien opera en local (14 B.7)."""
-    from azure.identity import DefaultAzureCredential
+    del orquestador en Azure o la CLI de quien opera en local (14 B.7). Import tardío:
+    `azure-identity` solo viene con el extra `azure` (la imagen de la variante de Azure); sin él,
+    la clave de función sigue funcionando y solo falla, con un error claro, quien pide el token."""
+    try:
+        from azure.identity import DefaultAzureCredential
+    except ImportError as error:
+        raise RuntimeError(
+            "ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE necesita azure-identity: instala el extra "
+            "azure del orquestador (o usa la imagen azure-*)."
+        ) from error
 
     credential = DefaultAzureCredential()
 
