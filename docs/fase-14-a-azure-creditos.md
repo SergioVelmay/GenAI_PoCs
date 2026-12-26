@@ -1169,8 +1169,9 @@ guarda cada envío tal cual. El coste del edge aparecía así en `customMetrics`
 
 La alerta de coste hace `sum(valueSum)` en 15 minutos: habría contado el mismo total unas 60 veces
 (y la de errores mezclaba el pasado en la proporción). Con `cumulativetodelta` en el collector,
-cada envío lleva solo su incremento (0,0087 € y después 0). AWS y GCP no lo necesitan: sus
-exporters (EMF y Managed Prometheus) ya convierten.
+cada envío lleva solo su incremento (0,0087 € y después 0). GCP no lo necesita
+(Managed Prometheus trabaja con acumuladas). AWS sí, aunque entonces se creyó que no: `awsemf`
+convierte, pero descarta el primer valor de cada serie (medido en la 13.5).
 
 **Volumen de telemetría** (5 rondas de la demo: 5 casos asíncronos y 75 peticiones al edge):
 
