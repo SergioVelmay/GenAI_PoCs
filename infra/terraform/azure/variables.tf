@@ -644,6 +644,36 @@ variable "vector_db_client_cidr" {
   default     = ""
 }
 
+variable "vector_db_extra_client_cidrs" {
+  description = "14 B.8a: otras IPs de quien despliega (casa y móvil) con regla de firewall en PostgreSQL, además de vector_db_client_cidr."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.vector_db_extra_client_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "vector_db_extra_client_cidrs: IPs con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
+}
+
+variable "vector_db_vector_index" {
+  description = "14 B.8a: POSTGRES__VECTOR_INDEX del retrieval desplegado (hnsw de la migración o diskann de scripts/provision_vector_index.py)."
+  type        = string
+  default     = "diskann"
+  validation {
+    condition     = contains(["hnsw", "diskann"], var.vector_db_vector_index)
+    error_message = "vector_db_vector_index: hnsw o diskann."
+  }
+}
+
+variable "search_allowed_cidrs" {
+  description = "14 B.8a: IPs que llegan a AI Search por su endpoint público (quien despliega). Vacío = público sin lista (lo anterior); el retrieval de Container Apps entra por el private endpoint."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.search_allowed_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "search_allowed_cidrs: IPs con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
+}
+
 variable "vector_db_admin_principal_name" {
   description = "Pasada 4.P3: UPN (correo) de quien despliega; administrador de Entra ID del servidor y POSTGRES__USER mientras pruebas."
   type        = string

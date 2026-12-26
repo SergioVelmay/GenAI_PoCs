@@ -48,7 +48,8 @@ locals {
     { TELEMETRY__EXPORTER = local.collector_on ? "otlp" : "none" },
   ) : {}
 
-  container_apps = local.container_apps_on ? {
+  # Más rtvpg y rtvsrch (14 B.8a, private_data.tf) con PostgreSQL y AI Search encendidos.
+  container_apps = merge(local.container_apps_on ? {
     edge_api = {
       short = "edge"
       image = var.container_images.edge_api
@@ -72,7 +73,7 @@ locals {
       args  = []
       env   = {}
     }
-  } : {}
+  } : {}, local.private_retrieval_apps)
 }
 
 resource "azurerm_virtual_network" "apps" {

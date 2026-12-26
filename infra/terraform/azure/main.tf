@@ -93,6 +93,11 @@ resource "azurerm_search_service" "main" {
   # Solo RBAC: sin claves de administración ni de consulta.
   local_authentication_enabled = false
   tags                         = local.ephemeral_tags
+  # 14 B.8a: con lista, solo esas IPs por el endpoint público; el retrieval de Container Apps
+  # entra por el private endpoint (private_data.tf), que no pasa por esta lista. Los servicios de
+  # confianza de Azure (Foundry IQ, carril A) siguen entrando.
+  allowed_ips                = [for cidr in var.search_allowed_cidrs : trimsuffix(cidr, "/32")]
+  network_rule_bypass_option = length(var.search_allowed_cidrs) > 0 ? "AzureServices" : "None"
 
   # Identidad gestionada para que el indexer (carril A) lea Blob y llame a Azure OpenAI.
   # El tier Free no la admite: ahí el carril A tiene que usar claves.

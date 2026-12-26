@@ -312,6 +312,51 @@ export ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE=$(terraform -chdir=infra/terraform
 uv run python -m orchestrator.cases decide --notice aviso.json --approve --reviewer ops-ana
 ```
 
+### 14 B.8a · Retrieval desplegado contra PostgreSQL y AI Search, por private endpoints
+
+Sergio partió la 14 B.8 el 26-12-2026 (cambio del plan). La 14 B.8a es lo que la 14 A no midió: el
+servicio `retrieval` **desplegado** (imagen de GHCR, identidad gestionada, red privada) contra las
+tres bases de Azure, con el mismo golden. La 14 A midió las bases desde el portátil. La 14 B.8b
+llevará `ticketing_api`, los servidores MCP y el gateway a Container Apps (la imagen de
+`ticketing_api` la publica la coordinadora, PR #64), y AKS, si entra.
+
+- **Red** (`private_data.tf`): ni Flexible Server ni AI Search admiten service endpoint (Cosmos
+  sí, 14 B.5), y la salida del entorno no tiene IP fija. Sergio eligió **private endpoints**
+  frente a un NAT gateway con IP fija (~0,04 €/h y tráfico por Internet) o abrirlos a cualquier
+  servicio de Azure. Una subred `snet-data` (segundo /27 de la VNet, sin delegar) con un endpoint
+  por servicio y las zonas `privatelink.postgres.database.azure.com` y
+  `privatelink.search.windows.net` enlazadas a la VNet: desde dentro, el nombre público resuelve a
+  la IP privada. El endpoint está en `swedencentral` y AI Search en `francecentral`: un private
+  endpoint puede apuntar a otra región.
+- **Acceso público, solo para quien despliega**: reglas de PostgreSQL para las dos redes de Sergio
+  (`vector_db_extra_client_cidrs`) y `allowed_ips` de AI Search (`search_allowed_cidrs`, con
+  `AzureServices` para Foundry IQ y el carril A). Las migraciones, la indexación y las evals
+  salen del portátil.
+- **Un retrieval por backend**: `rtv` (Cosmos, 14 B.5), `rtvpg` (`pgvector` con DiskANN) y
+  `rtvsrch` (`azure_search`), con la misma imagen (`azure-sha-b7aad0e`, con el arreglo #61 de los
+  filtros) y los mismos embeddings.
+- **PostgreSQL sin contraseñas ni administradores de más**: la identidad de `rtvpg` entra con un
+  rol de solo lectura que crea `scripts/grant_postgres_principal.py` como administrador de Entra
+  (`pgaadauth_create_principal_with_oid` en la base `postgres` y `GRANT SELECT` en `genaipocs`).
+  Terraform no ejecuta SQL. AI Search: `Search Index Data Reader` para `rtvsrch`.
+- **Evals contra lo desplegado** (`rag_evals.deployed_eval`): el golden v2 por
+  `POST /search/<estrategia>` con las métricas de `retrieval_eval`. Un test compara el servicio
+  local por ASGI con el mismo servicio en proceso: si el contrato HTTP pierde un campo, las
+  métricas dejan de coincidir.
+
+```bash
+terraform -chdir=infra/terraform/azure plan -var-file=default.tfvars -out=b8a.tfplan   # leer; después, apply
+source .tmp/env_14b8a.sh   # POSTGRES__* de administrador, AZURE_SEARCH__*, broker local (ignorado por Git)
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
+uv run python scripts/provision_vector_index.py --index diskann --apply
+uv run python scripts/provision_search_index.py --apply
+INDEXER__EMBEDDINGS=azure INDEXER__VECTOR_STORE=pgvector uv run python -m indexer.worker   # y =azure_search
+uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
+uv run python scripts/grant_postgres_principal.py --role <rol> --object-id <oid> --apply    # output retrieval_pg_principal
+uv run python -m rag_evals.deployed_eval --cloud azure --target azure-cosmos=<url rtv> \
+  --target azure-pgvector=<url rtvpg> --target azure-search=<url rtvsrch>
+```
+
 ## 2. Resultados
 
 ### 14 B.1 (medido el 19-12-2026)

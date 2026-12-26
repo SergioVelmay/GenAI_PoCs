@@ -32,6 +32,9 @@ search_location = "francecentral" # swedencentral no admite servicios nuevos de 
 # Efímero: true al empezar una sesión de trabajo y false al terminar (se cobra por hora).
 # Al recrearlo: provision_search_index.py --apply y reindexar (ver docs/pendientes-cloud.md).
 search_enabled = false
+# 14 B.8a: con lista, AI Search solo admite esas IPs por su endpoint público (el retrieval de
+# Container Apps entra por el private endpoint). Vacío = público sin lista.
+# search_allowed_cidrs = ["203.0.113.7/32", "198.51.100.9/32"]
 
 # Fase 2: Foundry (cuenta AI Services + proyecto + despliegues). Sin coste fijo, pago por token.
 foundry_enabled        = true
@@ -119,6 +122,9 @@ vector_db_enabled              = false
 vector_db_client_cidr          = "" # Tu IP pública /32
 vector_db_admin_principal_name = "" # Tu UPN (correo de Entra ID)
 vector_db_location             = "" # Vacío = la del grupo; otra si no hay capacidad (14 A.5)
+# 14 B.8a: otras redes tuyas con regla de firewall, y el índice ANN del retrieval desplegado.
+# vector_db_extra_client_cidrs = ["198.51.100.9/32"]
+# vector_db_vector_index       = "diskann"
 
 # Pasada 4.P5: Cosmos DB for NoSQL serverless (pago por RU), solo Entra ID, con el contenedor de
 # CosmosRetrieval. Output cosmos.
