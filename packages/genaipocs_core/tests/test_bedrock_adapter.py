@@ -48,6 +48,50 @@ def _client() -> BedrockRuntimeClient:
     )
 
 
+async def test_models_without_prompt_caching_get_no_cache_point() -> None:
+    """13.4, medido: gpt-oss-120b (juez del plan Free) rechaza `cachePoint` con
+    AccessDeniedException; el adaptador no lo envía, en el sistema ni en los mensajes."""
+    client = _client()
+    stubber = Stubber(client)
+    stubber.add_response(
+        "converse",
+        _response([{"text": "ok"}]),
+        {
+            "modelId": "openai.gpt-oss-120b-1:0",
+            "system": [{"text": "Rúbrica del juez"}],
+            "messages": [{"role": "user", "content": [{"text": "Respuesta a juzgar"}]}],
+            "inferenceConfig": {"temperature": 0.0, "maxTokens": 100},
+        },
+    )
+
+    with stubber:
+        await BedrockConverseLLM(client, "openai.gpt-oss-120b-1:0").complete(
+            [
+                ChatMessage(Role.SYSTEM, "Rúbrica del juez", cache_checkpoint=True),
+                ChatMessage(Role.USER, "Respuesta a juzgar", cache_checkpoint=True),
+            ],
+            max_tokens=100,
+        )
+    stubber.assert_no_pending_responses()
+
+
+@pytest.mark.parametrize(
+    ("model_id", "cached"),
+    [
+        ("amazon.nova-lite-v1:0", True),
+        ("eu.amazon.nova-2-lite-v1:0", True),
+        ("global.amazon.nova-2-lite-v1:0", True),
+        ("anthropic.claude-haiku-5-5", True),
+        ("eu.anthropic.claude-haiku-5-5", True),
+        ("global.anthropic.claude-sonnet-5-5", True),
+        ("openai.gpt-oss-120b-1:0", False),
+        ("qwen.qwen3-235b-a22b-2507-v1:0", False),
+    ],
+)
+def test_prompt_caching_only_for_claude_and_nova(model_id: str, cached: bool) -> None:
+    assert BedrockConverseLLM(_client(), model_id)._prompt_cache is cached
+
+
 async def test_inserts_cache_point_and_normalizes_usage() -> None:
     client = _client()
     stubber = Stubber(client)

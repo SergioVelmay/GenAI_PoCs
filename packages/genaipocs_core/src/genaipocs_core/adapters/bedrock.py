@@ -69,6 +69,10 @@ _NO_FORCED_TOOLS = re.compile(
     r"anthropic\.claude-(?:sonnet|opus)-5-[5-9]|anthropic\.claude-(?:fable|mythos)-5-[1-9]"
 )
 
+# Prompt caching en Bedrock (13.4): solo Claude y Nova lo admiten. Con otro modelo (gpt-oss, el
+# juez del plan Free) un `cachePoint` da AccessDeniedException, así que no se envía.
+_PROMPT_CACHE = re.compile(r"anthropic\.claude|amazon\.nova")
+
 _TRANSIENT_CODES = frozenset(
     {
         "serviceunavailableexception",
@@ -105,7 +109,7 @@ def _tool_input(arguments: str) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _content(message: ChatMessage) -> list[ContentBlockTypeDef]:
+def _content(message: ChatMessage, *, cache: bool = True) -> list[ContentBlockTypeDef]:
     content: list[ContentBlockTypeDef] = []
     if message.role is Role.TOOL:
         if message.tool_call_id is None:
@@ -125,7 +129,7 @@ def _content(message: ChatMessage) -> list[ContentBlockTypeDef]:
         {"toolUse": {"toolUseId": c.id, "name": c.name, "input": _tool_input(c.arguments)}}
         for c in message.tool_calls
     )
-    if message.cache_checkpoint:
+    if message.cache_checkpoint and cache:
         content.append({"cachePoint": {"type": "default"}})
     return content
 
@@ -179,6 +183,7 @@ class BedrockConverseLLM:
             "native" if self._no_forced_tools else structured_mode
         )
         self._thinking_off = bool(_THINKING_OFF.search(model_id))
+        self._prompt_cache = bool(_PROMPT_CACHE.search(model_id))
 
     @classmethod
     def from_settings(
@@ -211,7 +216,7 @@ class BedrockConverseLLM:
         for message in messages:
             if message.role is Role.SYSTEM:
                 system.append({"text": message.content})
-                if message.cache_checkpoint:
+                if message.cache_checkpoint and self._prompt_cache:
                     system.append({"cachePoint": {"type": "default"}})
                 continue
             # Los resultados de tools viajan en un turno `user` y Converse exige alternar roles:
@@ -219,7 +224,7 @@ class BedrockConverseLLM:
             role: Literal["user", "assistant"] = (
                 "assistant" if message.role is Role.ASSISTANT else "user"
             )
-            content = _content(message)
+            content = _content(message, cache=self._prompt_cache)
             if conversation and conversation[-1]["role"] == role:
                 conversation[-1] = {
                     "role": role,
