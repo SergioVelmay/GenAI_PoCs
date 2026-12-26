@@ -150,3 +150,8 @@ log_retention_days    = 30
 vector_db_enabled      = false
 vector_db_subscription = "STANDARD"
 vector_db_client_cidr  = "" # Tu IP pública /32
+
+# Servicios en Cloud Run (15.4): imágenes `gcp-` de GHCR fijadas por digest. Escala a cero (0 € en
+# reposo). El digest sale de la CI de main (publish-images) o de `docker buildx imagetools inspect`.
+# retrieval_enabled = true
+# retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:<digest>"

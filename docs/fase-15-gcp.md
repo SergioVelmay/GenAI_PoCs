@@ -9,7 +9,7 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 |---|---|---|
 | 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
 | 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
-| 15.3 | `2e6e232` | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
+| 15.3 | `2e6e232`, `66d27fc` (PR #57) | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
 | 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
 | 15.6+ | | Capa efímera por sesiones: AlloyDB/Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
@@ -330,6 +330,48 @@ la misma región (15.4) se vuelve a medir antes de cambiar nada.
 | Lecturas por búsqueda | 5 documentos + 1 por cada 100 entradas del índice recorridas (2 con ~130 chunks) | 50 000 (~7 000 búsquedas) | 0 € |
 | Almacenamiento | Documentos y ~4 700 entradas con vector: decenas de MB (se mira en la consola) | 1 GiB | 0 € |
 | Embeddings de Gemini | ~131 textos de ~100 palabras | Sin capa gratuita | < 0,01 € |
+
+## 15.4 · Servicios en Cloud Run
+
+Los servicios de la aplicación pasan a Cloud Run con las mismas imágenes que Azure y AWS: las de
+GHCR que publica la CI al fusionar en `main`, variante `gcp-`, firmadas con cosign y **fijadas por
+digest**. Se empieza por el retrieval sobre Firestore (15.3): es el que da sentido a la base
+vectorial y donde se vuelve a medir la latencia con dos ACL desde la misma región.
+
+| Pieza | Azure (14 B) | AWS (13) | GCP (15.4) |
+|---|---|---|---|
+| Cómputo con escala a cero | Container Apps | ECS Fargate / App Runner | Cloud Run (`cpu_idle`) |
+| Imagen | GHCR por digest | GHCR (ECR donde se exige) | GHCR por digest, sin registro propio |
+| Identidad | Managed Identity | Rol de tarea | Cuenta de servicio `genaipocs-dev-app` |
+| Telemetría | Sidecar del collector | Sidecar ADOT | Sidecar del collector (`collector-gcp.yaml`) |
+| Quién puede llamar | Entra ID | IAM / SigV4 | `roles/run.invoker` (ID token de Google) |
+
+**Imágenes: GHCR directo, sin repositorio remoto** (criterio de la coordinación para las tres
+nubes, 26-12-2026). Cloud Run admite imágenes públicas de GHCR y las guarda en caché hasta 1 h;
+Google recomienda un repositorio remoto de Artifact Registry por disponibilidad, pero en un
+laboratorio pesan más su almacenamiento y su limpieza. Solo hay registro propio donde el servicio
+lo exige (ECR para Lambda con contenedor y AgentCore en la 13). Como la `gcp-sha-07dc61c` (20-12)
+no llevaba el adaptador de Firestore, su código se adelantó a `main` en la PR #57 para que la CI
+publicara una imagen que lo lleve.
+
+| Decisión | Por qué |
+|---|---|
+| Digest obligatorio (`retrieval_image` lo valida) | Una etiqueta se mueve; el digest es lo que firmó la CI y lo que se probó |
+| Collector como sidecar con la configuración en una variable (`--config=env:`) | Sin Secret Manager ni imagen propia: el mismo `infra/otel/collector-gcp.yaml` de la 11.G1 |
+| Observabilidad desde el primer cómputo | La primera petición ya deja traza en Cloud Trace y métricas en Managed Prometheus |
+| `cpu_idle` y escala a cero, máximo 2 instancias | 0 € en reposo (capa base); el tope limita el coste de un bucle |
+| Ingress público con IAM | Sin `roles/run.invoker` (o `run.routes.invoke`), 403 antes del contenedor; VPC y `INTERNAL_ONLY` cuando haya algo que proteger dentro |
+| Precondición: Firestore activo | El retrieval no arranca sin su base; falla el `plan`, no la primera petición |
+
+Límite conocido: con `cpu_idle`, el collector también se queda sin CPU entre peticiones, así que
+lo que tenga en cola sale con la siguiente petición o al apagarse la instancia.
+
+### Resultados en local (medido el 26-12-2026)
+
+| Comprobación | Resultado | |
+|---|---|---|
+| `terraform test` de los servicios | 6 en verde: apagado por defecto, sin imagen no hay servicio, etiqueta sin digest rechazada, sin Firestore falla, escala a cero con Firestore y Gemini en `eu`, sidecar con observabilidad | ✅ |
+| Collector 0.167.0 con la configuración por variable (`validate --config=env:`) | Válida; control con un receptor inexistente: falla | ✅ |
 
 ## Verificación previa (19-12-2026)
 

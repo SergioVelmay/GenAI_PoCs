@@ -828,3 +828,39 @@ variable "vector_db_client_cidr" {
   type        = string
   default     = ""
 }
+
+# ---------- Servicios en Cloud Run (15.4) ----------
+
+variable "retrieval_enabled" {
+  description = "Retrieval en Cloud Run sobre Firestore (15.4). Escala a cero: 0 € en reposo."
+  type        = bool
+  default     = false
+}
+
+variable "retrieval_image" {
+  description = "Imagen del retrieval: ghcr.io/<owner>/genaipocs-retrieval@sha256:<digest> (variante gcp-). Vacío = sin servicio."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.retrieval_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-retrieval(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.retrieval_image))
+    error_message = "retrieval_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "collector_image" {
+  description = "Imagen del collector de OpenTelemetry (contrib) para el sidecar, fijada por digest."
+  type        = string
+  default     = "otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+}
+
+variable "services_max_instances" {
+  description = "Máximo de instancias por servicio de Cloud Run (tope de coste y de concurrencia)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.services_max_instances >= 1 && var.services_max_instances <= 10
+    error_message = "services_max_instances va de 1 a 10."
+  }
+}
