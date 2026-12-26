@@ -185,3 +185,26 @@ async def test_cosmos_store_is_built_without_network() -> None:
         assert cloud_ledger_index("knowledge", "cosmos") == "knowledge@cosmos"
     finally:
         await store.close()
+
+
+async def test_firestore_store_is_built_without_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """15.3: `INDEXER__VECTOR_STORE=gcp_firestore` sin red al construir (credenciales anónimas)
+    y con su propio registro en el ledger (`<índice>@gcp_firestore`)."""
+    from google.auth.credentials import AnonymousCredentials
+
+    from genaipocs_core.adapters import gcp_auth
+    from genaipocs_core.adapters.gcp_firestore import FirestoreVectorStore
+    from genaipocs_core.config import GcpSettings, Settings
+    from indexer.bootstrap import build_cloud_store, cloud_ledger_index
+    from indexer.settings import IndexerSettings
+
+    anonymous = AnonymousCredentials()  # type: ignore[no-untyped-call]
+    monkeypatch.setattr(gcp_auth, "gcp_credentials", lambda _: anonymous)
+    settings = Settings(_env_file=None, gcp=GcpSettings(project="genaipocs-dev"))
+    config = IndexerSettings(_env_file=None, vector_store="gcp_firestore")
+    store = build_cloud_store(settings, config)
+    assert isinstance(store, FirestoreVectorStore)
+    try:
+        assert cloud_ledger_index("knowledge", "gcp_firestore") == "knowledge@gcp_firestore"
+    finally:
+        await store.close()

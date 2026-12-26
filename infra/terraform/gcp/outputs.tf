@@ -245,3 +245,11 @@ output "sweeper" {
     apply           = var.sweeper_apply
   } : null
 }
+
+output "firestore" {
+  description = "Base y colección de Firestore (15.3): GCP_FIRESTORE__DATABASE y GCP_FIRESTORE__COLLECTION."
+  value = var.firestore_enabled ? {
+    database   = google_firestore_database.default[0].name
+    collection = local.firestore_collection
+  } : null
+}
