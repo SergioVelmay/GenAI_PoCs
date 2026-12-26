@@ -185,6 +185,7 @@ la imagen en un Artifact Registry propio. Se descartó `google_cloud_run_v2_serv
 |---|---|
 | Función, identidades, Scheduler y suscripción | `infra/terraform/gcp/sweeper.tf` |
 | Entrada de la función (`sweeper = function_entry`) | `services/cloud_sweeper/gcp/main.py` y `requirements.txt` |
+| Módulos del zip: núcleo común + `gcp.py` + `gcp_http.py`, sin el código de otras nubes (`sweeper_modules`) | `infra/terraform/gcp/sweeper.tf` y `services/cloud_sweeper/tests/test_sweeper_gcp_zip.py` |
 | Tests (desactivado por defecto, mínimo privilegio, simulacro) | `infra/terraform/gcp/tests/sweeper.tftest.hcl` |
 
 ### Resultados en la nube (medido el 20-12-2026)
@@ -218,6 +219,7 @@ Conclusiones:
 | Aviso simulado de la fase al 95 % (10,5 de 11 EUR) | 200: `budget_exceeded: true`, `spend_ratio: 0.9545`, nada efímero que borrar | ✅ |
 | Aviso simulado del presupuesto mensual | 204, sin barrer | ✅ |
 | Resumen en Cloud Logging | `sweeper: {"apply": false, ..., "reasons": {"base": 39}, ...}` | ✅ |
+| Redespliegue con el zip mínimo (26-12-2026): `plan` de 1 alta, 1 cambio y 1 sustitución (solo el objeto del zip) | Build en 28,1 s; `/run` 200 en 3,5 s con 40 recursos `base` y el resumen en Cloud Logging | ✅ |
 
 **Coste**
 
