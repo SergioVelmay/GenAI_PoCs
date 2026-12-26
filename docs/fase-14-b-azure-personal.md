@@ -511,6 +511,7 @@ got system`. azurerm 5.x cambió el valor; corregido en `queue_workers.tf`.
 | Caso sin decidir | `review_sla_seconds = 120` | 120 s | `sla_expired` en `case.reviews` | ✅ |
 | Colas tras la prueba | `case.outcomes`, `case.review_requests` y `case.reviews` | — | 0 activos y 0 en las DLQ | ✅ |
 | Barrido desde el zip nuevo | Disparo manual (`POST /admin/functions/sweep`) | — | 17 de la base, 4 efímeros vigentes (los de la revisión), nada que borrar | ✅ |
+| Limpieza al cerrar la sesión (`case_review_enabled = false`) | Function App, plan, Storage, identidad, 8 roles y las 3 colas | 67 s | `15 destroyed`; `plan` sin altas ni bajas y barrido sin efímeros | ✅ |
 
 Frente a la 14 A (cuatro despliegues de la revisión hasta indexar sus funciones), los dos zips
 se indexaron al primer intento. Límite de `--smoke`: usa `get_functions()` de `azure-functions`,
