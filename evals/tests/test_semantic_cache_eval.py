@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
@@ -9,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from genaipocs_core.adapters.memory import HashingEmbedding
+from genaipocs_core.domain.semantic_cache import CALIBRATED_THRESHOLDS
+from rag_evals.retrieval_eval import REPORTS_DIR
 from rag_evals.semantic_cache import (
     DATASET_PATH,
     SweepPoint,
@@ -25,6 +28,15 @@ from rag_evals.semantic_cache import (
 
 def point(threshold: float, hits: int, false_hits: int) -> SweepPoint:
     return SweepPoint(threshold, True, hits, 10, false_hits, 0, 0, ())
+
+
+@pytest.mark.parametrize(("backend", "cloud"), [("azure", "azure"), ("gcp", "gcp")])
+def test_cloud_threshold_is_the_one_measured_in_its_report(backend: str, cloud: str) -> None:
+    """El umbral del código sale del informe publicado: no se cambia uno sin repetir el otro."""
+    report = json.loads((REPORTS_DIR / cloud / "semantic-cache.json").read_text(encoding="utf-8"))
+    assert report["embeddings"] == backend
+    assert report["recommended"]["false_hits"] == 0
+    assert report["recommended"]["threshold"] == CALIBRATED_THRESHOLDS[backend]
 
 
 def test_dataset_covers_every_kind_of_risk() -> None:

@@ -20,12 +20,21 @@ pytestmark = pytest.mark.integration
 
 RULE = RateLimitRule("user_public", 10, 60.0)
 
+# Estos tests comprueban atomicidad y paridad, no latencia: con el timeout de producción (0,25 s),
+# 50 conexiones nuevas a la vez en un runner lento de la CI daban `Timeout connecting to server`
+# de forma intermitente (13 y 15, diciembre de 2026). El fallo rápido se prueba aparte.
+TEST_TIMEOUT_SECONDS = 2.0
+
+
+def _patient(settings: ScaleRedisSettings) -> ScaleRedisSettings:
+    return settings.model_copy(update={"timeout_seconds": TEST_TIMEOUT_SECONDS})
+
 
 @pytest.fixture
 async def limiter(scale_redis: ScaleRedisSettings) -> AsyncIterator[RedisRateLimiter]:
     # Prefijo único por test: no se pisan entre ejecuciones ni hay que limpiar (todo caduca).
     instance = RedisRateLimiter.from_settings(
-        scale_redis, key_prefix=f"{{test-{uuid.uuid4().hex[:8]}}}"
+        _patient(scale_redis), key_prefix=f"{{test-{uuid.uuid4().hex[:8]}}}"
     )
     try:
         yield instance
@@ -36,7 +45,9 @@ async def limiter(scale_redis: ScaleRedisSettings) -> AsyncIterator[RedisRateLim
 async def test_concurrent_replicas_never_grant_more_than_the_limit(
     limiter: RedisRateLimiter, scale_redis: ScaleRedisSettings
 ) -> None:
-    other_replica = RedisRateLimiter.from_settings(scale_redis, key_prefix=limiter._prefix)
+    other_replica = RedisRateLimiter.from_settings(
+        _patient(scale_redis), key_prefix=limiter._prefix
+    )
     request = [RateLimitRequest("user:ana", RULE)]
     try:
         decisions = await asyncio.gather(

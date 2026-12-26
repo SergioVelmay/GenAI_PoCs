@@ -248,7 +248,8 @@ jobs:
 
   services-images:
     # edge_api y retrieval como contenedores (checkpoint S→13): la imagen construye, arranca con el
-    # corpus sintético montado (no va dentro) y responde sin LLM ni coste.
+    # corpus sintético montado (no va dentro) y responde sin LLM ni coste. ticketing_api (14 B.8b):
+    # arranca y responde al /health sin base de datos (el motor conecta en la primera consulta).
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -262,6 +263,7 @@ jobs:
 
       - run: docker build -f services/retrieval/Dockerfile -t genaipocs-retrieval:ci .
       - run: docker build -f services/edge_api/Dockerfile -t genaipocs-edge-api:ci .
+      - run: docker build -f services/ticketing_api/Dockerfile -t genaipocs-ticketing-api:ci .
 
       - name: Smoke test de retrieval (health con el corpus cargado)
         run: |
@@ -282,8 +284,14 @@ jobs:
             || { cat /tmp/ask.json; docker logs edge; exit 1; }
           cat /tmp/ask.json
 
+      - name: Smoke test de ticketing_api (health, sin base de datos)
+        run: |
+          docker run -d --name ticketing -p 127.0.0.1:8300:8000 genaipocs-ticketing-api:ci
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8300/health && exit 0; sleep 1; done
+          docker logs ticketing; exit 1
+
   images-multiarch:
-    # Las cuatro imágenes de publish-images para linux/amd64 y linux/arm64, sin publicar: un fallo
+    # Las imágenes de publish-images para linux/amd64 y linux/arm64, sin publicar: un fallo
     # de ARM (una dependencia sin wheel, p. ej.) se ve en la PR y no al llegar a main. Deja la caché
     # de BuildKit que publish-images reutiliza en main.
     runs-on: ubuntu-26.04
@@ -299,6 +307,8 @@ jobs:
             dockerfile: services/mcp_servers/Dockerfile
           - image: genaipocs-agents
             dockerfile: services/orchestrator/Dockerfile
+          - image: genaipocs-ticketing-api
+            dockerfile: services/ticketing_api/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -329,7 +339,7 @@ jobs:
         run: |
           set -euo pipefail
           declare -A SDK=([azure]=azure-cosmos [aws]=boto3 [gcp]=google-genai)
-          for svc in edge-api retrieval mcp-servers orchestrator; do
+          for svc in edge-api retrieval mcp-servers orchestrator ticketing-api; do
             for cloud in azure aws gcp; do
               uv export --frozen --no-dev --no-emit-workspace --no-hashes \
                 --package "$svc" --extra "$cloud" -o /tmp/req.txt > /dev/null
@@ -569,7 +579,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [edge_api, retrieval, mcp_servers, orchestrator]
+        service: [edge_api, retrieval, mcp_servers, orchestrator, ticketing_api]
         cloud: ["", azure, aws, gcp]
         include:
           - service: edge_api
@@ -580,6 +590,8 @@ jobs:
             image: genaipocs-mcp-servers
           - service: orchestrator
             image: genaipocs-agents
+          - service: ticketing_api
+            image: genaipocs-ticketing-api
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

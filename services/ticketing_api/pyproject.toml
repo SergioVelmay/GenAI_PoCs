@@ -9,6 +9,11 @@ dependencies = [
     "uvicorn[standard]>=0.32",
 ]
 
+[project.optional-dependencies]
+azure = ["genaipocs-core[azure]"]
+aws = ["genaipocs-core[aws]"]
+gcp = ["genaipocs-core[gcp]"]
+
 [tool.uv.sources]
 genaipocs-core = { workspace = true }
 
