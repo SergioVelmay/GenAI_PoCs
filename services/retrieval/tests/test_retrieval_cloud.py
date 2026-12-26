@@ -88,6 +88,8 @@ def test_defaults_are_local_only() -> None:
         {"backend": "bogus"},
         {"backend": "pgvector", "semantic_ranker": True},
         {"backend": "cosmos", "semantic_ranker": True},
+        {"backend": "s3_vectors"},
+        {"backend": "s3_vectors", "embeddings": "bedrock", "semantic_ranker": True},
     ],
 )
 def test_incoherent_compositions_fail_at_startup(values: dict[str, Any]) -> None:
@@ -451,3 +453,17 @@ async def test_firestore_composition_builds_without_network() -> None:
 async def test_firestore_without_project_fails_fast() -> None:
     with pytest.raises(ValueError, match="GCP__PROJECT"):
         await build_cloud_parts(config(backend="gcp_firestore", embeddings="gcp"), cloud_settings())
+
+
+async def test_s3_vectors_composition_builds_without_network() -> None:
+    """13.4: S3 Vectors + Titan (carril B de AWS), sin llamar a la red; solo modo vector."""
+    from genaipocs_core.adapters.s3_vectors import S3VectorsRetrieval
+
+    retrieval_config = config(backend="s3_vectors", embeddings="bedrock")
+    assert retrieval_config.uses_cloud
+    parts = await build_cloud_parts(retrieval_config, cloud_settings())
+    try:
+        assert isinstance(parts.backend, S3VectorsRetrieval)
+        assert parts.components["backend"] == "s3_vectors:bedrock"
+    finally:
+        await parts.aclose()

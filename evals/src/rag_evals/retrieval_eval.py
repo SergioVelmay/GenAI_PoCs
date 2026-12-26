@@ -11,6 +11,9 @@ La misma comparativa en la nube (14 A.5), contra el índice que ya cargó el ind
 borra nada) y con los embeddings de esa ingesta:
     uv run python -m rag_evals.retrieval_eval --engine azure-pgvector --engine azure-cosmos
     → evals/reports/azure/retrieval-databases-<índice>.{md,json} (POSTGRES__VECTOR_INDEX)
+
+Carril B de AWS (13.4): índice `knowledge` de S3 Vectors con Titan, solo vector (coste):
+    uv run python -m rag_evals.retrieval_eval --engine aws → evals/reports/aws/retrieval.{md,json}
 """
 
 import argparse
@@ -61,6 +64,7 @@ Engine = Literal[
     "azure-cosmos",
     "aws-pgvector",
     "gcp-pgvector",
+    "aws",
 ]
 type Cloud = Literal["azure", "aws", "gcp"]
 LOCAL_ENGINES: tuple[Engine, ...] = ("native", "llamaindex")
@@ -77,6 +81,7 @@ ENGINE_CLOUD: dict[Engine, Cloud] = {
     "azure-cosmos": "azure",
     "aws-pgvector": "aws",
     "gcp-pgvector": "gcp",
+    "aws": "aws",
 }
 CLOUD_ENGINES: tuple[Engine, ...] = tuple(ENGINE_CLOUD)
 # Bases de datos gestionadas (14 A.5): el índice `knowledge` que cargó el indexer con los
@@ -116,6 +121,8 @@ ENGINE_STRATEGIES: dict[Engine, tuple[RetrievalStrategy, ...]] = {
     "gcp-pgvector": ("bm25", "vector", "hybrid", "rerank", "parent-child"),
     # Cosmos DB de verdad: BM25 (`FullTextScore`), DiskANN y RRF (`RANK RRF`).
     "azure-cosmos": ("bm25", "vector", "hybrid"),
+    # Índice `knowledge` del carril B en S3 Vectors (13.4): solo vector, ACL en el filtro.
+    "aws": ("vector",),
 }
 # Estrategias que planifican la consulta con un LLM (fase 4): solo en la nube y con
 # `--budget-eur`, sobre la busqueda hibrida de cada motor en la nube.
@@ -368,6 +375,10 @@ def cloud_settings(corpus: Path, engine: Engine) -> RetrievalSettings:
                 "backend": CLOUD_DATABASE_ENGINES[engine],
                 "embeddings": CLOUD_EMBEDDING_BACKEND[ENGINE_CLOUD[engine]],
             }
+        )
+    if engine == "aws":
+        return local_settings(corpus).model_copy(
+            update={"backend": "s3_vectors", "embeddings": "bedrock"}
         )
     if ENGINE_CLOUD[engine] == "gcp":
         return local_settings(corpus).model_copy(

@@ -142,6 +142,22 @@ def test_gcp_engines_compose_agent_retrieval_and_ranking() -> None:
     assert cloud_settings(CORPUS_PATH, "azure").backend == "azure_search"
 
 
+def test_aws_engine_queries_the_s3_vectors_index_of_lane_b() -> None:
+    """13.4: el índice `knowledge` del indexer en S3 Vectors, con Titan; solo vector. Motor de
+    nube: solo con `--engine aws`, nunca en los gates de la CI."""
+    from rag_evals.retrieval_eval import CLOUD_ENGINES, ENGINE_STRATEGIES, LOCAL_ENGINES
+
+    config = cloud_settings(CORPUS_PATH, "aws")
+    assert (config.backend, config.embeddings, config.semantic_ranker) == (
+        "s3_vectors",
+        "bedrock",
+        False,
+    )
+    assert ENGINE_STRATEGIES["aws"] == ("vector",)
+    assert "aws" in CLOUD_ENGINES and "aws" not in LOCAL_ENGINES
+    assert engines_cloud(["native", "aws"]) == "aws"
+
+
 def test_one_run_one_cloud_and_its_own_reports_dir() -> None:
     assert engines_cloud(["native", "llamaindex"]) is None
     assert engines_cloud(["native", "gcp", "gcp-semantic"]) == "gcp"

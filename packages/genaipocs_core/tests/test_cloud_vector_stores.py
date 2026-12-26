@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Sequence
 from typing import Any
 
 import boto3
@@ -21,7 +22,9 @@ from genaipocs_core.adapters.azure_search import (
     to_document,
 )
 from genaipocs_core.adapters.cloud_embeddings import AzureOpenAIEmbedding, BedrockTitanEmbedding
-from genaipocs_core.adapters.s3_vectors import S3VectorStore, s3_filter
+from genaipocs_core.adapters.s3_vectors import S3VectorsRetrieval, S3VectorStore, s3_filter
+from genaipocs_core.application.retrieval import RetrievalUnavailableError
+from genaipocs_core.domain.retrieval import AccessScope
 from genaipocs_core.ports import VectorRecord
 
 RECORD = VectorRecord(
@@ -222,3 +225,131 @@ async def test_s3_vectors_store_puts_text_as_metadata_and_converts_distance() ->
     assert hits[0].record.text == RECORD.text
     assert "text" not in hits[0].record.metadata
     stubber.assert_no_pending_responses()
+
+
+class _FixedEmbedding:
+    dimensions = 3
+
+    async def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        return [[0.1, 0.2, 0.3] for _ in texts]
+
+    async def embed_query(self, text: str) -> list[float]:
+        return [0.1, 0.2, 0.3]
+
+
+def _s3vectors_client() -> Any:
+    return boto3.client(
+        "s3vectors", region_name="eu-north-1", aws_access_key_id="x", aws_secret_access_key="x"
+    )
+
+
+def _retrieval(client: Any) -> S3VectorsRetrieval:
+    return S3VectorsRetrieval(
+        client, bucket="bucket", index="knowledge", embeddings=_FixedEmbedding()
+    )
+
+
+def _hit(key: str, acl: str) -> dict[str, Any]:
+    return {"key": key, "distance": 0.2, "metadata": {"acl": acl, "text": f"texto {key}"}}
+
+
+async def test_s3_vectors_retrieval_puts_the_acl_in_the_query_filter() -> None:
+    """13.4: la ACL viaja en el filtro de QueryVectors; un usuario solo `public` no puede recibir
+    chunks de `partners` ni de `internal`, porque S3 Vectors ni siquiera los considera."""
+    client = _s3vectors_client()
+    stubber = Stubber(client)
+    stubber.add_response(
+        "query_vectors",
+        {"vectors": [_hit("c1", "public")], "distanceMetric": "cosine"},
+        {
+            "vectorBucketName": "bucket",
+            "indexName": "knowledge",
+            "queryVector": {"float32": [0.1, 0.2, 0.3]},
+            "topK": 5,
+            "filter": {"$and": [{"language": {"$eq": "en"}}, {"acl": {"$in": ["public"]}}]},
+            "returnMetadata": True,
+            "returnDistance": True,
+        },
+    )
+
+    with stubber:
+        hits = await _retrieval(client).search(
+            "refund",
+            mode="vector",
+            top_k=5,
+            filters={"language": "en"},
+            scope=AccessScope(allowed_acls=("public",)),
+        )
+
+    assert [(h.record.id, h.record.metadata["acl"]) for h in hits] == [("c1", "public")]
+    assert hits[0].score == pytest.approx(0.8)
+    stubber.assert_no_pending_responses()
+
+
+async def test_s3_vectors_retrieval_without_filters_still_scopes_by_acl() -> None:
+    client = _s3vectors_client()
+    stubber = Stubber(client)
+    stubber.add_response(
+        "query_vectors",
+        {"vectors": [], "distanceMetric": "cosine"},
+        {
+            "vectorBucketName": "bucket",
+            "indexName": "knowledge",
+            "queryVector": {"float32": [0.1, 0.2, 0.3]},
+            "topK": 3,
+            "filter": {"acl": {"$in": ["partners", "public"]}},
+            "returnMetadata": True,
+            "returnDistance": True,
+        },
+    )
+
+    with stubber:
+        hits = await _retrieval(client).search(
+            "refund",
+            mode="vector",
+            top_k=3,
+            filters={},
+            scope=AccessScope(allowed_acls=("public", "partners", "public")),
+        )
+
+    assert hits == []
+    stubber.assert_no_pending_responses()
+
+
+async def test_s3_vectors_retrieval_rejects_what_it_cannot_do_without_calling() -> None:
+    retrieval = _retrieval(_s3vectors_client())  # sin respuestas: cualquier llamada fallaría
+    scope = AccessScope(allowed_acls=("public",))
+
+    with pytest.raises(RetrievalUnavailableError, match="solo vector"):
+        await retrieval.search("refund", mode="bm25", top_k=5, filters={}, scope=scope)
+    with pytest.raises(ValueError, match="la ACL pertenece al servidor"):
+        await retrieval.search("refund", mode="vector", top_k=5, filters={"acl": "x"}, scope=scope)
+    with pytest.raises(ValueError, match="top_k"):
+        await retrieval.search("refund", mode="vector", top_k=101, filters={}, scope=scope)
+    assert (
+        await retrieval.search(
+            "refund", mode="vector", top_k=5, filters={}, scope=AccessScope(allowed_acls=())
+        )
+        == []
+    )
+
+
+async def test_s3_vectors_retrieval_get_hides_chunks_outside_the_scope() -> None:
+    client = _s3vectors_client()
+    stubber = Stubber(client)
+    expected = {
+        "vectorBucketName": "bucket",
+        "indexName": "knowledge",
+        "keys": ["c9"],
+        "returnMetadata": True,
+    }
+    response = {"vectors": [{"key": "c9", "metadata": {"acl": "internal", "text": "secreto"}}]}
+    stubber.add_response("get_vectors", response, expected)
+    stubber.add_response("get_vectors", response, expected)
+
+    with stubber:
+        hidden = await _retrieval(client).get("c9", scope=AccessScope(allowed_acls=("public",)))
+        seen = await _retrieval(client).get("c9", scope=AccessScope(allowed_acls=("internal",)))
+
+    assert hidden is None
+    assert seen is not None and seen.text == "secreto"
