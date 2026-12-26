@@ -17,11 +17,9 @@
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import json
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,6 +28,7 @@ import httpx
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from genaipocs_core.adapters.id_token_source import TokenSource
 from genaipocs_core.config import A2ASettings
 from genaipocs_mcp.auth import DevTokenIssuer, StrictJWTVerifier
 
@@ -37,8 +36,6 @@ PUBLIC_PATHS = frozenset({"/.well-known/agent-card.json", "/health"})
 # Emisor y claves públicas de los ID tokens de Google (las dos formas del `iss` son válidas).
 GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"]
 GOOGLE_JWKS_URI = "https://www.googleapis.com/oauth2/v3/certs"
-
-type TokenSource = Callable[[], Awaitable[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,30 +167,3 @@ def dev_token_source(
         return str(cache["token"])
 
     return token
-
-
-def google_id_token_source(audience: str, fetch: Callable[[str], str]) -> TokenSource:
-    """ID token de Google para un audience, renovado un minuto antes de caducar (duran 1 h).
-
-    `fetch` es síncrono (la librería `google-auth` usa `requests`): corre en un hilo.
-    """
-    cache: dict[str, Any] = {}
-
-    async def token() -> str:
-        if cache.get("expires", 0.0) - 60 < time.time():
-            value = await asyncio.to_thread(fetch, audience)
-            cache["token"] = value
-            cache["expires"] = _expiry(value)
-        return str(cache["token"])
-
-    return token
-
-
-def _expiry(token: str) -> float:
-    """`exp` del JWT sin verificar (lo verifica quien lo recibe); sin él, no se cachea."""
-    try:
-        payload = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        return float(claims["exp"])
-    except (IndexError, KeyError, TypeError, ValueError):
-        return 0.0
