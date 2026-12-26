@@ -93,8 +93,8 @@ run "retrieval_on_firestore_scales_to_zero" {
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.retrieval[0].template[0].scaling[0].min_instance_count == 0 && google_cloud_run_v2_service.retrieval[0].template[0].containers[0].resources[0].cpu_idle
-    error_message = "Escala a cero y CPU solo durante las peticiones: 0 € en reposo."
+    condition     = google_cloud_run_v2_service.retrieval[0].template[0].scaling[0].min_instance_count == 0 && !google_cloud_run_v2_service.retrieval[0].template[0].containers[0].resources[0].cpu_idle
+    error_message = "Escala a cero (0 € en reposo) y CPU asignada mientras vive la instancia: si no, las trazas no salen."
   }
 
   assert {
@@ -169,4 +169,81 @@ run "collector_from_another_registry_is_rejected" {
   }
 
   expect_failures = [var.collector_image]
+}
+
+run "edge_off_by_default" {
+  command = plan
+
+  variables {
+    edge_enabled = false
+  }
+
+  assert {
+    condition     = length(google_cloud_run_v2_service.edge_base) == 0
+    error_message = "El edge debe estar apagado por defecto."
+  }
+}
+
+run "edge_base_without_load_balancer" {
+  command = plan
+
+  variables {
+    edge_enabled          = true
+    edge_armor_enabled    = false
+    firestore_enabled     = true
+    observability_enabled = true
+    edge_image            = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.edge_base[0].ingress == "INGRESS_TRAFFIC_ALL" && !google_cloud_run_v2_service.edge_base[0].invoker_iam_disabled && google_cloud_run_v2_service.edge_base[0].template[0].scaling[0].min_instance_count == 0
+    error_message = "Edge privado con IAM y escala a cero: 0 € en reposo, sin balanceador."
+  }
+
+  assert {
+    condition     = tolist(google_cloud_run_v2_service.edge_base[0].template[0].containers[0].args) == tolist(["--forwarded-allow-ips", "169.254.0.0/16"])
+    error_message = "Solo se confía en el front de Cloud Run (link-local) para X-Forwarded-For (lección de la 14 B.5)."
+  }
+
+  assert {
+    condition = alltrue([
+      for e in [
+        { name = "EDGE__AUTH", value = "jwt" },
+        { name = "EDGE__ISSUER", value = "https://accounts.google.com" },
+        { name = "EDGE__CASES_BACKEND", value = "disabled" },
+        { name = "RETRIEVAL__BACKEND", value = "gcp_firestore" },
+        { name = "GEMINI__LOCATION", value = "europe-west4" },
+      ] : contains([for v in google_cloud_run_v2_service.edge_base[0].template[0].containers[0].env : { name = v.name, value = v.value }], e)
+    ])
+    error_message = "JWT de Google, casos desactivados y retrieval en proceso sobre Firestore con Gemini en la región."
+  }
+
+  assert {
+    condition     = length(google_cloud_run_v2_service.edge_base[0].template[0].containers) == 2
+    error_message = "Con observabilidad, el collector va como sidecar también en el edge."
+  }
+}
+
+run "edge_base_and_armor_are_exclusive" {
+  command = plan
+
+  variables {
+    edge_enabled       = true
+    edge_armor_enabled = true
+    firestore_enabled  = true
+    edge_image         = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+
+  expect_failures = [google_cloud_run_v2_service.edge_base]
+}
+
+run "edge_image_must_be_pinned_by_digest" {
+  command = plan
+
+  variables {
+    edge_enabled = true
+    edge_image   = "ghcr.io/sergiovelmay/genaipocs-edge-api:gcp-latest"
+  }
+
+  expect_failures = [var.edge_image]
 }

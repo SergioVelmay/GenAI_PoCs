@@ -54,7 +54,7 @@ run "edge_behind_armor_over_http_without_domain" {
 
   variables {
     edge_armor_enabled = true
-    edge_image         = "europe-west4-docker.pkg.dev/genaipocs-test/edge/edge-api:test"
+    edge_image         = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   }
 
   assert {
@@ -108,7 +108,7 @@ run "https_with_a_domain" {
 
   variables {
     edge_armor_enabled = true
-    edge_image         = "europe-west4-docker.pkg.dev/genaipocs-test/edge/edge-api:test"
+    edge_image         = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     edge_domain        = "edge.genaipocs.example"
   }
 

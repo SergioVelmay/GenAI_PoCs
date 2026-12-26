@@ -364,8 +364,8 @@ publicara una imagen que lo lleve.
 | Ingress público con IAM | Sin `roles/run.invoker` (o `run.routes.invoke`), 403 antes del contenedor; VPC y `INTERNAL_ONLY` cuando haya algo que proteger dentro |
 | Precondición: Firestore activo | El retrieval no arranca sin su base; falla el `plan`, no la primera petición |
 
-Límite conocido: con `cpu_idle`, el collector también se queda sin CPU entre peticiones, así que
-lo que tenga en cola sale con la siguiente petición o al apagarse la instancia.
+CPU: al principio con `cpu_idle` (facturación por petición); las trazas no salían y se pasó a CPU
+siempre asignada mientras vive la instancia (`services_cpu_idle = false`, ver más abajo).
 
 **Por comprobar al desplegar el edge** (lección de la 14 B.5, de la coordinación): en Container
 Apps, `--forwarded-allow-ips` apuntaba a la subred pero Envoy llegaba desde `100.100.0.0/17`, así
@@ -468,6 +468,34 @@ decidir entre `cpu_idle = false` (facturación por instancia) y exportar al fina
 
 La latencia con dos ACL desde la región se mide con los agentes: la API HTTP del retrieval solo
 busca con alcance público.
+
+**Trazas al apagarse la instancia:** la instancia se apagó a las 17:34 UTC y seguía sin haber
+trazas de la aplicación de esas 11 peticiones (0 de 11; solo los spans del front). Con `cpu_idle`
+los lotes del SDK y del collector no se vacían ni al final. Container Apps deja CPU unos minutos tras
+la última petición (la 14 B: 30 de 30 trazas); en Cloud Run hay que pedirlo:
+
+| Opción | Coste | Trazas | |
+|---|---|---|---|
+| `cpu_idle = true` (por petición) | CPU solo en peticiones | Se pierden | ❌ |
+| `cpu_idle = false` (por instancia) | CPU mientras vive la instancia (~15 min tras la última petición); 0 € en reposo y dentro de la capa gratuita | Salen con el lote | ✅ elegida |
+| Vaciar los lotes al final de cada petición | Código común y latencia en cada respuesta | Salen | Aparcada |
+
+### Edge sin balanceador (15.4)
+
+Decisión de Sergio (26-12-2026): el edge entra en la 15.4 sin coste, en Cloud Run directo; el
+balanceador con Cloud Armor, Memorystore y Cloud SQL quedan para la sesión efímera de la 15.6+.
+
+| Pieza | En la 15.4 | En la 15.6+ |
+|---|---|---|
+| Entrada | Cloud Run directo, privado con IAM (`X-Serverless-Authorization`) | Balanceador externo + Cloud Armor (`edge_armor.tf`) |
+| Identidad | JWT de Google (`accounts.google.com` + JWKS) con audience propio; sin token, anónimo por IP | Igual o el IdP elegido |
+| IP del cliente | `--forwarded-allow-ips 169.254.0.0/16`: solo el front de Cloud Run | La subred del balanceador |
+| Rate limiting y caché | En memoria por instancia (máximo 2) | Valkey en Memorystore |
+| Respuesta | Extractiva, retrieval en proceso sobre Firestore | La misma o con LLM |
+| Casos | Desactivados | PostgreSQL (Cloud SQL) |
+
+`edge_enabled` y `edge_armor_enabled` crean el mismo servicio: una precondición impide activar los
+dos.
 
 ## Verificación previa (19-12-2026)
 

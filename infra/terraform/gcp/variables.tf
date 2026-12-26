@@ -615,9 +615,20 @@ variable "edge_armor_enabled" {
 }
 
 variable "edge_image" {
-  description = "Imagen del edge (services/edge_api) en Artifact Registry (fase 15)."
+  description = "Imagen del edge: ghcr.io/<owner>/genaipocs-edge-api@sha256:<digest> (variante gcp-). Vacío = sin edge."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.edge_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-edge-api(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.edge_image))
+    error_message = "edge_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "edge_enabled" {
+  description = "Edge en Cloud Run directo, sin balanceador (15.4, capa base, 0 € en reposo). Con Cloud Armor: edge_armor_enabled (efímero)."
+  type        = bool
+  default     = false
 }
 
 variable "edge_domain" {
@@ -857,6 +868,12 @@ variable "collector_image" {
     condition     = can(regex("^ghcr\\.io/.+@sha256:[0-9a-f]{64}$", var.collector_image))
     error_message = "collector_image debe venir de GHCR (como las imágenes de los servicios) y fijada por digest."
   }
+}
+
+variable "services_cpu_idle" {
+  description = "CPU solo durante las peticiones (true) o siempre asignada mientras vive la instancia (false). Con true se pierden las trazas: el SDK y el collector no vacían sus lotes (15.4)."
+  type        = bool
+  default     = false
 }
 
 variable "services_max_instances" {

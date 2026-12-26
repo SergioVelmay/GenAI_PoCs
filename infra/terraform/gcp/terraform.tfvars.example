@@ -155,3 +155,6 @@ vector_db_client_cidr  = "" # Tu IP pública /32
 # reposo). El digest sale de la CI de main (publish-images) o de `docker buildx imagetools inspect`.
 # retrieval_enabled = true
 # retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:<digest>"
+# Edge sin balanceador (15.4): Cloud Run directo, privado con IAM. Con Cloud Armor, edge_armor_enabled.
+# edge_enabled = true
+# edge_image   = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:<digest>"
