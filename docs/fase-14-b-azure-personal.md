@@ -586,6 +586,23 @@ Docker, token de la CLI de Azure):
 | Usuario fuera de `MCP__IDENTITY_LINKS` (mapeo con otro `oid`) | `forbidden`, «Usuario sin cliente de Genaipocs asociado», sin llamar a la API | ✅ |
 | `MCP__IDENTITY_LINKS={}` con `MCP__CUSTOMER_CLAIM=oid` | El servidor pide los pedidos del `oid` como si fuera un cliente: la API responde `422` y no hay datos, pero es por el formato | ⚠️ |
 
+**Espera humana con Entra ID delante de `decide`** (Function App efímera, `case_review_entra_client_id`):
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| `apply` | Los 15 recursos de la 14 B.6 con la autenticación de App Service | 151 s | `15 added`; `REVIEW_DECIDE_AUTH=entra` | ✅ |
+| Despliegue del zip | `config-zip --build-remote false` | 183 s | 5 funciones indexadas | ✅ |
+| `decide` sin token | POST directo | — | `401` | ✅ |
+| `decide` con la clave de función | La que bastaba en la 14 A y la 14 B.6 | — | `401`: la clave ya no abre nada | ✅ |
+| `decide` con un token de otra audiencia | Token del gateway MCP (`aud` distinto) | — | `401` | ✅ |
+| Aprobación con la consola y token (`ORCHESTRATOR__REVIEW_AZURE_TOKEN_SCOPE`) | `--reviewer ops-suplantado` en la línea de comandos | 10,6 s | Entregada; en `case.reviews`, `reviewer = entra:<oid>`, no `ops-suplantado` | ✅ |
+| Segunda aprobación | — | 9,1 s | «la espera ya no está abierta» (409) | ✅ |
+| Caso sin decidir | SLA de 120 s | 120 s | `sla_expired` | ✅ |
+
+Sin probar: un usuario del tenant sin el rol `Reviews.Decide` (con `app_role_assignment_required`,
+Entra no le emite el token; hace falta un segundo usuario). El 403 de la función sin el rol lo
+cubre `services/review_functions/tests/test_entra_decide.py`.
+
 **Qué pasó con los App ID URI.** El código de la S.6 usaba `api://genaipocs-mcp/<servidor>`. Desde
 2025, la política por defecto de Entra exige que un App ID URI nuevo contenga el ID del tenant, un
 dominio verificado o el app ID. Con `api://<tenant>/...` el código no cambia: la audiencia es
