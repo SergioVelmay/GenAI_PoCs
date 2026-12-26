@@ -599,6 +599,11 @@ Docker, token de la CLI de Azure):
 | Segunda aprobación | — | 9,1 s | «la espera ya no está abierta» (409) | ✅ |
 | Caso sin decidir | SLA de 120 s | 120 s | `sla_expired` | ✅ |
 
+| Limpieza al cerrar la sesión | Espera humana (15 recursos) y el secreto de 24 h del gateway | 70 s y 27 s | `15 destroyed` y `1 destroyed`; `plan` sin altas ni bajas y barrido sin efímeros | ✅ |
+
+Se quedan en el tenant las 5 aplicaciones, los consentimientos, el rol asignado y la CLI de Azure
+preautorizada: son gratis y la 14 B.8 los vuelve a usar.
+
 Sin probar: un usuario del tenant sin el rol `Reviews.Decide` (con `app_role_assignment_required`,
 Entra no le emite el token; hace falta un segundo usuario). El 403 de la función sin el rol lo
 cubre `services/review_functions/tests/test_entra_decide.py`.
