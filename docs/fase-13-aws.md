@@ -309,6 +309,10 @@ test del resumen del plan (5/5) en verde.
 | Huella del contenido, local → CI | `k8v8AUMR…` → `k8v8AUMR…`: la misma | ✅ |
 | `apply` del arreglo | 0 creados, 1 cambiado (código de la Lambda), 1 borrado (presupuesto `base`) | ✅ |
 | Plan local y de la CI tras el arreglo ([run 50663761915](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/50663761915)) | `No changes. Your infrastructure matches the configuration.` | ✅ |
+| Plan tras traer la fase 15 (PR #41) | 1 a cambiar: `gcp.py` y `gcp_http.py` entraban en el zip | ❌ |
+| `apply` del zip solo con el adaptador de AWS (26-12-2026) | 0 creados, 1 cambiado (código de la Lambda), 0 borrados | ✅ |
+| Invocación sin los módulos de Azure y GCP | Gasto 0,02 % del presupuesto, 11 recursos `base`, 0 a borrar | ✅ |
+| Plan después | `No changes` | ✅ |
 
 **Qué pasó con las etiquetas de costes.** La cuenta de la nueva experiencia es miembro de una
 organización que gestiona AWS, y las etiquetas de asignación de costes solo las activa la cuenta
