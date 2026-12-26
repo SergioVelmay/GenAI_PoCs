@@ -432,6 +432,18 @@ terminar):
 | Telemetría por el sidecar | `AppRequests`, `AppDependencies`, `AppMetrics` y `AppTraces` de `genaipocs.edge_api` y `genaipocs.retrieval` | — | Ingesta con la identidad gestionada | ✅ |
 | Barrido en simulacro | 17 de la capa base, 4 efímeros vigentes (caducan el 27-12), 1 sin etiqueta | — | Nada que borrar; gasto del 0,17 % del presupuesto | ✅ |
 
+**Limpieza al cerrar la sesión** (26-12-2026, `container_apps_enabled = false`):
+
+| Paso | Detalle | Duración | Resultado | |
+|---|---|---|---|---|
+| `apply` de bajada | 12 recursos destruidos; el entorno, 25 min 24 s; Cosmos quita la regla de la subred (8 min 15 s) | 2.210 s | `0 added, 3 changed, 12 destroyed` | ✅ |
+| Grupo de infraestructura `rg-genaipocs-dev-cae` | Lo borra la plataforma con el entorno | — | `az group exists`: `false` | ✅ |
+| `plan` de comprobación | Solo los 2 cambios en sitio de siempre | — | 0 altas, 0 bajas | ✅ |
+| Barrido en simulacro | 17 de la capa base y 1 sin etiqueta | — | 0 efímeros, nada que borrar | ✅ |
+
+Recrear la capa efímera en la siguiente sesión cuesta ~17 min (casi todo, el entorno con VNet) y
+destruirla, ~37 min: con VNet, el entorno es lo más lento de crear y de borrar.
+
 **Qué pasó con la IP del cliente.** Con `--forwarded-allow-ips 10.40.0.0/27`, 8 peticiones
 anónimas con un `X-Forwarded-For` falso dieron `[200, 200, 200, 200, 200, 429, 429, 429]`, como se
 esperaba. Pero App Insights registró `net.peer.ip = 100.100.0.99` en todas: Envoy llega desde el
