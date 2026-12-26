@@ -607,13 +607,21 @@ flowchart LR
 - **Sin datos todavía:** las tools llaman a `ticketing_api`, que necesita PostgreSQL (de pago por
   horas, sesión de la 15.6+). Hasta entonces se pueden probar la autenticación, `tools/list`, la
   política por tool y las trazas.
-- **Falta en el código:** el gateway aún no manda la primera cabecera a los servidores; sin ella,
-  Cloud Run responderá 403. Va en una PR aparte desde `main`, para que llegue a la imagen.
+- **Cambio en el código (PR #70, desde `main`, para que llegue a la imagen):** el gateway manda la
+  primera cabecera a los servidores; sin ella, Cloud Run respondería 403.
 - **Coste:** 0 € en reposo. Una llamada puede despertar los cuatro servicios (2 vCPU cada uno, con el
   collector) unos 15 minutos: ~7.200 vCPU-s de los 240.000 gratuitos al mes.
 
 `terraform test`: 7 casos (apagado por defecto, imagen por digest, puertos, sin estado, invocadores,
 token acordado entre gateway y servidores, Identity Platform y telemetría).
+
+**Por comprobar al desplegar** (sin medir todavía):
+
+| Prueba | Resultado esperado | Por qué |
+|---|---|---|
+| Las dos cabeceras a la vez | El servidor recibe `Authorization` con la firma intacta y responde 200 | No hemos encontrado una frase oficial que lo garantice |
+| Sin `X-Serverless-Authorization` | 403 de Cloud Run, sin arrancar el contenedor | Es lo que protege el gasto |
+| ID token bueno y JWT malo | 401 del servidor MCP | Las dos capas se comprueban por separado |
 
 ## Verificación previa (19-12-2026)
 
