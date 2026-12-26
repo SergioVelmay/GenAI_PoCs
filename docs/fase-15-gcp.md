@@ -497,6 +497,43 @@ balanceador con Cloud Armor, Memorystore y Cloud SQL quedan para la sesión efí
 `edge_enabled` y `edge_armor_enabled` crean el mismo servicio: una precondición impide activar los
 dos.
 
+### Edge y trazas en Cloud Run (medido el 26-12-2026)
+
+Cuarto `apply`: 1 alta (edge) y 1 cambio en sitio (retrieval con la imagen `gcp-sha-95ac54e` y CPU
+asignada), en 1 min 13 s. Coste en reposo: 0 € (los dos escalan a cero; `min_instance_count = 0`).
+
+| Prueba | Resultado | |
+|---|---|---|
+| Retrieval, filtro `doc_type=policy` + `language=es` (422 antes de la #61) | 200, 5 resultados `policy` | ✅ |
+| Retrieval, 10 consultas desde el portátil | p50 264 ms · p95 366 ms | ✅ |
+| Edge sin ID token de Cloud Run | 403 | ✅ |
+| Edge, token roto en `Authorization` | 401 (no se degrada a anónimo) | ✅ |
+| Edge, token de identidad de Google (audience `api://genaipocs-edge`) | Aceptado (pasa a la búsqueda) | ✅ |
+| Edge, anónimo: 7 peticiones en un minuto | 5 pasan, la 6.ª y la 7.ª dan 429 con `Retry-After: 12` | ✅ |
+| IP del cliente en uvicorn y en la traza (`net.peer.ip`) | La IP pública del cliente, la misma que `httpRequest.remoteIp` del log de Cloud Run (antes, `169.254.169.126`) | ✅ |
+| Edge, `/ask` | 503: el asistente busca en modo híbrido y Firestore solo tiene vector | ❌ |
+
+**El 503 del edge:** `assistant.py` construye `RetrievalRequest(question, ...)` con la estrategia
+por defecto, `hybrid`, y el adaptador de Firestore la rechaza (solo vector). Hace falta poder elegir
+la estrategia del asistente (`EDGE__RETRIEVAL_STRATEGY`, cambio común propuesto a la coordinación),
+y una imagen nueva desde `main`.
+
+**Trazas: la causa principal no era la CPU.** Al contar trazas por id se ve el porqué:
+
+| Peticiones | Trazas con spans de la aplicación | |
+|---|---|---|
+| 11 sin `traceparent`, con `cpu_idle` (17:19) | 0 de 11; Cloud Run solo muestreó 1 | ❌ |
+| ~25 sin `traceparent`, con CPU asignada (17:58) | 2; Cloud Run muestreó 4 | ⚠️ |
+| 10 con `traceparent` muestreado (`-01`), con CPU asignada (18:07) | 10 de 10 | ✅ |
+
+El front de Cloud Run decide el muestreo de cada petición y lo manda en `traceparent`; el SDK usa
+`ParentBased(TraceIdRatioBased(...))`, que respeta esa decisión, así que una petición que Cloud Run
+no muestrea no deja spans de la aplicación aunque `TELEMETRY__SAMPLE_RATIO=1.0`. Con `cpu_idle`, la
+única petición muestreada tampoco dejó spans (1 caso: indicio, no prueba), por lo que se mantiene
+la CPU asignada. Para ver todas las peticiones en el laboratorio: que el cliente mande `traceparent`
+con `-01` (lo hacen el edge y los agentes hacia dentro) o un muestreador que no siga al padre remoto
+no muestreado (cambio común, aparcado).
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |
