@@ -27,12 +27,22 @@ UNTIL_FIXED: dict[str, str] = {
     "orjson": "Lo usa LangGraph (checkpoints de PostgreSQL). Sin versión arreglada a 17-12-2026.",
     "diskcache": "Caché de ragas (evals). Deserializa con pickle solo su propio directorio.",
     "ragas": "SSRF en el módulo multimodal, que las evals no usan.",
+    "pillow": (
+        "ImageMath (división entera que provoca una excepción de hardware), que el repo no usa: "
+        "llega por llama-index, matplotlib, PyRIT, ragas y reportlab. Sin versión arreglada a "
+        "26-12-2026."
+    ),
 }
 ACCEPTED: dict[str, str] = {
     "filelock": (
         "Ataques locales sobre el directorio del cerrojo (datasets, huggingface-hub, litellm, "
         "tldextract). Subir a 4.x arrastra boto3, litellm y una bifurcación de pydantic en el "
         "lock. Dependabot para uv lo propondrá."
+    ),
+    "transformers": (
+        "Solo con el extra redteam (PyRIT). El fallo está en `transformers serve`, que no se usa. "
+        "Subir a >=5.18 exige huggingface-hub>=1.31 y click>=8.4.2, y deepeval (extra evals) fija "
+        "click<8.4: los dos extras dejarían de caber en el mismo lock (26-12-2026)."
     ),
 }
 

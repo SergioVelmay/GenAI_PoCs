@@ -802,7 +802,8 @@ verificadores (la audiencia del token), pero dentro de la librería. También su
 (48 → 50), `pillow` (62 avisos), `nltk` (33) y `pypdf` (7). Las suites y los gates de evals siguen
 igual.
 
-Lo que queda, aceptado y con su porqué en el propio script:
+Lo que queda, aceptado y con su porqué en el propio script (el 26-12-2026 se sumaron `pillow` y
+`transformers`, y `sqlparse` subió a 0.6.1):
 
 | Paquete | Avisos | Política | Porqué |
 |---|---:|---|---|
@@ -810,6 +811,8 @@ Lo que queda, aceptado y con su porqué en el propio script:
 | `orjson` 3.13.0 | 4 | Hasta que haya arreglo | Lo usa LangGraph para los checkpoints; sin versión arreglada |
 | `diskcache` 5.6.3 | 2 | Hasta que haya arreglo | Caché de ragas (solo evals) |
 | `ragas` 0.4.3 | 2 | Hasta que haya arreglo | SSRF en un módulo que las evals no usan |
+| `pillow` 13.0.0 | 1 | Hasta que haya arreglo | `ImageMath`, que el repo no usa (26-12-2026) |
+| `transformers` 5.17.0 | 1 | Aceptado | Solo con el extra `redteam` (PyRIT); el fallo está en `transformers serve`, que no se usa. Subirlo choca con el `click<8.4` de deepeval (26-12-2026) |
 
 «Hasta que haya arreglo» significa que el gate fallará solo el día que se publique la versión
 arreglada. Así la decisión de aceptarlo caduca sola. `langchain-community` sale además como
