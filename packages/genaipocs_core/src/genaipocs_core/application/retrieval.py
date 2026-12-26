@@ -42,8 +42,11 @@ class QueryFilters(BaseModel):
     # Vocabulario cerrado del dominio: con texto libre, el modelo copiaba la etiqueta visible
     # («Gastronomía y bebidas») en vez del código (`food_drink`) y el filtro dejaba 0 resultados
     # (validado en Azure: la estrategia `auto` perdía un 30 % de las preguntas).
-    category: EventCategory | None = None
-    doc_type: DocumentType | None = None
+    # `strict=False` solo aquí: FastAPI valida el JSON ya convertido a dict y, en modo estricto,
+    # Pydantic exige la instancia del enum y rechaza su valor ("policy") con 422 (visto en la 15.4).
+    # Un valor fuera del vocabulario sigue dando 422.
+    category: EventCategory | None = Field(default=None, strict=False)
+    doc_type: DocumentType | None = Field(default=None, strict=False)
     document_id: str | None = Field(default=None, max_length=200)
 
     def as_metadata(self) -> dict[str, MetadataValue]:
