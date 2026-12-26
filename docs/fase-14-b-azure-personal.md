@@ -342,7 +342,9 @@ llevará `ticketing_api`, los servidores MCP y el gateway a Container Apps (la i
 - **Evals contra lo desplegado** (`rag_evals.deployed_eval`): el golden v2 por
   `POST /search/<estrategia>` con las métricas de `retrieval_eval`. Un test compara el servicio
   local por ASGI con el mismo servicio en proceso: si el contrato HTTP pierde un campo, las
-  métricas dejan de coincidir.
+  métricas dejan de coincidir. Sirve también para la 13 y la 15 (ajustes de la coordinadora):
+  dry-run con estimación por defecto y `--budget-eur` obligatorio con `--apply`, token opcional
+  por objetivo leído de una variable de entorno, y golden, fecha y URL en el informe.
 
 ```bash
 terraform -chdir=infra/terraform/azure plan -var-file=default.tfvars -out=b8a.tfplan   # leer; después, apply
@@ -352,9 +354,9 @@ uv run python scripts/provision_vector_index.py --index diskann --apply
 uv run python scripts/provision_search_index.py --apply
 INDEXER__EMBEDDINGS=azure INDEXER__VECTOR_STORE=pgvector uv run python -m indexer.worker   # y =azure_search
 uv run python -m indexer.producer --source data/synthetic/knowledge-classified.jsonl
-uv run python scripts/grant_postgres_principal.py --role <rol> --object-id <oid> --apply    # output retrieval_pg_principal
+uv run python scripts/grant_postgres_principal.py --app <ca-rtvpg-...> --resource-group <grupo> --apply
 uv run python -m rag_evals.deployed_eval --cloud azure --target azure-cosmos=<url rtv> \
-  --target azure-pgvector=<url rtvpg> --target azure-search=<url rtvsrch>
+  --target azure-pgvector=<url rtvpg> --target azure-search=<url rtvsrch> --apply --budget-eur 0.10
 ```
 
 ## 2. Resultados

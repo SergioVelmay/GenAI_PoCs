@@ -111,7 +111,7 @@ run "no_private_data_without_container_apps" {
   }
 
   assert {
-    condition     = length(azurerm_subnet.data) == 0 && length(azurerm_private_endpoint.data) == 0 && length(azurerm_private_dns_zone.data) == 0 && output.retrieval_pg_principal == null
+    condition     = length(azurerm_subnet.data) == 0 && length(azurerm_private_endpoint.data) == 0 && length(azurerm_private_dns_zone.data) == 0
     error_message = "Sin Container Apps, PostgreSQL y AI Search siguen como en la 14 A: sin subred, endpoints ni zonas."
   }
 }
@@ -172,11 +172,6 @@ run "one_retrieval_per_backend_through_private_endpoints" {
   assert {
     condition     = length(azurerm_postgresql_flexible_server_firewall_rule.client_extra) == 1 && azurerm_postgresql_flexible_server_firewall_rule.client_extra["client-0"].start_ip_address == "198.51.100.9"
     error_message = "Regla de firewall de PostgreSQL para cada red extra de quien despliega."
-  }
-
-  assert {
-    condition     = output.retrieval_pg_principal.role == "ca-rtvpg-genaipocs-dev-swc-001"
-    error_message = "El output da el rol para scripts/grant_postgres_principal.py."
   }
 }
 

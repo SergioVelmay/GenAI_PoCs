@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -43,21 +44,62 @@ def test_grants_are_read_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("role", "object_id", "database"),
+    ("role", "resource_group", "database"),
     [
-        ("ca-rtvpg'; DROP TABLE knowledge_chunks; --", OID, "genaipocs"),
-        ("Ca-Mayúsculas", OID, "genaipocs"),
-        ("ca-rtvpg-x", "no-es-un-guid", "genaipocs"),
-        ("ca-rtvpg-x", OID.upper(), "genaipocs"),
-        ("ca-rtvpg-x", OID, 'genaipocs"; --'),
+        ("ca-rtvpg'; DROP TABLE knowledge_chunks; --", "rg-x", "genaipocs"),
+        ("Ca-Mayúsculas", "rg-x", "genaipocs"),
+        ("ca-rtvpg-x", "rg-x & calc", "genaipocs"),
+        ("ca-rtvpg-x", "rg-x", 'genaipocs"; --'),
     ],
 )
-def test_names_that_could_break_the_sql_are_rejected(
-    role: str, object_id: str, database: str
+def test_names_that_could_break_the_sql_or_the_cli_are_rejected(
+    role: str, resource_group: str, database: str
 ) -> None:
     with pytest.raises(ValueError):
-        grant.validate(role, object_id, database)
+        grant.validate_names(role, resource_group, database)
 
 
-def test_valid_names_pass() -> None:
-    grant.validate("ca-rtvpg-genaipocs-dev-swc-002", OID, "genaipocs")
+def test_valid_names_and_object_id_pass() -> None:
+    grant.validate_names("ca-rtvpg-genaipocs-dev-swc-002", "rg-genaipocs-dev", "genaipocs")
+    grant.validate_object_id(OID)
+    for wrong in ("", "no-es-un-guid", OID.upper()):
+        with pytest.raises(ValueError):
+            grant.validate_object_id(wrong)
+
+
+@pytest.mark.parametrize("directory", ["", "C:\\Users\\x\\.azure", "/home/x/.azure"])
+def test_the_default_azure_profile_is_refused_without_calling_az(directory: str) -> None:
+    def cli(args: Sequence[str]) -> str:
+        raise AssertionError("no debe llamar a az")
+
+    with pytest.raises(RuntimeError, match="AZURE_CONFIG_DIR"):
+        grant.check_profile({"AZURE_CONFIG_DIR": directory}, cli)
+
+
+def test_the_isolated_profile_needs_an_active_subscription() -> None:
+    environ = {"AZURE_CONFIG_DIR": "C:\\Users\\x\\.azure-genaipocs"}
+    grant.check_profile(environ, lambda _: "Enabled")
+    with pytest.raises(RuntimeError, match="no está activa"):
+        grant.check_profile(environ, lambda _: "Disabled")
+
+
+def test_the_object_id_comes_from_the_app_name() -> None:
+    calls: list[Sequence[str]] = []
+
+    def cli(args: Sequence[str]) -> str:
+        calls.append(args)
+        return OID
+
+    assert grant.identity_of("ca-rtvpg-x", "rg-x", cli) == OID
+    assert list(calls[0][:6]) == ["containerapp", "show", "-n", "ca-rtvpg-x", "-g", "rg-x"]
+
+
+def test_dry_run_prints_the_sql_without_the_object_id(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(grant, "check_profile", lambda environ: None)
+    monkeypatch.setattr(grant, "identity_of", lambda app, resource_group: OID)
+    grant.main(["--app", "ca-rtvpg-x", "--resource-group", "rg-x"])
+    out = capsys.readouterr().out
+    assert "pgaadauth_create_principal_with_oid('ca-rtvpg-x', '<object-id>'" in out
+    assert OID not in out

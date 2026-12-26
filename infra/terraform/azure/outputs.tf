@@ -161,14 +161,6 @@ output "app_config_keys" {
 
 # ---------- 14 B.5: servicios en Container Apps (null si container_apps_enabled = false) ----------
 
-output "retrieval_pg_principal" {
-  description = "14 B.8a: rol de PostgreSQL y object ID de la identidad de rtvpg, para scripts/grant_postgres_principal.py (null sin rtvpg)."
-  value = local.retrieval_pg_on ? {
-    role      = local.retrieval_pg_role
-    object_id = azurerm_container_app.service["retrieval_pg"].identity[0].principal_id
-  } : null
-}
-
 output "container_apps" {
   description = "URL HTTPS de cada servicio en Container Apps."
   value = var.container_apps_enabled ? {
