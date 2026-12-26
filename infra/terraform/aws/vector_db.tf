@@ -75,6 +75,8 @@ resource "aws_rds_cluster" "vector_db" {
   skip_final_snapshot = true
   deletion_protection = false
   apply_immediately   = true
+  # 13.3: el almacenamiento cobra aunque esté en pausa; el barrido lo borra al caducar.
+  tags = local.ephemeral_tags
 
   serverlessv2_scaling_configuration {
     min_capacity             = 0
@@ -91,6 +93,7 @@ resource "aws_rds_cluster_instance" "vector_db" {
   engine              = aws_rds_cluster.vector_db[0].engine
   engine_version      = aws_rds_cluster.vector_db[0].engine_version
   publicly_accessible = true
+  tags                = local.ephemeral_tags
 }
 
 # Quien conecta como `vector_db_user` (el worker y el servicio de retrieval en la fase 13; tú

@@ -20,7 +20,7 @@ mock_provider "aws" {
   mock_resource "aws_bedrockdataautomation_project" {
     override_during = plan
     defaults = {
-      arn = "arn:aws:bedrock:eu-west-1:000000000000:data-automation-project/test"
+      arn = "arn:aws:bedrock:eu-north-1:000000000000:data-automation-project/test"
     }
   }
 
@@ -68,8 +68,8 @@ run "sync_project_with_markdown_and_no_generative_fields" {
   assert {
     condition = (
       output.document_parsing.project_arn == aws_bedrockdataautomation_project.documents[0].arn
-      && output.document_parsing.profile_arn == "arn:aws:bedrock:eu-west-1:000000000000:data-automation-profile/eu.data-automation-v1"
-      && output.document_parsing.region == "eu-west-1"
+      && output.document_parsing.profile_arn == "arn:aws:bedrock:eu-north-1:000000000000:data-automation-profile/eu.data-automation-v1"
+      && output.document_parsing.region == "eu-north-1"
     )
     error_message = "Los outputs son las variables DOCUMENTS__BDA_* del .env (perfil de la UE)."
   }

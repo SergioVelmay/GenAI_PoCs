@@ -1,0 +1,14 @@
+# Fase 13.1: copiar a terraform.tfvars (ignorado por Git) y rellenar.
+profile      = "genaipocs"        # aws login --region eu-north-1 --profile genaipocs
+budget_email = "<tu-correo>"      # recibe las alertas de los presupuestos (50, 90 y 100 % y previsión)
+
+# Presupuesto en bruto (checkpoint S→13): 1 € de capa base + 31 € de capa efímera al mes (13.2).
+# budget_limit_eur = 32
+
+# 13.3: red de seguridad de costes (Lambda cada hora). Antes del apply:
+#   uv run python services/cloud_sweeper/build_lambda.py
+sweeper_enabled = true
+# sweeper_apply = true   # false (por defecto) = simulacro: solo deja en el log lo que borraría
+
+# Caducidad de la capa efímera de la sesión (sin ella, el barrido la trata como caducada):
+# ephemeral_expires_on = "2026-12-21T20:00:00Z"

@@ -91,7 +91,7 @@ def test_aws_signs_with_the_official_signer_and_returns_seconds(
 
     assert oauth_callback(_settings("aws"))("") == ("aHR0cHM6Ly9rYWZrYQ", 1_765_112_400.0)
     assert oauth_callback(_settings("aws", aws_profile="genaipocs"))("")[0] == "cHJvZmlsZQ"
-    assert calls == [("eu-west-1",), ("eu-west-1", "genaipocs")]
+    assert calls == [("eu-north-1",), ("eu-north-1", "genaipocs")]
 
 
 class FakeGoogleCredentials:

@@ -3,6 +3,14 @@
 
 locals {
   name = "${var.project}-${var.environment}"
+
+  # Fase 13.3: lo que cobra solo por existir sobrescribe la etiqueta layer = base de default_tags.
+  # El barrido (sweeper.tf) lo borra al caducar expires_on o si el gasto pasa del umbral; sin
+  # expires_on lo trata como caducado. Las mismas etiquetas que en Azure (14 A.9).
+  ephemeral_tags = merge(
+    { layer = "ephemeral" },
+    var.ephemeral_expires_on == "" ? {} : { expires_on = var.ephemeral_expires_on },
+  )
 }
 
 data "aws_caller_identity" "current" {}
@@ -110,23 +118,55 @@ resource "aws_iam_policy" "indexer_worker" {
 
 # ---------- Guardarraíl de coste ----------
 
-resource "aws_budgets_budget" "monthly" {
+# Fase 13.1 (checkpoint S→13): presupuesto mensual en BRUTO de todo el gasto (monthly): 1 € de la
+# capa base + 31 € de la efímera (crédito del plan Free, recalculado en la 13.2). Lo lee el barrido
+# (sweeper.tf) para borrar la capa efímera por encima del umbral; sus avisos reales también lo
+# despiertan por SNS.
+#
+# Sin presupuesto de la capa base (quitado en la 13.3): filtrar por la etiqueta layer exige
+# activarla como etiqueta de asignación de costes, y en una cuenta miembro de una organización
+# solo puede hacerlo la cuenta pagadora. El coste de la capa base se mide en Cost Explorer por
+# servicio un día sin nada efímero encendido (docs/fase-13-aws.md).
+#
+# En bruto (include_credit = false): con el plan Free, el crédito deja el coste neto en 0 y las
+# alertas no saltarían nunca; agotar el crédito suspende la cuenta. Mismo criterio que el
+# presupuesto de GCP (EXCLUDE_ALL_CREDITS). AWS Budgets es gratis (sin acciones) y solo admite
+# USD: los topes se fijan en euros y se convierten (14 A.4).
+
+locals {
+  budgets = {
+    monthly = { limit_eur = var.budget_limit_eur }
+  }
+}
+
+resource "aws_budgets_budget" "this" {
+  for_each = local.budgets
+
   # Explícito (en AWS es el mismo valor que pone el provider): sin él, con
   # skip_requesting_account_id (tests-emulator, G→13.3) la API recibe un accountId vacío.
-  account_id  = data.aws_caller_identity.current.account_id
-  name        = "${local.name}-monthly"
-  budget_type = "COST"
-  # AWS Budgets solo admite USD: el tope se fija en euros y se convierte (14 A.4).
-  limit_amount = format("%.2f", var.budget_limit_eur / var.eur_per_usd)
+  account_id   = data.aws_caller_identity.current.account_id
+  name         = "${local.name}-${each.key}"
+  budget_type  = "COST"
+  limit_amount = format("%.2f", each.value.limit_eur / var.eur_per_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
-  notification {
-    comparison_operator        = "GREATER_THAN"
-    threshold                  = 50
-    threshold_type             = "PERCENTAGE"
-    notification_type          = "ACTUAL"
-    subscriber_email_addresses = [var.budget_email]
+  cost_types {
+    include_credit = false
+    include_refund = false
+  }
+
+  dynamic "notification" {
+    for_each = toset(var.budget_alert_thresholds)
+    content {
+      comparison_operator        = "GREATER_THAN"
+      threshold                  = notification.value
+      threshold_type             = "PERCENTAGE"
+      notification_type          = "ACTUAL"
+      subscriber_email_addresses = [var.budget_email]
+      # 13.3: el aviso despierta al barrido sin esperar a su hora.
+      subscriber_sns_topic_arns = var.sweeper_enabled ? [aws_sns_topic.sweeper_budget[0].arn] : null
+    }
   }
 
   notification {
@@ -136,4 +176,7 @@ resource "aws_budgets_budget" "monthly" {
     notification_type          = "FORECASTED"
     subscriber_email_addresses = [var.budget_email]
   }
+
+  # Budgets comprueba que puede publicar en el tema al guardar el aviso.
+  depends_on = [aws_sns_topic_policy.sweeper_budget]
 }
