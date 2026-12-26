@@ -82,6 +82,8 @@ def test_defaults_are_local_only() -> None:
         {"semantic_ranker": True},
         {"backend": "azure_search"},
         {"backend": "gcp_vector_search"},
+        {"backend": "gcp_firestore"},
+        {"backend": "gcp_firestore", "embeddings": "gcp", "semantic_ranker": True},
         {"embeddings": "gcp"},
         {"backend": "bogus"},
         {"backend": "pgvector", "semantic_ranker": True},
@@ -428,3 +430,24 @@ async def test_managed_routes_are_unavailable_by_default() -> None:
             assert (await client.post(route, json={"query": "refund"})).status_code == 503
         health = (await client.get("/health")).json()
     assert health["cloud_calls"] is False and health["managed"] == "none"
+
+
+@pytest.mark.usefixtures("anonymous_gcp")
+async def test_firestore_composition_builds_without_network() -> None:
+    """15.3: Firestore + embeddings de Gemini, sin llamar a la red; solo modo vector."""
+    from genaipocs_core.adapters.gcp_firestore import FirestoreRetrieval
+
+    retrieval_config = config(backend="gcp_firestore", embeddings="gcp")
+    assert retrieval_config.uses_cloud
+    parts = await build_cloud_parts(retrieval_config, cloud_settings(gcp={"project": "p"}))
+    try:
+        assert isinstance(parts.backend, FirestoreRetrieval)
+        assert parts.components["backend"] == "gcp_firestore:gcp"
+    finally:
+        await parts.aclose()
+
+
+@pytest.mark.usefixtures("anonymous_gcp")
+async def test_firestore_without_project_fails_fast() -> None:
+    with pytest.raises(ValueError, match="GCP__PROJECT"):
+        await build_cloud_parts(config(backend="gcp_firestore", embeddings="gcp"), cloud_settings())

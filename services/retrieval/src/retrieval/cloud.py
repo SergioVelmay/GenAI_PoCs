@@ -279,6 +279,16 @@ def _compose(config: RetrievalSettings, settings: Settings, parts: CloudParts) -
         parts.backend = _agent_retrieval(config, settings, parts)
         ranker = "+vertex-ranker" if config.semantic_ranker else ""
         parts.components["backend"] = f"gcp_vector_search:{config.embeddings}{ranker}"
+    elif config.backend == "gcp_firestore":
+        from genaipocs_core.adapters.gcp_firestore import FirestoreRetrieval
+
+        _require(settings.gcp.project, "GCP__PROJECT")
+        firestore = FirestoreRetrieval.from_settings(
+            settings.gcp_firestore, settings.gcp, build_embeddings(config, settings)
+        )
+        parts.closers.append(firestore.close)
+        parts.backend = firestore
+        parts.components["backend"] = f"gcp_firestore:{config.embeddings}"
     if config.reranker == "gcp":
         from google.cloud.discoveryengine_v1 import RankServiceAsyncClient
 
