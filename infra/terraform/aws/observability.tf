@@ -76,6 +76,8 @@ resource "aws_cloudwatch_log_resource_policy" "xray_transaction_search" {
   policy_document = data.aws_iam_policy_document.xray_transaction_search.json
 }
 
+# Ojo: destruirlo solo lo quita del estado; la cuenta sigue en CloudWatchLogs (medido en la 13.5).
+# Para volver: aws xray update-trace-segment-destination --destination XRay
 resource "aws_xray_trace_segment_destination" "logs" {
   count       = local.observability
   destination = "CloudWatchLogs"

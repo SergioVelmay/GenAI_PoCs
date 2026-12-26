@@ -12,7 +12,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
 | 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; checkpointer de LangGraph en DynamoDB (`bc8fcf0`) |
-| 13.5 (en curso) | `3d19df7`, `a8bbcec` | X-Ray Transaction Search en Terraform y collector de AWS probado contra la cuenta: trazas contadas span a span, contadores y alarma de coste corregidos, y coste por caso |
+| 13.5 | `3d19df7`, `a8bbcec`, `d1bf055` | X-Ray Transaction Search en Terraform y collector de AWS probado contra la cuenta: trazas contadas span a span, contadores y alarma de coste corregidos, y coste por caso |
 
 ## Arquitectura
 
@@ -534,8 +534,8 @@ metadatos, los trozos del checkpoint y los writes pendientes. El coste es práct
 decenas de escrituras bajo demanda.
 
 **Actividad de crédito "Create your first Amazon DynamoDB table":** justo después de crear la tabla
-seguía en `NOT_STARTED`. Con la de Lambda, AWS tardó en actualizar el estado. Se revisa en la
-siguiente sesión.
+seguía en `NOT_STARTED`. Con la de Lambda, AWS también tardó en actualizar el estado. ✅ Revisada al
+cerrar la 13.5, el mismo día: `COMPLETED`.
 
 ### 13.5 · Trazas y métricas en CloudWatch y X-Ray (medido el 26-12-2026)
 
@@ -611,6 +611,20 @@ que la acción se ha ejecutado bien. Al desplegar hay que confirmar el correo an
 
 A escala de PoC lo caro son las métricas, no las trazas: cada agente nuevo añade 4. Queda por ver en
 Cost Explorer cómo se facturan Application Signals y sus 112 métricas.
+
+**Cierre de la sesión** (`observability_enabled = false`, un apply revisado de 20 s):
+
+| Qué | Resultado |
+|---|---|
+| Recursos de Terraform | ✅ 10 borrados, 0 creados, 0 cambiados; no queda ninguna alarma |
+| `aws/spans` y `/aws/application-signals/data` | ✅ Borrados por CLI, tras comprobar que solo tenían datos de la demo y de la sonda |
+| Destino de las trazas de X-Ray | ⚠️ Sigue en `CloudWatchLogs`: Terraform lo quita del estado, pero no cambia la cuenta |
+| Regla de indexado `Default` | ⚠️ Sigue al 1 % |
+| Rol `AWSServiceRoleForCloudWatchApplicationSignals` | ⚠️ Lo creó AWS y sigue en la cuenta; no cuesta nada |
+
+Un `destroy` limpio no garantiza que la cuenta vuelva a su estado anterior: los ajustes de cuenta hay
+que comprobarlos aparte. El destino se devuelve con
+`aws xray update-trace-segment-destination --destination XRay`. Sin tráfico, dejarlo así cuesta 0 €.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
