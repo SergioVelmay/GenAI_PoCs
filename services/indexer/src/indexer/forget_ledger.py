@@ -4,7 +4,12 @@ El ledger describe lo indexado en cada destino (`<índice>@<almacén>`). Si el d
 se recrea vacío (Agent Retrieval con `vector_search_enabled`, AI Search con `search_enabled`), el
 worker vería "sin cambios" y lo dejaría vacío. En AI Search lo hace `provision_search_index.py
 --apply` al crear el índice; la colección de Agent Retrieval la crea Terraform, así que se lanza
-esto después del `apply`.
+esto después del `apply`. Firestore (`gcp_firestore`) es de la capa base y conserva los datos:
+solo hace falta si se destruye y se recrea la base.
+
+No borra datos: la supresión de un documento (RGPD, art. 17) es `indexer.producer --delete ID`,
+que borra sus chunks del destino con los ids del ledger. Olvidar el ledger de un destino que aún
+tiene datos dejaría huérfanos los chunks de documentos borrados después.
 
 Uso (solo toca PostgreSQL local; reindexar después sí cuesta embeddings):
     uv run python -m indexer.forget_ledger gcp_vector_search
@@ -24,7 +29,7 @@ from genaipocs_core.config import get_settings
 from indexer.bootstrap import cloud_ledger_index
 from indexer.settings import IndexerSettings
 
-CLOUD_STORES = ("azure_search", "s3_vectors", "gcp_vector_search", "cosmos")
+CLOUD_STORES = ("azure_search", "s3_vectors", "gcp_vector_search", "cosmos", "gcp_firestore")
 
 
 async def forget(vector_store: str) -> int:

@@ -9,7 +9,7 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 |---|---|---|
 | 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
 | 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
-| 15.3 | | Firestore como base vectorial sin coste (`find_nearest`) con los embeddings de Gemini |
+| 15.3 | (en curso) | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini |
 | 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
 | 15.6+ | | Capa efímera por sesiones: AlloyDB/Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
@@ -233,6 +233,54 @@ Conclusiones:
 
 Fuera de la capa gratuita, Cloud Build cuesta 0,006 $/min (0,0055 €/min con 1 $ = 0,91 €,
 08-12-2026): un despliegue del barrido, menos de 0,01 €.
+
+## 15.3 · Firestore como base vectorial sin coste
+
+La base vectorial de la capa base de GCP. Agent Retrieval (antes Vector Search 2.0), Vector Search
+y RAG Engine cobran por nodo u hora y siguen en la capa efímera. Firestore cobra por operación y
+tiene una capa gratuita diaria en la base `(default)`: con el corpus de la PoC (~130 chunks), cada
+búsqueda cuesta unas pocas lecturas de las 50 000 gratis al día.
+
+| Pieza | Azure | AWS | GCP (15.3) |
+|---|---|---|---|
+| Servicio | Cosmos DB for NoSQL (DiskANN) | S3 Vectors | Firestore (índice vectorial *flat*) |
+| Cobro | Capacidad o serverless | Por GB y por consulta | Por operación; capa gratuita diaria |
+| Búsqueda | `VectorDistance`, BM25 e híbrida | Solo vector | Solo vector (`findNearest`, coseno) |
+| Filtro | `WHERE` con parámetros | `$eq`/`$and` | `where` + un índice compuesto por combinación |
+| Identidad | Entra ID (rol de datos) | Rol IAM | Cuenta de la app con `roles/datastore.user` |
+
+Por qué así:
+
+- **Un índice para todas las combinaciones de filtros.** `findNearest` con `where` exige un índice
+  vectorial compuesto con los campos del filtro, y la API admite cualquier subconjunto de los 6
+  filtros (64 combinaciones). Cada chunk guarda en `facets` una clave por subconjunto de sus valores,
+  siempre con su ACL, y la consulta pide una sola con `array-contains`. Con ~130 chunks y 4–5 filtros
+  por chunk son unos miles de entradas en el índice; lo que ocupen se mide en la nube.
+- **Una consulta por ACL**, porque `array-contains` admite un valor: con 1–3 ACL por usuario, 1–3
+  consultas en paralelo que se mezclan por score. La ACL sigue en el servidor y se vuelve a
+  comprobar en cada resultado, como en las otras nubes.
+- **REST con `httpx`** y las credenciales de `gcp_auth`, sin `google-cloud-firestore`: no cambia
+  `uv.lock`, que es común a las tres fases.
+- **Solo vector**: la edición Standard no tiene búsqueda de texto. BM25 e híbrida dan 503
+  (`RetrievalUnavailableError`), como el emulador de Cosmos DB.
+- **Derecho al olvido (RGPD, art. 17)**: borrar un documento (`indexer.producer --delete ID`)
+  borra sus chunks de Firestore con los ids del ledger; un test lo comprueba con el indexer real.
+  `forget_ledger gcp_firestore` no borra datos: solo vale tras recrear la base vacía.
+
+| Pieza | Dónde vive |
+|---|---|
+| `FirestoreVectorStore` (indexer) y `FirestoreRetrieval` (retrieval) | `packages/genaipocs_core/src/genaipocs_core/adapters/gcp_firestore.py` |
+| `INDEXER__VECTOR_STORE=gcp_firestore`, `RETRIEVAL__BACKEND=gcp_firestore`, `GCP_FIRESTORE__*` | `services/indexer`, `services/retrieval`, `genaipocs_core/config.py` y `.env.example` |
+| Base `(default)`, índice vectorial (`facets` + `embedding`, 1024 dimensiones) y permiso de la app | `infra/terraform/gcp/firestore.tf` (`firestore_enabled`) |
+| Tests (Firestore falso con `httpx.MockTransport`; plan simulado) | `packages/genaipocs_core/tests/test_gcp_firestore.py` y `infra/terraform/gcp/tests/firestore.tftest.hcl` |
+
+### Resultados en local (medido el 26-12-2026)
+
+| Prueba | Resultado | |
+|---|---|---|
+| Tests del adaptador | 22 en verde: tipos, `facets`, upsert por lotes de 500, ACL en el servidor, una consulta por ACL, padres, errores y la supresión de un documento | ✅ |
+| Puntos de entrada | Settings, rama del indexer y selector del retrieval, sin red | ✅ |
+| `terraform test` de Firestore | 4 en verde: apagado por defecto, `(default)` en `europe-west4`, índice y permiso | ✅ |
 
 ## Verificación previa (19-12-2026)
 

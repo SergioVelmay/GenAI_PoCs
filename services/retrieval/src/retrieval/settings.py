@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Buscadores de nube del carril B; `pgvector` puede ser local (Docker) o gestionado.
-CLOUD_SEARCH = frozenset({"azure_search", "gcp_vector_search"})
+CLOUD_SEARCH = frozenset({"azure_search", "gcp_vector_search", "gcp_firestore"})
 # Búsqueda dentro de la base de datos operacional (4.P): local (Docker, emulador) o gestionada.
 DATABASES = frozenset({"pgvector", "cosmos"})
 
@@ -31,7 +31,10 @@ class RetrievalSettings(BaseSettings):
     # Composicion cloud (carril B/A). Cada opcion distinta del valor por defecto tiene coste,
     # salvo `pgvector` con hashing (busca en vivo en el PostgreSQL de Docker, 4.P1) y `cosmos`
     # con hashing contra su emulador (4.P4).
-    backend: Literal["local", "pgvector", "cosmos", "azure_search", "gcp_vector_search"] = "local"
+    # `gcp_firestore` (15.3): Firestore con índice vectorial, solo modo vector.
+    backend: Literal[
+        "local", "pgvector", "cosmos", "azure_search", "gcp_vector_search", "gcp_firestore"
+    ] = "local"
     embeddings: Literal["hashing", "azure", "bedrock", "gcp"] = "hashing"
     # Ranker integrado en el backend: Semantic Ranker (AI Search) o VertexRanker (Agent Retrieval).
     semantic_ranker: bool = False
@@ -45,6 +48,8 @@ class RetrievalSettings(BaseSettings):
             raise ValueError("El backend local solo usa hashing y no tiene ranker integrado")
         if self.backend in DATABASES and self.semantic_ranker:
             raise ValueError("La base de datos no tiene ranker integrado: usa RETRIEVAL__RERANKER")
+        if self.backend == "gcp_firestore" and self.semantic_ranker:
+            raise ValueError("Firestore no tiene ranker integrado: usa RETRIEVAL__RERANKER")
         if self.backend in CLOUD_SEARCH and self.embeddings == "hashing":
             raise ValueError("El backend cloud necesita el mismo encoder cloud que la ingesta")
         return self
