@@ -259,3 +259,130 @@ async def test_tool_mode_rejects_tools_with_forced_tool_structured_output() -> N
         await BedrockConverseLLM(_client(), MODEL).complete(
             [ChatMessage(Role.USER, "hola")], response_schema=SCHEMA, tools=TOOLS
         )
+
+
+# Claude 5 (13.4): sin `temperature`, razonamiento apagado en Haiku y, en Sonnet 5.5, salida
+# estructurada nativa (el tool use forzado da 400). Nova y Claude 4.5 siguen como antes.
+HAIKU_5 = "eu.anthropic.claude-haiku-5-5"
+SONNET_5 = "eu.anthropic.claude-sonnet-5-5"
+
+
+async def test_claude_5_haiku_drops_temperature_and_turns_thinking_off() -> None:
+    client = _client()
+    stubber = Stubber(client)
+    stubber.add_response(
+        "converse",
+        _response([{"text": "hola"}]),
+        {
+            "modelId": HAIKU_5,
+            "messages": [{"role": "user", "content": [{"text": "hola"}]}],
+            "inferenceConfig": {"maxTokens": 100},
+            "additionalModelRequestFields": {"thinking": {"type": "disabled"}},
+        },
+    )
+
+    with stubber:
+        response = await BedrockConverseLLM(client, HAIKU_5).complete(
+            [ChatMessage(Role.USER, "hola")], max_tokens=100
+        )
+
+    assert response.content == "hola"
+    stubber.assert_no_pending_responses()
+
+
+async def test_claude_5_haiku_keeps_forced_tool_use_for_structured_output() -> None:
+    client = _client()
+    stubber = Stubber(client)
+    tool_use = {"toolUse": {"toolUseId": "t1", "name": "Answer", "input": {"ok": True}}}
+    stubber.add_response(
+        "converse",
+        _response([tool_use]),
+        {
+            "modelId": HAIKU_5,
+            "messages": [{"role": "user", "content": [{"text": "hola"}]}],
+            "additionalModelRequestFields": {"thinking": {"type": "disabled"}},
+            "toolConfig": {
+                "tools": [
+                    {
+                        "toolSpec": {
+                            "name": "Answer",
+                            "description": "Respuesta",
+                            "inputSchema": {"json": dict(SCHEMA.json_schema)},
+                        }
+                    }
+                ],
+                "toolChoice": {"tool": {"name": "Answer"}},
+            },
+        },
+    )
+
+    with stubber:
+        response = await BedrockConverseLLM(client, HAIKU_5).complete(
+            [ChatMessage(Role.USER, "hola")], response_schema=SCHEMA
+        )
+
+    assert json.loads(response.content) == {"ok": True}
+
+
+async def test_claude_sonnet_5_5_uses_native_structured_output_without_thinking_flag() -> None:
+    client = _client()
+    stubber = Stubber(client)
+    stubber.add_response(
+        "converse",
+        _response([{"text": '{"ok": true}'}]),
+        {
+            "modelId": SONNET_5,
+            "messages": [{"role": "user", "content": [{"text": "hola"}]}],
+            "outputConfig": {
+                "textFormat": {
+                    "type": "json_schema",
+                    "structure": {
+                        "jsonSchema": {
+                            "name": "Answer",
+                            "schema": json.dumps(SCHEMA.json_schema),
+                        }
+                    },
+                }
+            },
+        },
+    )
+
+    with stubber:
+        # Aunque se pida el modo "tool", Sonnet 5.5 no admite tool use forzado.
+        response = await BedrockConverseLLM(client, SONNET_5, structured_mode="tool").complete(
+            [ChatMessage(Role.USER, "hola")], response_schema=SCHEMA
+        )
+
+    assert json.loads(response.content) == {"ok": True}
+
+
+async def test_claude_sonnet_5_5_rejects_forced_tool_choice_before_calling() -> None:
+    llm = BedrockConverseLLM(_client(), SONNET_5)
+    tools = ToolConfig(tools=(ToolSpec("buscar", "Busca", {"type": "object"}),), choice="required")
+
+    with pytest.raises(LLMError, match="tool use forzado"):
+        await llm.complete([ChatMessage(Role.USER, "hola")], tools=tools)
+
+
+@pytest.mark.parametrize(
+    ("model", "claude_5", "thinking_off", "no_forced_tools"),
+    [
+        ("eu.amazon.nova-lite-v1:0", False, False, False),
+        ("eu.anthropic.claude-haiku-4-5-20251001-v1:0", False, False, False),
+        ("eu.anthropic.claude-sonnet-4-5-20250929-v1:0", False, False, False),
+        ("eu.anthropic.claude-haiku-5-5", True, True, False),
+        ("global.anthropic.claude-sonnet-5", True, False, False),
+        ("eu.anthropic.claude-sonnet-5-5", True, False, True),
+        ("global.anthropic.claude-sonnet-5-6", True, False, True),
+        ("global.anthropic.claude-opus-5-6", True, False, True),
+        ("global.anthropic.claude-fable-5-2", True, False, True),
+    ],
+)
+def test_claude_5_detection_by_family_and_version(
+    model: str, claude_5: bool, thinking_off: bool, no_forced_tools: bool
+) -> None:
+    llm = BedrockConverseLLM(_client(), model)
+
+    assert llm._claude_5 is claude_5
+    assert llm._thinking_off is thinking_off
+    assert llm._no_forced_tools is no_forced_tools

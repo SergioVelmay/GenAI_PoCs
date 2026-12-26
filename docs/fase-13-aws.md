@@ -227,6 +227,64 @@ terraform -chdir=infra/terraform/aws apply sweeper.tfplan
 aws lambda invoke --function-name genaipocs-dev-sweeper --payload '{}' out.json   # simulacro
 ```
 
+### 13.4 · Bedrock con Claude 5.5
+
+**Los modelos de Claude en AWS pasan a la generación 5.5.** Haiku 4.5 es ya un modelo *legacy*;
+Haiku 5.5 hace de `strong` del router (el `cheap` sigue siendo Nova Lite) y Sonnet 5.5 de juez de
+evals (nunca uno de los modelos del router: `judge_models`). Los dos son perfiles de inferencia
+`eu.` (residencia en la UE; el `global.` es un ~10 % más barato pero puede salir de la UE).
+
+| Variable | Antes | Ahora |
+|---|---|---|
+| `BEDROCK__CHAT_MODEL_ID` (`strong`) | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | `eu.anthropic.claude-haiku-5-5` |
+| `BEDROCK__JUDGE_MODEL_ID` (juez) | `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` | `eu.anthropic.claude-sonnet-5-5` |
+| `agentcore_harness_model_id` (Terraform) | Haiku 4.5 | Haiku 5.5 |
+
+Los IDs de la 5.5 no llevan fecha ni `-v1:0`. Se comprobaron en `eu-north-1` (26-12-2026), no de
+memoria:
+
+```bash
+aws bedrock get-inference-profile --inference-profile-identifier eu.anthropic.claude-haiku-5-5
+# ACTIVE; enruta a eu-north-1, eu-west-1, eu-west-3, eu-central-1, eu-south-1 y eu-south-2
+aws bedrock get-inference-profile --inference-profile-identifier eu.anthropic.claude-sonnet-5-5
+# ACTIVE; las mismas seis regiones
+aws bedrock get-foundation-model --model-identifier anthropic.claude-haiku-5-5
+# ACTIVE, inferencia solo por perfil (INFERENCE_PROFILE), streaming sí (igual en Sonnet 5.5)
+```
+
+**Lo que cambia en la API para los Claude 5** (`adapters/bedrock.py`, detección por familia y
+versión del ID; Nova y Claude 4.5 siguen igual):
+
+| Comportamiento | Claude 4.5 y Nova | Claude 5 |
+|---|---|---|
+| `temperature` | Se envía (0 por defecto) | No se envía: un valor no predeterminado da 400 |
+| Razonamiento | No hay | Haiku 5.5 lo trae activado; se apaga (`thinking: disabled`) para que cueste y tarde como Haiku 4.5. Sonnet 5.5 no admite apagarlo: el juez razona |
+| Salida estructurada | Tool use forzado | Haiku 5.5, igual; Sonnet y Opus 5.5+ (y Fable 5.1+) rechazan el tool use forzado: `outputConfig` con JSON Schema |
+| `choice` de tools distinto de `auto` | Se envía | Sonnet y Opus 5.5+: error local antes de llamar, en lugar del 400 |
+
+Con `LLM_GATEWAY__ENGINE=litellm`, el despliegue de Bedrock de un Claude 5 lleva
+`additional_drop_params: ["temperature"]`, que descarta la temperatura solo ahí, no en los demás
+proveedores de la cadena de fallback.
+El harness de AgentCore (`agentcore_harness_model_id`, apagado hasta la 13.8) pasa también a
+Haiku 5.5: en la 13.8 hay que comprobar que su bucle no envía `temperature`.
+
+**Precios** (Price List API de AWS, 26-12-2026, `eu-north-1`, perfil `eu.`; `PriceTable` en
+dólares, el código los muestra en euros):
+
+| Modelo | Entrada $/M | Salida $/M | Caché leída $/M | Caché escrita $/M |
+|---|---|---|---|---|
+| Haiku 4.5 (antes) | 1,00 | 5,00 | 0,10 | 1,25 |
+| Haiku 5.5 | 0,11 | 0,55 | 0,011 | 0,1375 |
+| Sonnet 4.5 (antes) | 3,00 | 15,00 | 0,30 | 3,75 |
+| Sonnet 5.5 | 2,20 | 11,00 | 0,11 | 2,75 |
+
+El `strong` pasa a costar ~9 veces menos por token que Haiku 4.5. Haiku 5.5 cobra 5 veces la
+entrada por encima de 100 K tokens (tarifa de contexto largo, que `PriceTable` no modela).
+
+**Primera llamada:** usar Claude en Bedrock exige aceptar una vez las condiciones de Anthropic
+(formulario de caso de uso en la consola de Bedrock). Lo hace Sergio; sin eso, la primera
+invocación da `AccessDeniedException`.
+
 ## 2. Resultados
 
 ### 13.1 (medido el 19-12-2026)

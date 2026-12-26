@@ -52,6 +52,15 @@ def test_cache_writes_have_their_own_price() -> None:
     assert cost == Decimal("0.0067")
 
 
+def test_claude_5_5_on_bedrock_with_the_regional_eu_profile() -> None:
+    usage = TokenUsage(input_tokens=5000, output_tokens=100, cached_input_tokens=2000)
+
+    # Haiku 5.5: (3000 x 0.11 + 2000 x 0.011 + 100 x 0.55) / 1M
+    assert PriceTable().cost("eu.anthropic.claude-haiku-5-5", usage) == Decimal("0.000407")
+    # Sonnet 5.5: (3000 x 2.20 + 2000 x 0.11 + 100 x 11.00) / 1M
+    assert PriceTable().cost("eu.anthropic.claude-sonnet-5-5", usage) == Decimal("0.00792")
+
+
 def test_gemini_implicit_cache_and_thinking_tokens() -> None:
     # 4096 cacheados (dentro de la entrada) y 38 de salida, de ellos 30 de razonamiento.
     usage = TokenUsage(input_tokens=5000, output_tokens=38, cached_input_tokens=4096)

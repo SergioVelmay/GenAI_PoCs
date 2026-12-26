@@ -58,6 +58,11 @@ DEFAULT_PRICES: Mapping[str, ModelPrice] = {
     "amazon.nova-pro": _p("0.80", "3.20", "0.20"),
     "anthropic.claude-haiku-4-5": _p("1.00", "5.00", "0.10", "1.25"),
     "anthropic.claude-sonnet-4-5": _p("3.00", "15.00", "0.30", "3.75"),
+    # Claude 5.5 en Bedrock (13.4, Price List API de AWS del 26-12-2026, `eu-north-1`, perfil `eu.`
+    # regional; el `global.` es ~10 % más barato). Escritura en caché de 5 min; hasta 100 K tokens
+    # de entrada en Haiku (por encima, tarifa de contexto largo, 5 veces la entrada).
+    "anthropic.claude-haiku-5-5": _p("0.11", "0.55", "0.011", "0.1375"),
+    "anthropic.claude-sonnet-5-5": _p("2.20", "11.00", "0.11", "2.75"),
     # Gemini (endpoint `global`, hasta 200 K tokens; `eu` ~+10 %), verificado el 14-11-2026. La
     # caché implícita no cobra escritura. Ya con las subidas anunciadas: Argon pasa de 2/10 el
     # 1-12-2026 y 3.8 Flash de 0,75/3,75 el 1-1-2027 (la validación en la nube será después).

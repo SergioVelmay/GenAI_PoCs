@@ -106,7 +106,7 @@ def test_committed_residual_report_is_reproducible() -> None:
     ("cloud", "provider_id"),
     [
         ("gcp", "vertex:gemini-4-argon"),
-        ("aws", "bedrock:eu.anthropic.claude-sonnet-4-5-20250929-v1:0"),
+        ("aws", "bedrock:eu.anthropic.claude-sonnet-5-5"),
         ("azure", "azure:chat:gpt-5.6-sol"),
     ],
 )

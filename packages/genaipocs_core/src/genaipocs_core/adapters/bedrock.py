@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 import time
 from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
         ContentBlockTypeDef,
         ConverseRequestTypeDef,
         ConverseResponseTypeDef,
+        InferenceConfigurationTypeDef,
         MessageTypeDef,
         SystemContentBlockTypeDef,
         ToolChoiceTypeDef,
@@ -56,6 +58,16 @@ if TYPE_CHECKING:
 type StructuredMode = Literal["tool", "native"]
 
 _END = object()  # Fin del stream de ConverseStream (lo pone el hilo lector).
+
+# Claude 5 en Bedrock (13.4): rechazan `temperature` con un valor que no sea el predeterminado
+# (400), así que no se envía; Haiku 5.5 trae el razonamiento activado y se apaga (lo admite con el
+# esfuerzo por defecto), para que cueste y tarde como Haiku 4.5; y desde Sonnet y Opus 5.5 (y
+# Fable 5.1) el tool use forzado da 400, así que la salida estructurada va por `outputConfig`.
+CLAUDE_5 = re.compile(r"anthropic\.claude-(?:haiku|sonnet|opus|fable|mythos)-5")
+_THINKING_OFF = re.compile(r"anthropic\.claude-haiku-5")
+_NO_FORCED_TOOLS = re.compile(
+    r"anthropic\.claude-(?:sonnet|opus)-5-[5-9]|anthropic\.claude-(?:fable|mythos)-5-[1-9]"
+)
 
 _TRANSIENT_CODES = frozenset(
     {
@@ -160,7 +172,13 @@ class BedrockConverseLLM:
     ) -> None:
         self._client = client
         self._model_id = model_id
-        self._structured_mode = structured_mode
+        self._claude_5 = bool(CLAUDE_5.search(model_id))
+        self._no_forced_tools = bool(_NO_FORCED_TOOLS.search(model_id))
+        # Sin tool use forzado, la salida estructurada solo puede ir por `outputConfig`.
+        self._structured_mode: StructuredMode = (
+            "native" if self._no_forced_tools else structured_mode
+        )
+        self._thinking_off = bool(_THINKING_OFF.search(model_id))
 
     @classmethod
     def from_settings(
@@ -210,13 +228,18 @@ class BedrockConverseLLM:
             else:
                 conversation.append({"role": role, "content": content})
 
-        request: ConverseRequestTypeDef = {
-            "modelId": self._model_id,
-            "messages": conversation,
-            "inferenceConfig": {"temperature": temperature},
-        }
+        if tools is not None and tools.choice != "auto" and self._no_forced_tools:
+            raise LLMError(f"{self._model_id} no admite tool use forzado: usa choice='auto'.")
+        inference: InferenceConfigurationTypeDef = {}
+        if not self._claude_5:
+            inference["temperature"] = temperature
         if max_tokens is not None:
-            request["inferenceConfig"]["maxTokens"] = max_tokens
+            inference["maxTokens"] = max_tokens
+        request: ConverseRequestTypeDef = {"modelId": self._model_id, "messages": conversation}
+        if inference:
+            request["inferenceConfig"] = inference
+        if self._thinking_off:
+            request["additionalModelRequestFields"] = {"thinking": {"type": "disabled"}}
         if system:
             request["system"] = system
         if tools is not None:
