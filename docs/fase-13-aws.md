@@ -11,7 +11,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.1 | `9334a2a` | Región `eu-north-1` (cambio del plan), Terraform con `aws login`, backend S3 con bloqueo nativo, presupuestos en bruto de la capa base y del total, y actividad de crédito del presupuesto |
 | 13.2 | `37de146` | OIDC de GitHub Actions con un rol de plan y otro de apply, workflow `terraform-aws.yml` (plan en las PR y apply aprobado en el environment `aws-apply`) y presupuesto `monthly` a 32 € |
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
-| 13.4 | `f363eea`, `601287e` (+ modelos del plan Free) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles de RAG y DynamoDB, pendientes |
+| 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; DynamoDB, pendiente |
 
 ## Arquitectura
 
@@ -424,6 +424,83 @@ gratuitos de Lambda; Scheduler y SNS, dentro de su capa gratuita.
 `aws freetier list-account-activities` la daba como `COMPLETED` con la Lambda del barrido, que no
 tiene endpoint público. AWS cuenta la función creada, no la URL; la 13.3b se descarta sin crear
 nada.
+
+### 13.4 · RAG en AWS: carriles A y B (medido el 26-12-2026)
+
+Primera vez que los carriles de RAG de AWS corren contra la nube: hasta ahora solo había stubs y el
+emulador. Corpus completo, clasificado y con ACL: 116 documentos (114 `public` y 2 `internal`), el
+mismo de Azure y GCP. Se lee en solo lectura de `data/synthetic/` de la carpeta principal, porque
+el worktree no lo tiene.
+
+| Carril | Ingesta | Resultado |
+|---|---|---|
+| B. SDK nativo | Producer → SQS → worker → Titan v2 → S3 Vectors | ✅ 116 documentos, 131 chunks y 131 vectores; todo a la primera entrega, DLQ vacía |
+| A. Gestionado | `managed_ingestion.py aws --apply` → S3 + sincronización de la KB | ✅ Job `COMPLETE`: 116 escaneados, 116 indexados, 0 fallidos |
+
+**Carril B: retrieval con el golden v2** (`retrieval_eval --engine aws`, 144 preguntas, top-5, solo
+vector: S3 Vectors no tiene búsqueda de texto). La ACL va en el filtro de `QueryVectors`:
+
+| Motor | Hit@1 | Hit@5 | Recall@5 | MRR | nDCG@5 | Fugas ACL | p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ✅ AWS S3 Vectors + Titan | 0,991 | 1,000 | 0,991 | 0,996 | 0,980 | 0 | 668 ms |
+| Azure AI Search, vector (14 A) | 1,000 | 1,000 | 0,952 | 1,000 | 0,979 | 0 | 186 ms |
+| Local, `native` vector (hashing) | 0,947 | 1,000 | 0,759 | 0,974 | 0,897 | 0 | 0,2 ms |
+
+Calidad a la par con Azure, con 0 fugas en las 14 preguntas `acl_adversarial`. La latencia incluye
+la red desde Madrid a Estocolmo y el embedding de cada consulta en Bedrock.
+
+**Carril A: fidelidad de la KB** (`managed_eval --engine bedrock_kb --budget-eur 0.30`: 10
+preguntas con respuesta y 5 sin ella; genera Nova 2 Lite y juzga gpt-oss-120b). La primera
+ejecución se quedó en 0 de 10 por dos fallos de nuestro código, no del servicio. Se arreglaron y
+se repitió:
+
+| Medida | Antes | Ahora |
+|---|---|---|
+| Respuestas aceptadas (de 10) | ❌ 0: 5 «texto sin cita» y 5 «span no corresponde» | ✅ 10 |
+| Faithfulness de esas 10 | — | ✅ 1,00 en las 10 |
+| Juez | ❌ `AccessDeniedException` en la primera llamada | ✅ 0 errores |
+| Fugas ACL | 0 | ✅ 0 |
+| Sin respuesta (5) | — | ⚠️ 2 rechazadas, 3 respondidas (2 con faithfulness 0,75 y 0,40) |
+| p50 | 1.329 ms | 1.531 ms |
+
+Qué pasó, literal:
+
+| Fallo | Caso medido | Arreglo |
+|---|---|---|
+| La KB deja fuera de la cita el punto final de cada frase, y el validador exigía citar todo lo que no fuera espacio | «Las puertas abren 30 minutos antes del inicio en Lisbon.»: cita de 55 caracteres en una respuesta de 56; el hueco es el `.` | Fuera de las citas solo se admite espacio y una lista cerrada de puntuación de frase (`. , ; : ! ? ¡ ¿ … " ' « » ( )`). No entran `-` ni `%`, que cambian una cifra citada («50» → «-50», «50 %»), ni ninguna letra o cifra |
+| El span empieza en el espacio que precede al texto citado, que llega sin él | Span 95–274 (180 caracteres) para un texto de 177: los 3 primeros son ` \n\n` | El texto se busca desde `span.start`, y entre los dos solo puede haber espacio |
+| gpt-oss-120b no admite prompt caching y el juez marca `cache_checkpoint` | `AccessDeniedException: ... your request did not allow prompt caching` | `cachePoint` solo para Claude y Nova (`_PROMPT_CACHE`, también con prefijos `eu.` y `global.`); con otros modelos no se envía |
+
+Las dos preguntas rechazadas traían una cita sin referencias («Cita Bedrock sin referencias»). Se
+rechazan a propósito: es el comportamiento fail-closed, y cuentan como abstención. Las respuestas
+a 2 preguntas `acl_*` usaron solo documentos `public`, sin fugas, pero el juez las puntúa como poco
+fieles. Es el mismo patrón de sobre-respuesta que ya se vio en el carril A de las otras nubes.
+
+**Prompt caching por modelo** (`llm_cache_benchmark.py --runs 2`, manual de unos 9.000 tokens). Lo
+pidió la coordinadora para comprobar que gpt-oss devuelve 0 aciertos sin error:
+
+| Modelo | Tokens cacheados | Coste sin → con caché | Ahorro |
+|---|---:|---|---:|
+| ✅ Nova 2 Lite | 9.000 (segunda llamada) | 0,0061 € → 0,0009 € | 85 % |
+| ✅ gpt-oss-120b | 0, sin errores | 0,0026 € → 0,0026 € | 1 % |
+
+**Coste del bloque:**
+
+| Concepto | Coste € |
+|---|---:|
+| Juez gpt-oss-120b | 0,005 (medido) |
+| Benchmark de caché | 0,012 (medido) |
+| Embeddings de Titan, generación de la KB con Nova 2 Lite, SQS y S3 Vectors | ≈ 0,02 (estimado) |
+| **Total** | **≈ 0,04** (tope: 0,50) |
+
+Cost Explorer lo confirmará en un día o dos.
+
+**Cómo se ejecutó** (para repetirlo):
+- Las salidas de Terraform y las credenciales temporales de `aws login` van solo en el entorno del
+  proceso, a través de un perfil `genaipocs` en ficheros de `.tmp/` que se borran al terminar.
+- El `.env` de Sergio no cambia. Se ejecuta desde una copia en `.tmp/` sin `SQS__ENDPOINT_URL`, por
+  dos motivos: con un endpoint, el adaptador de SQS usa credenciales ficticias (ElasticMQ), y un
+  valor vacío no pisa al `.env` (`env_ignore_empty`).
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
