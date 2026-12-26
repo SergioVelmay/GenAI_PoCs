@@ -10,7 +10,7 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 | 14 B.1 | `6206d01` | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
 | 14 B.2 | `35bdb35` | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
 | 14 B.3 y 14 B.4 | `2af5ed5` | Imágenes de GHCR comprobadas (plataformas y firma); Foundry por token, Content Safety, Language y Document Intelligence F0, y Cosmos DB en la capa gratuita con 1000 RU/s en el contenedor |
-| 14 B.5 (código) | `a22348e` | Terraform de `edge_api` y `retrieval` en Container Apps, en una VNet con service endpoint a Cosmos y collector sidecar. Apagado (`container_apps_enabled = false`): **pendiente de aplicar** en la PR siguiente. Corpus indexado en Cosmos |
+| 14 B.5 | `a22348e` y (este commit) | `edge_api` y `retrieval` en Container Apps (escala a cero) en una VNet con service endpoint a Cosmos, collector sidecar con identidad gestionada, `/ask` y `/ask/stream` medidos; corregidos la IP del cliente (rango de Envoy) y los logs del entorno (Azure Monitor). Corpus indexado en Cosmos |
 
 ## Parte sin coste (PR #42)
 
@@ -201,7 +201,7 @@ API del registro no pide credenciales para leer.
   así que la cuenta deja de ser serverless. Las 1000 RU/s van **en el contenedor**: en la base de
   datos (compartidas), Cosmos rechaza el índice vectorial.
 
-### 14 B.5 · Servicios en Container Apps (código, pendiente de aplicar)
+### 14 B.5 · Servicios en Container Apps
 
 - **Qué se despliega** (`container_apps_enabled`): `edge_api` y `retrieval` con la imagen
   `azure-sha-<7>` de GHCR, fijada por digest. Escalan a cero y llaman a Cosmos (búsqueda híbrida) y
@@ -215,10 +215,16 @@ API del registro no pide credenciales para leer.
   balanceador estándar y las IPs públicas del entorno (~0,04 €/h según la página de precios), así
   que es efímero.
 - **Entrada:** HTTPS de Container Apps, limitada a `container_apps_allowed_cidrs` hasta Front Door
-  + WAF (14 B.9). El edge confía en `X-Forwarded-For` solo desde la subred (Envoy):
-  `--forwarded-allow-ips 10.40.0.0/27`.
+  + WAF (14 B.9); con dos redes (casa y móvil), las dos IPs. Cosmos suma las suyas con
+  `cosmos_extra_client_cidrs` (nueva). El edge confía en `X-Forwarded-For` solo si llega de Envoy:
+  `--forwarded-allow-ips 100.100.0.0/17`, el rango que reserva un entorno con workload profiles
+  (medido: no es la subred, ver resultados).
 - **Telemetría:** collector OTLP como sidecar con `--config=env:OTELCOL_CONFIG` (la misma
   `infra/otel/collector-azure.yaml`, sin volúmenes) y el rol *Monitoring Metrics Publisher*.
+- **Logs del entorno:** `logs_destination = "azure-monitor"` y un diagnostic setting con
+  `ContainerAppConsoleLogs` y `ContainerAppSystemLogs` hacia el workspace de la capa base. El
+  destino `log-analytics` escribe con la clave compartida del workspace, desactivada (solo Entra ID).
+- **Resource providers:** `Microsoft.Network` entra en la lista de `versions.tf` (VNet y subred).
 - **Imágenes por nube:** las de GHCR no traían ningún SDK de nube (`uv sync --package <servicio>`
   sin extras). La coordinadora añadió extras `azure`, `aws` y `gcp` y una variante por nube
   (PR #48): `genaipocs-edge-api:azure-sha-07dc61c`.
@@ -398,7 +404,7 @@ terminar):
 | `text_es`, `reembolso` | (singular de «reembolsos») | No | ⚠️ |
 | `text_en`, `refunds` y `cancel` | «Refund request for a cancelled event» | Sí | ✅ |
 
-### 14 B.5 (medido el 20-12-2026, sin aplicar)
+### 14 B.5 (medido el 20-12-2026 y el 26-12-2026)
 
 | Paso | Detalle | Duración | Resultado | |
 |---|---|---|---|---|
@@ -406,7 +412,45 @@ terminar):
 | Limitación de Cosmos | 3 respuestas `429` (subestado 3200) a 1000 RU/s | — | Reintentadas por el worker: 0 en la DLQ | ⚠️ |
 | Retrieval en local contra Cosmos | `POST /search/hybrid` «¿Cómo pido un reembolso de una entrada?» | — | 3 políticas de reembolso en español (RRF del motor) | ✅ |
 | `terraform test` | 5 runs nuevos (`container_apps.tftest.hcl`); 74 en el módulo | — | `Success! 74 passed, 0 failed` | ✅ |
-| `plan` con las imágenes `azure-sha-07dc61c` | 11 a crear, 3 en sitio (Cosmos solo añade la regla de la subred) | — | Sin aplicar: la PR #42 se fusiona sin coste | ⚠️ |
+| `plan` con las imágenes `azure-sha-07dc61c` | 11 a crear, 3 en sitio (Cosmos solo añade la regla de la subred) | — | Sin aplicar el 20-12: la PR #42 se fusiona sin coste | ⚠️ |
+| Primer `apply` (26-12) | Falla en la VNet: `MissingSubscriptionRegistration` de `Microsoft.Network` | 99 s | Solo el cambio de siempre del barrido; nada creado | ❌ |
+| `apply` tras registrar `Microsoft.Network` | Entorno (15 min 15 s), regla de red de Cosmos (8 min 22 s), 2 apps (20 s) y 6 roles | 1.034 s | `11 added, 3 changed, 0 destroyed` | ✅ |
+| Primera petición | `403 RBAC: access denied` de Envoy: la IP pública había cambiado | 0,4–0,9 s | La restricción de entrada funciona | ✅ |
+| `apply` de las dos IPs (casa y móvil) | `cosmos_extra_client_cidrs` y dos reglas `Allow` por app | 579 s | 5 cambios en sitio (Cosmos 8 min 21 s) | ✅ |
+
+**Servicios desplegados** (medido el 26-12-2026, imágenes `azure-sha-07dc61c`):
+
+| Prueba | Detalle | Tiempo | Resultado | |
+|---|---|---|---|---|
+| Arranque en frío | Primer `/health` con 0 réplicas: `retrieval` y `edge` | 43–54 s | HTTP 200 | ⚠️ |
+| Desglose del arranque de `retrieval` | Imagen de 154 MB descargada en 8,0 s; el collector (115 MB) en 6,7 s, en paralelo | — | Contenedor iniciado 24 s después de la descarga | ⚠️ |
+| Escala a cero | Sin peticiones, la réplica se apaga sola (`KEDAScaleTargetDeactivated`) | ~6 min | 0 réplicas | ✅ |
+| `retrieval` `/search/hybrid` en caliente | «¿Cómo pido un reembolso de una entrada?»: embeddings de Foundry + RRF de Cosmos | 0,78–0,84 s (5,7 s la primera) | Las 3 políticas de reembolso en español | ✅ |
+| `edge` `/ask` extractivo | Sin modelo | 5,6 s la primera; 0,5 s con caché | `verified: true`, 5 citas | ✅ |
+| `edge` `/ask/stream` extractivo | Sin modelo | 0,54 s el primer trozo, 0,72 s el total | 286 trozos y `done` | ✅ |
+| `edge` `/ask/stream` generativo | 3 preguntas distintas (sin caché), con `EDGE__ANSWER_MODE=generative` | 2,3–6,7 s el primer trozo; 2,9–8,3 s el total | `generative`, `verified: true`, `degraded: false`, 1–2 citas | ✅ |
+| Telemetría por el sidecar | `AppRequests`, `AppDependencies`, `AppMetrics` y `AppTraces` de `genaipocs.edge_api` y `genaipocs.retrieval` | — | Ingesta con la identidad gestionada | ✅ |
+| Barrido en simulacro | 17 de la capa base, 4 efímeros vigentes (caducan el 27-12), 1 sin etiqueta | — | Nada que borrar; gasto del 0,17 % del presupuesto | ✅ |
+
+**Qué pasó con la IP del cliente.** Con `--forwarded-allow-ips 10.40.0.0/27`, 8 peticiones
+anónimas con un `X-Forwarded-For` falso dieron `[200, 200, 200, 200, 200, 429, 429, 429]`, como se
+esperaba. Pero App Insights registró `net.peer.ip = 100.100.0.99` en todas: Envoy llega desde el
+rango reservado del entorno, no desde la subred, así que uvicorn no confiaba en él y tomaba la IP
+de Envoy como cliente. Todos los anónimos compartían una cuota por instancia de Envoy: cinco
+preguntas de cualquiera dejaban sin servicio al resto. La documentación de la ingress lo confirma
+(«Only the rightmost IP is provided by Azure Container Apps»): Envoy añade la IP real a la derecha.
+Con `100.100.0.0/17`, la misma prueba da el mismo 429 y App Insights registra la IP real en las 8
+peticiones (`admitted` ×5, `rate_limited` ×3); la falsa se ignora.
+
+**Qué pasó con los logs.** Con `logs_destination = "log-analytics"` no apareció ninguna tabla
+`ContainerAppConsoleLogs_CL` en 1 h, sin errores. Ese destino escribe con la clave compartida del
+workspace, y el workspace tiene `local_authentication_enabled = false`. Con `azure-monitor` y el
+diagnostic setting, a los pocos minutos: logs de consola de los 4 contenedores (162 líneas del
+edge) y eventos del sistema (descarga de la imagen, sondas, escalado).
+
+**Grupo de infraestructura del entorno** (`rg-genaipocs-dev-cae`): un balanceador Standard
+(`capp-svc-lb`) y una IP pública Standard (`capp-svc-lb-ip`). Su coste real, en Cost Management a
+las 24 h.
 
 **Qué pasó con `identity_id`:** el test nuevo comparte el entorno con los workers de la 10.6 y
 el `plan` falló con `expected template.0.custom_scale_rule.0.identity_id to be one of ["System"],
@@ -471,6 +515,17 @@ got system`. azurerm 5.x cambió el valor; corregido en `queue_workers.tf`.
 - **Cuenta Microsoft personal con MFA propia:** el inicio de sesión con código de dispositivo, en
   una ventana privada, fuerza el segundo factor. Las fases 13 y 15 no lo necesitan (otras nubes),
   pero sí cualquier cuenta personal de Azure.
+- **VNet con service endpoint en lugar de private endpoint (14 B.5, decisión de Sergio):** Cosmos
+  solo admite la subred y las IPs de quien despliega, sin cargo por endpoint. Límite: el entorno con
+  VNet crea un balanceador y una IP pública que cobran mientras existe, y tarda 15 min en crearse
+  (frente a segundos las apps): es efímero y se recrea en cada sesión.
+- **Confiar en `X-Forwarded-For` solo desde `100.100.0.0/17` (14 B.5):** es el rango reservado de
+  la plataforma, de donde llega Envoy. Límite: otra app del mismo entorno también sale de ahí y
+  podría falsear la cabecera; hoy solo están `edge_api` y `retrieval`. Con Front Door (14 B.9),
+  la IP del cliente vendrá de su cabecera y habrá que revisar la cadena.
+- **Logs de Container Apps por Azure Monitor (14 B.5):** el workspace no admite claves
+  compartidas, así que `log-analytics` no sirve. Límite: un recurso más (diagnostic setting) y
+  tablas propias (`ContainerAppConsoleLogs`), no las `_CL` de los ejemplos.
 
 ## 5. Pendiente con coste
 
@@ -479,10 +534,9 @@ con el barrido, App Configuration, Key Vault y la observabilidad, < 0,02 €/dí
 vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope.
 Desde la 14 B.4, Cosmos DB: si aparece throughput facturado, la capa gratuita no se está aplicando.
 Por decidir: quitar `cosmos_full_text_preview` en la suscripción personal (el `plan` lo propone
-siempre y el full-text en español funciona sin ella). La 14 B.5 se aplica en la PR siguiente:
-medir el arranque en frío desde cero réplicas, `/ask` y `/ask/stream` (tiempo hasta el primer
-trozo), el `429` anónimo con un `X-Forwarded-For` falso, la traza en App Insights por el sidecar y
-el coste real del balanceador y las IPs del entorno; destruirlo al cerrar la sesión. Lo que necesite
+siempre y el full-text en español funciona sin ella). De la 14 B.5: el coste real del
+balanceador y la IP del entorno (Cost Management, día completo) y destruir la capa efímera al
+cerrar la sesión (`container_apps_enabled = false`). Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
 
 ## 6. Preguntas y respuestas

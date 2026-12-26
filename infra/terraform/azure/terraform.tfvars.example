@@ -124,6 +124,7 @@ vector_db_location             = "" # Vacío = la del grupo; otra si no hay capa
 # CosmosRetrieval. Output cosmos.
 cosmos_enabled           = false
 cosmos_client_cidr       = "" # Tu IP pública /32
+# cosmos_extra_client_cidrs = ["198.51.100.9/32"] # 14 B.5: otra red tuya (casa y móvil)
 cosmos_full_text_preview = true # Full-text en español (preview)
 # 14 B.4: capa gratuita (1000 RU/s y 25 GB, una por suscripción; aprovisionada). false = serverless.
 cosmos_free_tier = false

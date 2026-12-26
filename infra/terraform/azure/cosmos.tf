@@ -48,7 +48,7 @@ resource "azurerm_cosmosdb_account" "knowledge" {
   local_authentication_enabled       = false
   access_key_metadata_writes_enabled = false
   public_network_access_enabled      = true
-  ip_range_filter                    = [var.cosmos_client_cidr]
+  ip_range_filter                    = concat([var.cosmos_client_cidr], var.cosmos_extra_client_cidrs)
   # 14 B.5: además, la subred de Container Apps por service endpoint (sin private endpoint).
   is_virtual_network_filter_enabled = local.apps_env == 1
   minimal_tls_version               = "Tls12"

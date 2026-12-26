@@ -13,7 +13,7 @@
 # - Telemetría: collector OTLP como sidecar (infra/otel/collector-azure.yaml) que escribe en App
 #   Insights con la identidad: la ingesta solo admite Entra ID (local_authentication_disabled).
 # - Entrada: HTTPS de Container Apps, solo para container_apps_allowed_cidrs mientras no haya
-#   Front Door + WAF (14 B.9). Uvicorn confía en X-Forwarded-For solo si viene de la subred (Envoy).
+#   Front Door + WAF (14 B.9). Uvicorn confía en X-Forwarded-For solo si llega de Envoy (100.100.0.0/17).
 
 locals {
   container_apps_on = var.container_apps_enabled
@@ -23,6 +23,9 @@ locals {
   apps_subnet_cidr = cidrsubnet(var.container_apps_vnet_cidr, 27 - tonumber(split("/", var.container_apps_vnet_cidr)[1]), 0)
 
   collector_on = local.container_apps_on && var.observability_enabled
+
+  # Rango que reserva un entorno con workload profiles para su infraestructura (Envoy incluido).
+  envoy_cidr = "100.100.0.0/17"
 
   # Variables comunes de los servicios: Azure OpenAI y Cosmos DB con la identidad gestionada.
   service_env = local.container_apps_on ? merge(
@@ -50,8 +53,10 @@ locals {
       short = "edge"
       image = var.container_images.edge_api
       cpu   = 0.5
-      # Solo el edge mira la IP del cliente (rate limit anónimo, fase 10): Envoy está en la subred.
-      args = ["--forwarded-allow-ips", local.apps_subnet_cidr]
+      # Solo el edge mira la IP del cliente (rate limit anónimo, fase 10). Envoy llega desde el
+      # rango reservado de la plataforma (medido en la 14 B.5: 100.100.0.x, no la subred) y añade
+      # la IP real a la derecha de X-Forwarded-For: uvicorn toma la última que no es de confianza.
+      args = ["--forwarded-allow-ips", local.envoy_cidr]
       env = {
         EDGE__CASES_BACKEND = "disabled" # Los casos necesitan PostgreSQL (14 B.8).
         EDGE__ANSWER_MODE   = var.edge_answer_mode
@@ -113,15 +118,32 @@ resource "azurerm_container_app_environment" "main" {
   infrastructure_subnet_id = azurerm_subnet.apps[0].id
   # Grupo que crea la plataforma (balanceador e IPs): con nombre propio para verlo en el inventario.
   infrastructure_resource_group_name = "${azurerm_resource_group.main.name}-cae"
-  # Logs de consola y del sistema en Log Analytics (tope diario de la capa base); sin
-  # observabilidad, solo streaming.
-  logs_destination           = var.observability_enabled ? "log-analytics" : null
-  log_analytics_workspace_id = var.observability_enabled ? azurerm_log_analytics_workspace.main[0].id : null
-  tags                       = local.ephemeral_tags
+  # Logs de consola y del sistema por Azure Monitor (diagnostic setting, abajo); sin
+  # observabilidad, solo streaming. No "log-analytics": escribe con la clave compartida del
+  # workspace, que está desactivada (solo Entra ID), y los logs se pierden sin error (14 B.5).
+  logs_destination = var.observability_enabled ? "azure-monitor" : null
+  tags             = local.ephemeral_tags
 
   workload_profile {
     name                  = "Consumption"
     workload_profile_type = "Consumption"
+  }
+}
+
+# Logs de consola y del sistema al workspace de la capa base (tope diario de 0,1 GB), en tablas
+# propias (ContainerAppConsoleLogs, ContainerAppSystemLogs) y sin clave compartida.
+resource "azurerm_monitor_diagnostic_setting" "apps_env" {
+  count                          = local.apps_env == 1 && var.observability_enabled ? 1 : 0
+  name                           = "diag-cae-logs"
+  target_resource_id             = azurerm_container_app_environment.main[0].id
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.main[0].id
+  log_analytics_destination_type = "Dedicated"
+
+  enabled_log {
+    category = "ContainerAppConsoleLogs"
+  }
+  enabled_log {
+    category = "ContainerAppSystemLogs"
   }
 }
 

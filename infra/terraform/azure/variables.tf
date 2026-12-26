@@ -657,6 +657,16 @@ variable "cosmos_client_cidr" {
   default     = ""
 }
 
+variable "cosmos_extra_client_cidrs" {
+  description = "14 B.5: otras IPs de quien despliega (otra red, p. ej. casa y móvil) que se suman a cosmos_client_cidr en el ip_range_filter."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.cosmos_extra_client_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "CIDRs válidos con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
+}
+
 variable "cosmos_full_text_preview" {
   description = "Pasada 4.P5: capability EnableNoSQLFullTextSearchPreviewFeatures (full-text en es-ES, preview). Sin ella, solo el inglés es GA."
   type        = bool

@@ -173,3 +173,18 @@ run "english_only_without_the_preview" {
     error_message = "Sin la preview, la cuenta se queda solo en serverless."
   }
 }
+
+run "extra_client_cidrs_join_the_ip_filter" {
+  command = plan
+
+  variables {
+    cosmos_enabled            = true
+    cosmos_client_cidr        = "203.0.113.7/32"
+    cosmos_extra_client_cidrs = ["198.51.100.9/32"]
+  }
+
+  assert {
+    condition     = azurerm_cosmosdb_account.knowledge[0].ip_range_filter == toset(["203.0.113.7/32", "198.51.100.9/32"])
+    error_message = "14 B.5: las IPs adicionales (otra red de quien despliega) se suman a la principal."
+  }
+}
