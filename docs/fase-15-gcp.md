@@ -686,12 +686,41 @@ Lo que hemos aprendido:
   a llamadas con los dos tokens buenos; después, 200 sin cambiar nada. No es un fallo del token.
 - ⚠️ **Lista parcial en silencio:** durante esos segundos, `tools/list` del gateway respondía 200 sin las
   tools de `catalog`. FastMCP lo deja solo en su log («Error during list_tools from provider»), y un
-  agente no distingue «no existe» de «no disponible ahora». Afecta a las tres nubes (código común):
-  por decidir si se avisa con una alerta o se falla con `provider_error_strategy="raise"`.
+  agente no distingue «no existe» de «no disponible ahora». Afecta a las tres nubes (código común).
+  Arreglado en la PR #77, sin desplegar todavía: los demás servidores siguen, el gateway escribe
+  `mcp_server_unavailable server=…` y la llamada a una de esas tools devuelve `unavailable`, reintentable
+  solo en lecturas. Aquí, `mcp_services.tf` cuenta esa línea por servidor y tipo de error y avisa con más de 4 en
+  10 minutos: una llamada escribe hasta dos, y un token rechazado también cuenta.
 - **El contexto de la traza va en `_meta`**, el campo del mensaje MCP, no en la cabecera HTTP
   `traceparent`: una petición con esa cabecera deja suelto el span del front de Cloud Run y la
   aplicación abre otra traza. Entre gateway y servidores, FastMCP lo propaga solo.
 - **Una instancia por servicio** (`mcp_max_instances = 1`) hasta medir con dos el modo sin estado.
+
+### Especialista de conocimiento en Cloud Run: Terraform (sin aplicar)
+
+El primer agente en la nube es el especialista **conocimiento** de la fase 9, por A2A. ⚠️ No es
+`support_agent`: ese agente es un comando de terminal, sin servidor HTTP ni imagen.
+
+| Agente | Qué necesita | ¿Ahora? |
+|---|---|---|
+| `knowledge` | Firestore y Gemini | ✅ Se puede desplegar |
+| `refunds`, `creative` | PostgreSQL para guardar las aprobaciones | ❌ 15.6+ |
+| `support_agent` | Un servidor HTTP que no existe | ❌ Solo en local |
+
+`a2a.tf` crea un servicio por especialista de `a2a_specialists`, con la imagen común
+`genaipocs-agents` por *digest*, una cuenta propia (Gemini, Firestore en solo lectura y telemetría),
+el collector como sidecar y un tope de 0,05 € de LLM por caso. **No pasa por el gateway MCP:** sus
+tools de pedidos llaman a `ticketing_api` por HTTP y no funcionarán hasta la 15.6+.
+
+Dos fallos encontrados leyendo el código, antes de desplegar (arreglados en la PR #76):
+
+| Fallo | Qué habría pasado | Arreglo |
+|---|---|---|
+| `search_knowledge` pedía siempre búsqueda híbrida | Firestore la rechaza: ninguna búsqueda del agente funcionaría | La estrategia sale del backend: `vector` en Firestore y S3 Vectors |
+| Una sola ubicación para el chat y los embeddings | Gemini 4 no se sirve en `europe-west4`, ni `gemini-embedding-001` en `eu` | `GEMINI__EMBEDDING_LOCATION=europe-west4`, dentro de la UE |
+
+`terraform test`: 5 casos. Falta fusionar la PR #76, arrancar la imagen en local con las variables del
+despliegue, el `plan` y el `apply`. Coste: 0 € en reposo; cada caso paga sus llamadas a Gemini.
 
 ## Verificación previa (19-12-2026)
 

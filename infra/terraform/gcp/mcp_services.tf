@@ -247,3 +247,79 @@ resource "google_cloud_run_v2_service_iam_member" "mcp_gateway_invoker" {
   role     = "roles/run.invoker"
   member   = google_service_account.app.member
 }
+
+# Un servidor caído no tumba el gateway: sirve las tools de los demás y `tools/list` responde 200 sin
+# las que faltan. El gateway escribe esta línea (`genaipocs_mcp/availability.py`, PR #77) y aquí se
+# cuenta por servidor y tipo de error.
+resource "google_logging_metric" "mcp_server_unavailable" {
+  count = var.observability_enabled ? local.mcp_services : 0
+
+  name        = "${local.name}-mcp-server-unavailable"
+  description = "Veces que el gateway MCP no ha podido hablar con un servidor."
+  filter = join(" AND ", [
+    "resource.type=\"cloud_run_revision\"",
+    "resource.labels.service_name=\"${local.name}-mcp-gateway\"",
+    "jsonPayload.message:\"mcp_server_unavailable server=\"",
+  ])
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+
+    labels {
+      key         = "server"
+      description = "Servidor MCP que no responde."
+    }
+    labels {
+      key         = "error"
+      description = "Tipo de la excepción que lo causó."
+    }
+  }
+
+  label_extractors = {
+    server = "REGEXP_EXTRACT(jsonPayload.message, \"server=([a-z_]+)\")"
+    error  = "REGEXP_EXTRACT(jsonPayload.message, \"error=([A-Za-z_]+)\")"
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_monitoring_alert_policy" "mcp_server_unavailable" {
+  count = var.observability_enabled ? local.mcp_services : 0
+
+  display_name          = "${local.name} · servidor MCP caído"
+  combiner              = "OR"
+  severity              = "WARNING"
+  notification_channels = [google_monitoring_notification_channel.oncall[0].id]
+  user_labels           = local.labels
+
+  conditions {
+    display_name = "El gateway no puede hablar con un servidor"
+
+    condition_threshold {
+      filter     = "resource.type=\"cloud_run_revision\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.mcp_server_unavailable[0].name}\""
+      comparison = "COMPARISON_GT"
+      # Una llamada escribe hasta dos líneas, y un token que el emisor rechaza también cuenta: más
+      # de 4 en 10 minutos son al menos tres llamadas, no un usuario suelto.
+      threshold_value = 4
+      duration        = "0s"
+
+      aggregations {
+        alignment_period     = "600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+        group_by_fields      = ["metric.label.server", "metric.label.error"]
+      }
+    }
+  }
+
+  alert_strategy {
+    auto_close = "86400s"
+  }
+
+  documentation {
+    subject   = "Un servidor MCP no responde al gateway"
+    content   = "Los agentes siguen, pero sin las tools de ese servidor. Las etiquetas dicen cuál (`server`) y el tipo de error (`error`). Si es de red, mirar el arranque y los logs de `${local.name}-mcp-<server>`; si es de permisos, su `roles/run.invoker` (tarda hasta unos 45 s en propagarse tras un `apply`); si es del intercambio de tokens, la cuenta que firma."
+    mime_type = "text/markdown"
+  }
+}

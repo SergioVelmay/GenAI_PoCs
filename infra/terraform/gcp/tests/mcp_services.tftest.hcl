@@ -233,4 +233,15 @@ run "telemetry_only_with_observability" {
     condition     = alltrue([for s in google_cloud_run_v2_service.mcp : length(s.template[0].containers) == 2]) && length(google_project_iam_member.mcp_telemetry_writer) == 4 && length(google_project_iam_member.mcp_metric_writer) == 4
     error_message = "Collector como sidecar y permiso de telemetría para las cuatro cuentas."
   }
+
+  # La línea la escribe `genaipocs_mcp/availability.py`: si cambia allí, la alerta se queda muda.
+  assert {
+    condition     = strcontains(google_logging_metric.mcp_server_unavailable[0].filter, "jsonPayload.message:\"mcp_server_unavailable server=\"") && strcontains(google_logging_metric.mcp_server_unavailable[0].filter, "-mcp-gateway\"") && toset(keys(google_logging_metric.mcp_server_unavailable[0].label_extractors)) == toset(["server", "error"])
+    error_message = "Métrica sobre la línea de servidor caído del gateway, por servidor y error."
+  }
+
+  assert {
+    condition     = google_monitoring_alert_policy.mcp_server_unavailable[0].conditions[0].condition_threshold[0].threshold_value == 4 && length(google_monitoring_alert_policy.mcp_server_unavailable[0].conditions[0].condition_threshold[0].aggregations[0].group_by_fields) == 2
+    error_message = "Una sola llamada fallida (hasta dos líneas) no debe avisar."
+  }
 }
