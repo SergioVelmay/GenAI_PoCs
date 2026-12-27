@@ -31,6 +31,10 @@ CALIBRATED_THRESHOLDS: dict[str, float] = {
     # text-embedding-3-small (1.024), 14 A.7: 17/17 paráfrasis y 0 falsos aciertos de 0,50 a 0,75;
     # se toma el más alto (más margen). Sin guarda de facetas haría falta 0,99 (0/17).
     "azure": 0.75,
+    # gemini-embedding-001 (1.024, `RETRIEVAL_QUERY`), 15.4, 26-12-2026: 17/17 paráfrasis y 0
+    # falsos aciertos de 0,50 a 0,90. Similitudes más altas y juntas que en Azure (la paráfrasis
+    # más baja, 0,901): sin guarda haría falta 0,99 (1/17).
+    "gcp": 0.9,
 }
 
 CITY_ALIASES: dict[str, tuple[str, ...]] = {

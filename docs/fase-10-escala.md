@@ -485,8 +485,26 @@ el pendiente pedía "repetir con Titan".
   sobrescribe la de Azure.
 - Presupuesto con el precio de cada modelo: `gemini-embedding-001` cuesta 0,15 $ por millón de
   tokens, frente a 0,02 $ de los otros dos. El suelo de aciertos es 0,7 en las tres.
-- Hasta calibrar con la nube, `CALIBRATED_THRESHOLDS` solo tiene `hashing` y la caché no se
-  activa con embeddings reales (por diseño: sin umbral medido, sin caché).
+- Sin umbral medido en `CALIBRATED_THRESHOLDS`, la caché no se activa (por diseño). Medidos: Azure,
+  0,75 (14 A.7), y Gemini, 0,90 (15.4, 26-12-2026); falta Titan.
+
+**Umbral con Gemini (medido el 26-12-2026)**, `gemini-embedding-001` con `RETRIEVAL_QUERY`, 1.024
+dimensiones y `europe-west4`, 36 casos (`evals/reports/gcp/semantic-cache.md`):
+
+| | Azure (`text-embedding-3-small`) | GCP (`gemini-embedding-001`) |
+|---|---|---|
+| Umbral con guarda de facetas | 0,75 | 0,90 |
+| Paráfrasis reutilizadas | ✅ 17 de 17 | ✅ 17 de 17 |
+| Falsos aciertos | ✅ 0 | ✅ 0 |
+| Umbral sin falsos aciertos y sin guarda | 0,99 (0 de 17) | 0,99 (1 de 17) |
+
+- **Margen corto:** la paráfrasis menos parecida da 0,901, así que con otras preguntas parte de los
+  aciertos se perderán. Eso cuesta una búsqueda más, no una respuesta equivocada.
+- **La guarda es la que separa:** «2 entradas» y «4 entradas» para el mismo tour dan 0,907, y
+  «15 minutos antes» y «45 minutos antes», 0,969; las descarta la guarda, no el umbral.
+- ⚠️ Límite conocido, igual en las dos: una pregunta y su negación (0,979) se confunden.
+- ⚠️ En modo extractivo, una pregunta fuera de tema se responde con la fuente más cercana, sin
+  abstención (medido en la 15.4). Con la caché activa, esa respuesta también se guarda.
 
 **Registro compartido de cachés explícitas** (heredado de la 2.G3), con
 `GEMINI__CACHE=explicit` y `GEMINI__CACHE_REGISTRY=redis`:
