@@ -255,6 +255,8 @@ run "vector_db" {
   variables {
     vector_db_enabled     = true
     vector_db_client_cidr = "203.0.113.7/32"
+    # El emulador no conoce la 17.12 (la por defecto, que sí existe en eu-north-1; 13.6).
+    vector_db_engine_version = "17.4"
   }
 
   assert {
