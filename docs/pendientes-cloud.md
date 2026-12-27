@@ -347,7 +347,7 @@ Retrieval en vivo sobre PostgreSQL gestionado (4.P1–4.P3) y Cosmos DB (4.P4–
 los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerlos.
 
 - [ ] **Conexión sin contraseña** (4.P2), en cada nube con su base de datos viva (**Azure hecho**
-  el 08-12-2026 en la [14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026): migraciones e ingesta con Entra ID, `POSTGRES__SSL=require`):
+  el 08-12-2026 en la [14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026): migraciones e ingesta con Entra ID, `POSTGRES__SSL=require`; **AWS hecho** el 27-12-2026 en la [13.6](fase-13-aws.md#13-6-aurora)):
   `POSTGRES__AUTH=azure|aws|gcp`, `POSTGRES__SSL=require` (y después `verify-full` con la CA de
   cada nube en `POSTGRES__SSL_ROOT_CERT`), `alembic upgrade head` y una búsqueda de
   `RETRIEVAL__BACKEND=pgvector`. Comprobar: el nombre de usuario que acepta cada una (principal de
@@ -365,11 +365,10 @@ los crea el Terraform de la 4.P3 y la 4.P5; aquí, lo que se comprueba al tenerl
   `swedencentral` sin capacidad y `francecentral` sin el SKU): `vector_db_enabled = true` y
   `vector_db_client_cidr` con la IP propia, `terraform apply`, `terraform output vector_db` al
   `.env`, migraciones, ingesta, índice y búsqueda; después, `destroy`. Comprobar en cada una:
-  - **Aurora:** que la versión 17.4 existe en `eu-west-1` con pgvector ≥ 0.8
-    (`aws rds describe-db-engine-versions --engine aurora-postgresql`); el alta del usuario IAM con
-    el usuario maestro de Secrets Manager (`CREATE ROLE genaipocs_app LOGIN; GRANT rds_iam TO
-    genaipocs_app;` y los `GRANT` sobre las tablas) y que la pausa a 0 ACU llega con el servicio
-    parado.
+  - **Aurora:** ✅ **hecho** el 27-12-2026 en la [13.6](fase-13-aws.md#13-6-aurora), en `eu-north-1`
+    y con la configuración exprés (el plan Free rechaza el clúster en VPC). Quedan: el clúster en
+    VPC con contraseña maestra (exige el plan Paid), la latencia desde dentro de AWS (13.7) y
+    `parent-child` entera cuando traiga los padres en una sola consulta.
   - **Flexible Server:** que `pg_diskann` se puede crear en Burstable B1ms (si no, `vector_db_sku =
     "GP_Standard_D2ds_v5"`, ~0,17 $/h) y el alta de identidades de aplicación con
     `pgaadauth_create_principal`.
@@ -739,6 +738,6 @@ Coste estimado: ~0 $. Bedrock Prompt Management no cobra por guardar prompts (so
 
 - [x] **Azure a pago por uso** (tarea de Sergio, en el portal). **Hecho el 19-12-2026:** suscripción nueva de pago por uso (Microsoft Customer Agreement), sin límite de gasto. Queda para la 14 B: leer en Cost Management el periodo de facturación y si quedan servicios de los 12 meses gratis.
 - [x] **GCP con facturación reabierta** (tarea de Sergio, en la consola). **Hecho el 19-12-2026:** cuenta de 2018 reabierta (EUR). El proyecto se crea en la 15.
-- [ ] **Actividades de crédito de AWS** (con confirmación, en la 13; **presupuesto hecho en la 13.1**, cuenta aunque se cree con Terraform; **web app con Lambda completada** por la Lambda del barrido, sin URL de función, comprobado el 26-12-2026; quedan): tabla de DynamoDB y base de datos Aurora o RDS, 20 $ cada una ([tabla](fase-13-s-checkpoint.md#creditos-aws)); después de cada una, `aws freetier list-account-activities` y recalcular el tope mensual de lo efímero.
+- [ ] **Actividades de crédito de AWS** (con confirmación, en la 13; **presupuesto hecho en la 13.1**, cuenta aunque se cree con Terraform; **web app con Lambda completada** por la Lambda del barrido, sin URL de función, comprobado el 26-12-2026; **DynamoDB** (13.4) y **Aurora o RDS** (13.6) **completadas**; sin empezar, y fuera del plan: EC2 y Amplify), 20 $ cada una ([tabla](fase-13-s-checkpoint.md#creditos-aws)); después de cada una, `aws freetier list-account-activities` y recalcular el tope mensual de lo efímero.
 - [x] **¿Cubre el crédito de AWS a Claude en Bedrock?** **No se puede usar** (13.4, 26-12-2026): el plan Free excluye las ofertas de Marketplace y todos los Claude salen con `agreementAvailability` `NOT_AVAILABLE` (403 «not available for this account»). Nova y los modelos que no van por Marketplace sí están disponibles. La 13 sigue en Free sin Claude; pasar a Paid queda como idea aparcada (13 B, `plan-fases.md`).
 - [x] **Coste real de la capa base de las tres nubes** (medido el 26-12-2026, del 01-12 al 26-12, con solo la capa base encendida: **Azure 0,016 €** (presupuesto de la capa base: 0,0156 € de 1 €), **AWS 0,007 €** (0,008 $ de gasto real en el presupuesto mensual, a 0,91 €/$) y **GCP por debajo de 0,01 €** (el barrido lee un 0,09 % del presupuesto). Las tres, muy por debajo de 1 € al mes; nada pasa a efímero. Leído en los presupuestos, sin Cost Explorer, que cobra por llamada. Plan original: desde el 22-12-2026, con dos o tres días de datos; sin coste): Cost Explorer por servicio en AWS (no hay filtro por etiqueta en el plan Free), Cost Management filtrado por `layer = base` en Azure e informe de facturación por etiqueta en GCP. Confirmar que cada nube queda por debajo de 1 € al mes; si no, el recurso que lo supere pasa a efímero.

@@ -13,6 +13,7 @@ destruye en la sesión (31 € al mes del crédito del plan Free, recalculado en
 | 13.3 | `679d441` (+ `9a3ece1`, `92a6790`, `b696005`) | Barrido de AWS: módulo `cloud_sweeper/aws.py`, Lambda en zip lanzada cada hora por EventBridge Scheduler y por los avisos del presupuesto `monthly` (SNS), rol que solo borra `layer = ephemeral`, y etiquetas efímeras en Aurora y MSK |
 | 13.4 | `f363eea`, `601287e`, `4509996`, `20bd6a0` (+ RAG en la nube) | Modelos de Bedrock: Claude 5 soportado en el código, y en la cuenta (plan Free, sin Marketplace) Nova 2 Lite de `strong` y gpt-oss-120b de juez, con prueba real; carriles A (KB) y B (S3 Vectors) ingeridos y evaluados con el corpus completo; checkpointer de LangGraph en DynamoDB (`bc8fcf0`) |
 | 13.5 | `3d19df7`, `a8bbcec`, `d1bf055` | X-Ray Transaction Search en Terraform y collector de AWS probado contra la cuenta: trazas contadas span a span, contadores y alarma de coste corregidos, y coste por caso |
+| 13.6 | `bd5994c`, `a04a333`, `65301a5` | Aurora con pgvector en configuración exprés (la que admite el plan Free): RAG con la misma calidad que en Azure, pausa a 0 ACU, conexiones largas, coste y borrado |
 
 ## Arquitectura
 
@@ -626,6 +627,94 @@ Un `destroy` limpio no garantiza que la cuenta vuelva a su estado anterior: los 
 que comprobarlos aparte. El destino se devuelve con
 `aws xray update-trace-segment-destination --destination XRay`.
 
+<a id="13-6-aurora"></a>
+
+### 13.6 · Aurora PostgreSQL con pgvector (medido el 27-12-2026)
+
+El RAG del carril B sobre Aurora Serverless v2, el equivalente de PostgreSQL Flexible Server de la
+[14 A.5](fase-14-a-azure-creditos.md#14-a5-medido-el-08-12-2026), con el mismo corpus y las mismas
+144 preguntas. Efímera: creada, medida y destruida el mismo día.
+
+**El plan Free no admite el clúster normal** (`FreeTierRestrictionError`): exige la *configuración
+exprés*. El provider de Terraform (6.75) no la expone y CloudFormation sí, así que
+`vector_db_express.tf` la crea como una pila de un solo recurso, con su plan y su `destroy`.
+
+| Aspecto | Clúster en VPC (`vector_db.tf`) | Exprés (`vector_db_express = true`) |
+|---|---|---|
+| Plan Free de AWS | ❌ Rechazado | ✅ |
+| Red | VPC y grupo de seguridad para una IP | ⚠️ Pasarela pública, sin filtro por IP |
+| Acceso | Contraseña maestra en Secrets Manager e IAM | ✅ Solo IAM, también `postgres` |
+| Versión | 17.12 | 17.9 (la que pone AWS), pgvector 0.8.1 |
+| Topes | Los de la variable | 4 ACU y 1 GiB (aquí, 0–2 ACU) |
+
+**Creación, acceso y carga:**
+
+| Prueba | Resultado | Medido |
+|---|---|---:|
+| `terraform apply` (1 recurso) | ✅ | 37 s |
+| Contraseña falsa, y conexión sin TLS | ✅ Rechazadas las dos | — |
+| `verify-full` con las CA públicas | ✅ | — |
+| Migraciones con el usuario de la aplicación | ❌ `permission denied to create role` (0004) | — |
+| Migraciones con `postgres` por IAM | ✅ 10 pasos | 16,4 s (Azure: 7 s) |
+| Ingesta por SQS con embeddings de Titan | ✅ 116 documentos, 131 chunks, 0 errores | 74 s (Azure: 6,1 s) |
+| Volver a publicar los 116 | ✅ 116 `unchanged` | 28 s |
+
+La migración 0004 crea el rol `genaipocs_analyst`: migra el usuario maestro y la aplicación
+(`genaipocs_app`, con `rds_iam`) recibe solo `USAGE`, DML y ese rol. Es también el reparto correcto
+de privilegios. Gran parte de la diferencia de tiempo es red: ~100 ms por ida y vuelta (`SELECT 1`).
+
+**Búsqueda** ([informe](../evals/reports/aws/retrieval-databases-hnsw.md)):
+
+| Estrategia | nDCG@5 Aurora | nDCG@5 Azure | p50 Aurora | p50 Azure | Fugas ACL |
+|---|---:|---:|---:|---:|---:|
+| BM25 | 0,875 | 0,875 | 658 ms | 36 ms | ✅ 0 |
+| Vectorial | 0,980 | 0,979 | 1.913 ms | 170 ms | ✅ 0 |
+| Híbrida | 0,941 | 0,937 | 1.935 ms | 176 ms | ✅ 0 |
+| Híbrida + rerank | 0,878 | 0,889 | 1.954 ms | 178 ms | ✅ 0 |
+| `parent-child` | ⚠️ Sin evaluar entera | 0,937 | 15.227 ms (12 preguntas) | 770 ms | — |
+
+- **La calidad es la misma que en Azure**, y la vectorial iguala a S3 Vectors (0,980, p50 667 ms).
+- **La latencia mide la red, no Aurora:** desde un portátil en Madrid, con tres evaluaciones a la
+  vez. En la base, la búsqueda vectorial tarda 0,7–1,3 ms (`EXPLAIN ANALYZE`). Se repite desde
+  dentro de AWS en la 13.7.
+- **`parent-child` pide los documentos padre uno a uno** (N+1): 15,2 s por pregunta frente a 1,8 s
+  de la vectorial en las mismas 12. Con 20 preguntas, los mismos aciertos que la híbrida. El arreglo
+  (traerlos en una consulta) es código común y va en otra PR.
+- **HNSW no se usa:** con 131 filas el planificador prefiere el recorrido completo, como en Azure.
+
+**Pausa a 0 ACU y conexiones:**
+
+| Prueba | Resultado | Medido |
+|---|---|---:|
+| Pausa sin conexiones (`auto_pause` de 300 s) | ✅ | ~5 min |
+| Primera conexión con la base en pausa | ⚠️ | 17,6 s (despierta: 1,0 s) |
+| Una sola conexión ociosa | ⚠️ Impide la pausa: 7 min abierta y sin pausar | — |
+| Conexión abierta más de 15 min (lo que dura el token) | ✅ Ociosa y activa siguen vivas | 18 min |
+| Primera ronda de esa prueba | ⚠️ Se cortaron una conexión ociosa y la evaluación; causa desconocida, sin eventos en RDS | — |
+
+Para Genaipocs: la pausa a 0 sirve para entornos de prueba, no para la parte pública. 17,6 s de
+espera no son aceptables, y basta un pool con una conexión abierta para que nunca se pause.
+
+**Coste y cierre:**
+
+| Concepto | Medido |
+|---|---:|
+| Consumo hasta el borrado | 1,12 ACU·h, **0,14 €** (0,14 $/ACU·h, 0,91 €/$; tope 1 €) |
+| Encendida todo el mes al mínimo de 0,5 ACU | ~47 €/mes, sin disco ni E/S |
+| Actividad de crédito "Aurora o RDS" | ✅ `COMPLETED` |
+
+| Borrado (4 recursos, un apply revisado) | Resultado |
+|---|---|
+| Pila, clúster e instancia | ✅ Borrados en unos 11 min; plan posterior, `No changes` |
+| Instantáneas, copias automáticas, secretos y logs de RDS | ✅ 0 |
+| Recursos con `layer = ephemeral` | ✅ 0; la capa base, los checkpoints y el barrido, intactos |
+| Espera de Terraform | ⚠️ Falló a los 10 min con `ExpiredToken`; AWS terminó el borrado por su cuenta |
+
+**Credenciales de `aws login`:** son temporales y caducan en minutos. Un proceso largo no puede usar
+una copia exportada: la primera evaluación falló así. Con un perfil `credential_process` que llama a
+`aws configure export-credentials`, boto3 las renueva solo. Terraform tuvo el mismo fallo al esperar
+el borrado; se resuelve comprobando la cuenta y repitiendo el `plan`.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
 | Pieza | Azure (14 A / 14 B) | AWS (13) | GCP (15) |
@@ -676,10 +765,15 @@ que comprobarlos aparte. El destino se devuelve con
   segunda llave; en Azure solo la tiene el código.
 - **Borrar con la API de cada servicio:** AWS no tiene un `DELETE` genérico por ID como ARM; Cloud
   Control API es lo más parecido, pero no cubre todos los tipos y cada uno tiene sus opciones.
+- **Aurora exprés por CloudFormation dentro de Terraform (13.6):** la alternativa era un script
+  aparte o pasar al plan Paid, que pierde el freno de gasto. Límite: pasarela pública sin filtro por
+  IP; solo para sesiones cortas con datos sintéticos.
 - **Simulacro por defecto:** `sweeper_apply = false` hasta que haya algo efímero que probar.
 
 ## 5. Pendientes
 
+- `parent-child` en PostgreSQL: traer los padres en una sola consulta (código común, PR aparte) y
+  evaluarla entera; latencia de Aurora desde dentro de AWS (13.7).
 - Coste de la capa base en Cost Explorer por servicio, un día sin nada efímero encendido.
 - Barrido con `sweeper_apply = true`: probar un borrado real con el primer recurso efímero.
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
