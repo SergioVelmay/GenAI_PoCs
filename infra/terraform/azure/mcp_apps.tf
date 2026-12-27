@@ -13,8 +13,8 @@
 #   a las sesiones, y así no hay que rehacer la credencial federada en cada una.
 # - Usuario → cliente: Entra solo da el `oid`. MCP__IDENTITY_LINKS viaja como secreto de Container
 #   Apps en los tres servidores y en el gateway (con `oid` y sin vínculos no arrancan, 14 B.7).
-# - Una réplica como máximo: FastMCP guarda la sesión MCP en memoria. También se pierde al escalar
-#   a cero o al cambiar de revisión; el modo sin estado (FASTMCP_STATELESS_HTTP) está por medir.
+# - Sin sesiones MCP en memoria (FASTMCP_STATELESS_HTTP) y una réplica como máximo: el consentimiento
+#   del partner sí se guarda en memoria.
 # - Mínimo privilegio: sin roles de Foundry ni de Cosmos (`models = false`). ticketing_api entra en
 #   PostgreSQL con su rol (`scripts/grant_postgres_principal.py --profile ticketing`).
 
