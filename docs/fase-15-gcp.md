@@ -557,7 +557,7 @@ Quinto `apply`: 1 cambio en sitio (imagen `gcp-sha-73cc932` y `EDGE__RETRIEVAL_S
 
 - **Caché semántica:** no hay umbral calibrado para los embeddings de GCP (`CALIBRATED_THRESHOLDS` solo
   tiene `hashing` y `azure`), y sin calibrar se desactiva a propósito: un umbral a ojo daría
-  respuestas de otra pregunta. Falta calibrarlo, como en la 14 A.7.
+  respuestas de otra pregunta. Resuelto en la PR #68; medido abajo.
 - **Fuera de tema:** en modo extractivo, la búsqueda vectorial siempre devuelve los vecinos más cercanos
   y el asistente solo se abstiene si no hay ninguno (`RetrievalService.answer`, código común a las
   tres nubes). Falta una puntuación mínima, calibrada por motor y métrica, o el modo con LLM.
@@ -574,7 +574,22 @@ Qué pasó, con la puntuación (coseno) que da el retrieval desplegado al primer
 Hay margen entre 0,52 y 0,75, pero son cuatro preguntas: orienta, no fija un umbral. La tercera
 muestra además que una puntuación alta no garantiza la fuente correcta.
 
-### Servidores MCP y gateway: Terraform (26-12-2026, sin aplicar)
+### Caché semántica del edge (medido el 27-12-2026)
+
+Umbral de 0,90 calibrado con los embeddings de Gemini (PR #68) e imagen `gcp-sha-a9476a3`. Tres
+preguntas, cada una repetida tres veces, y dos paráfrasis:
+
+| Prueba | Antes | Ahora | |
+|---|---|---|---|
+| Pregunta repetida | `miss` | `hit` en 9 de 9, con la misma respuesta | ✅ |
+| Paráfrasis («¿Qué ocurre si cancelan el evento?») | — | `hit` en 2 de 2 | ✅ |
+| Latencia con `hit`, desde el portátil (n = 11) | — | p50 270 ms, máx. 375 ms | ✅ |
+
+El ahorro de tiempo es pequeño (el 26-12, sin caché, el p50 era de 317 ms) porque el edge responde en
+modo extractivo: la caché evita Firestore, no una llamada al LLM. Dos paráfrasis no miden la tasa de
+aciertos falsos; eso lo hace el informe de la calibración (`docs/fase-10-escala.md`).
+
+### Servidores MCP y gateway: Terraform
 
 `mcp_services.tf` (`mcp_services_enabled`, apagado por defecto) crea cuatro servicios en Cloud Run con
 la imagen común `genaipocs-mcp-servers`: `catalog`, `ticketing`, `refunds` y el gateway propio.
@@ -615,13 +630,68 @@ flowchart LR
 `terraform test`: 7 casos (apagado por defecto, imagen por digest, puertos, sin estado, invocadores,
 token acordado entre gateway y servidores, Identity Platform y telemetría).
 
-**Por comprobar al desplegar** (sin medir todavía):
+### Servidores MCP en Cloud Run (medido el 27-12-2026)
 
-| Prueba | Resultado esperado | Por qué |
+**Primer `apply`, a medias:** el edge y el gateway, bien; `catalog`, `ticketing` y `refunds` no
+arrancaron. Qué pasó, literal del log:
+
+```text
+ValueError: TELEMETRY__LOG_FORMAT=gcp necesita GCP__PROJECT (ruta de la traza).
+```
+
+El Terraform solo daba `GCP__PROJECT` al gateway. Los tests del módulo comprueban el plan, no que el
+contenedor arranque con esas variables. Arrancar la imagen en local por su *digest* con las variables
+del plan reprodujo el fallo y confirmó el arreglo (`/health` en 3–4 s, 91 MiB de 512). El segundo
+`apply` (6 nuevos, 1 cambio y 3 reemplazos de los servicios que nunca arrancaron) tardó 1 min.
+
+| Llamada directa a `catalog` | Respuesta | Quién responde | |
+|---|---|---|---|
+| ID token de Google y JWT, los dos buenos | 200 | Servidor MCP | ✅ |
+| Sin ninguna cabecera | 403 | Cloud Run | ✅ |
+| Solo el JWT, sin ID token | 401 | Cloud Run: toma `Authorization` como suya | ✅ |
+| ID token bueno y JWT roto | 401 | Servidor MCP | ✅ |
+| ID token bueno y JWT de otro servidor | 401 | Servidor MCP | ✅ |
+| ID token de la aplicación (sin permiso) y JWT bueno | 403 | Cloud Run | ✅ |
+
+La primera fila confirma lo que no habíamos encontrado escrito: con las dos cabeceras,
+`Authorization` llega al contenedor con la firma intacta.
+
+| Por el gateway, con la cuenta de la aplicación | Resultado | |
 |---|---|---|
-| Las dos cabeceras a la vez | El servidor recibe `Authorization` con la firma intacta y responde 200 | No hemos encontrado una frase oficial que lo garantice |
-| Sin `X-Serverless-Authorization` | 403 de Cloud Run, sin arrancar el contenedor | Es lo que protege el gasto |
-| ID token bueno y JWT malo | 401 del servidor MCP | Las dos capas se comprueban por separado |
+| `tools/list` | 6 tools de los tres servidores; p50 199 ms, máx. 334 ms (n = 7, sin la primera) | ✅ |
+| `search_events` con `limit: 50` | «Denegado por la política del gateway: search_events: limit como máximo 5» | ✅ |
+| `request_refund` sin motivo | «Denegado por la política del gateway: request_refund: reason no puede estar vacío» | ✅ |
+| `search_events` y `list_my_orders` válidas | «El servicio de ticketing no está disponible ahora.» (falta `ticketing_api`, 15.6+) | ⚠️ Esperado |
+| Trazas | Una sola traza con gateway, servidor y tool | ✅ |
+
+Paso por cero, con un cliente MCP abierto y sin tráfico (1 caso):
+
+| Hora (UTC) | Qué pasó | |
+|---|---|---|
+| 10:14:25 | El cliente lista las 6 tools y se queda quieto | |
+| 10:29:29–10:29:36 | Los cuatro contenedores se apagan solos, a los 15 min | ✅ |
+| 10:32:57 | 5 peticiones sin cabeceras a `catalog`: 403, y sigue en 0 instancias (ningún arranque en el log) | ✅ Sin gasto |
+| 10:36:18 | El mismo cliente, sin reconectar, vuelve a listar las 6 tools: 38,05 s en frío | ⚠️ Lento |
+| 10:36:56 | Otra vez, en caliente: 0,43 s | ✅ |
+
+- **Sin sesiones en memoria, el cliente se recupera solo:** no ve ningún error, solo la espera.
+- **El arranque en frío va en cadena:** el gateway arranca a las 10:36:20 y, ya listo, despierta a los tres
+  servidores a las 10:36:39. 38 s superan el tiempo de espera habitual de un agente. Con clientes
+  reales haría falta una instancia mínima en el gateway, que se paga por horas; en la PoC, se
+  acepta y se despierta antes de medir.
+
+Lo que hemos aprendido:
+
+- **`run.invoker` tarda en propagarse:** hasta unos 45 s después del `apply`, `catalog` respondió 403
+  a llamadas con los dos tokens buenos; después, 200 sin cambiar nada. No es un fallo del token.
+- ⚠️ **Lista parcial en silencio:** durante esos segundos, `tools/list` del gateway respondía 200 sin las
+  tools de `catalog`. FastMCP lo deja solo en su log («Error during list_tools from provider»), y un
+  agente no distingue «no existe» de «no disponible ahora». Afecta a las tres nubes (código común):
+  por decidir si se avisa con una alerta o se falla con `provider_error_strategy="raise"`.
+- **El contexto de la traza va en `_meta`**, el campo del mensaje MCP, no en la cabecera HTTP
+  `traceparent`: una petición con esa cabecera deja suelto el span del front de Cloud Run y la
+  aplicación abre otra traza. Entre gateway y servidores, FastMCP lo propaga solo.
+- **Una instancia por servicio** (`mcp_max_instances = 1`) hasta medir con dos el modo sin estado.
 
 ## Verificación previa (19-12-2026)
 
