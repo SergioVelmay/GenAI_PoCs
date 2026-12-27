@@ -61,6 +61,18 @@ def test_router_config_has_one_group_per_provider_and_tier() -> None:
     assert fallbacks == [{"azure-cheap": ["aws-cheap"]}, {"azure-strong": ["aws-strong"]}]
 
 
+def test_router_config_drops_temperature_only_for_claude_5_on_bedrock() -> None:
+    settings = _settings(LLMProvider.AWS)
+    settings.bedrock.chat_model_id = "eu.anthropic.claude-haiku-5-5"
+
+    model_list, _ = build_router_config(settings)
+
+    params = {m["model_name"]: m["litellm_params"] for m in model_list}
+    assert params["aws-strong"]["additional_drop_params"] == ["temperature"]
+    assert "additional_drop_params" not in params["aws-cheap"]
+    assert "additional_drop_params" not in params["azure-strong"]
+
+
 def test_router_config_without_fallback() -> None:
     model_list, fallbacks = build_router_config(_settings())
 
