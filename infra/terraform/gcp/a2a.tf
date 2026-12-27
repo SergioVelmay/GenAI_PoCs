@@ -12,13 +12,24 @@
 # JWKS de Google (`A2A__IDENTITY=gcp`: `aud` propio y `email` en `A2A__ALLOWED_CALLERS`). El
 # token viaja en `Authorization`: con `X-Serverless-Authorization`, Cloud Run le quita la firma.
 #
-# Coste: pago por petición (CPU solo durante las peticiones) y escala a cero: ~0 $ en reposo. Sin
-# `a2a_image` no se crea nada. Arrancar de verdad necesita además lo que el especialista usa en
-# local (PostgreSQL de las aprobaciones, API de ticketing, retrieval): llega en la fase 15 con
-# Cloud SQL y Direct VPC egress; por eso aquí solo van las variables de identidad y de modelo.
+# Coste: 0 € en reposo (escala a cero); cada caso son una o varias llamadas a Gemini. Sin `a2a_image`
+# no se crea nada.
+#
+# Qué necesita cada uno (15.4): `knowledge` responde con la base de conocimiento (Firestore, 0 €).
+# `refunds` y `creative` guardan aprobaciones en PostgreSQL, y las tools de pedidos llaman a
+# `ticketing_api`: los dos llegan con Cloud SQL en la sesión efímera de la 15.6+. Hasta entonces,
+# `a2a_specialists = ["knowledge"]`.
 
 locals {
-  a2a_specialists = var.a2a_enabled && var.a2a_image != "" ? toset(["refunds", "creative", "knowledge"]) : toset([])
+  a2a_specialists = var.a2a_enabled && var.a2a_image != "" ? var.a2a_specialists : toset([])
+  # Los que buscan en la base de conocimiento (el Creativo no la carga).
+  a2a_knowledge = var.firestore_enabled ? setsubtract(local.a2a_specialists, ["creative"]) : toset([])
+  # Gemini 4 no se sirve en regiones sueltas y `gemini-embedding-001` no se sirve en `eu` (404,
+  # medido el 26-12-2026): el chat va a la multirregión y los embeddings, a la región.
+  a2a_gemini_env = {
+    GEMINI__LOCATION           = var.gemini_location
+    GEMINI__EMBEDDING_LOCATION = var.region
+  }
   # URL determinista de Cloud Run: la Agent Card la anuncia y el orquestador la usa (A2A__URLS).
   a2a_urls = { for s in local.a2a_specialists : s => "https://${local.name}-a2a-${s}-${data.google_project.current.number}.${var.region}.run.app" }
 }
@@ -40,6 +51,31 @@ resource "google_project_iam_member" "a2a_agent_platform" {
 
   project = var.project_id
   role    = "roles/aiplatform.user"
+  member  = google_service_account.a2a[each.key].member
+}
+
+# Solo lectura de Firestore: la ingesta la hace la aplicación.
+resource "google_project_iam_member" "a2a_firestore" {
+  for_each = local.a2a_knowledge
+
+  project = var.project_id
+  role    = "roles/datastore.viewer"
+  member  = google_service_account.a2a[each.key].member
+}
+
+resource "google_project_iam_member" "a2a_telemetry_writer" {
+  for_each = var.observability_enabled ? local.a2a_specialists : toset([])
+
+  project = var.project_id
+  role    = "roles/telemetry.writer"
+  member  = google_service_account.a2a[each.key].member
+}
+
+resource "google_project_iam_member" "a2a_metric_writer" {
+  for_each = var.observability_enabled ? local.a2a_specialists : toset([])
+
+  project = var.project_id
+  role    = "roles/monitoring.metricWriter"
   member  = google_service_account.a2a[each.key].member
 }
 
@@ -69,9 +105,11 @@ resource "google_cloud_run_v2_service" "a2a" {
     }
 
     containers {
+      name  = "agent"
       image = var.a2a_image
       # El ENTRYPOINT del Dockerfile ya trae `orchestrator.serve --host 0.0.0.0 --port 8000`.
-      args = [each.key, "--public-url", local.a2a_urls[each.key]]
+      args       = [each.key, "--public-url", local.a2a_urls[each.key]]
+      depends_on = var.observability_enabled ? ["collector"] : []
 
       ports {
         container_port = 8000
@@ -82,28 +120,30 @@ resource "google_cloud_run_v2_service" "a2a" {
           cpu    = "1"
           memory = "1Gi"
         }
-        cpu_idle = true # CPU solo durante las peticiones (facturación por petición).
+        cpu_idle          = var.services_cpu_idle
+        startup_cpu_boost = true
       }
 
-      env {
-        name  = "A2A__IDENTITY"
-        value = "gcp"
-      }
-      env {
-        name  = "A2A__ALLOWED_CALLERS"
-        value = jsonencode([google_service_account.app.email])
-      }
-      env {
-        name  = "LLM_PROVIDER"
-        value = "gcp"
-      }
-      env {
-        name  = "GCP__PROJECT"
-        value = var.project_id
-      }
-      env {
-        name  = "GCP__REGION"
-        value = var.region
+      dynamic "env" {
+        for_each = merge(
+          local.service_telemetry_env,
+          contains(local.a2a_knowledge, each.key) ? local.firestore_retrieval_env : {},
+          local.a2a_gemini_env, # Después: el retrieval pone GEMINI__LOCATION en la región.
+          {
+            TELEMETRY__SERVICE_NAME             = "genaipocs-a2a-${each.key}"
+            ENVIRONMENT                         = var.environment
+            GCP__PROJECT                        = var.project_id
+            GCP__REGION                         = var.region
+            LLM_PROVIDER                        = "gcp"
+            A2A__IDENTITY                       = "gcp"
+            A2A__ALLOWED_CALLERS                = jsonencode([google_service_account.app.email])
+            GUARDRAILS__CONVERSATION_BUDGET_EUR = tostring(var.a2a_conversation_budget_eur)
+          }
+        )
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
 
       startup_probe {
@@ -111,11 +151,52 @@ resource "google_cloud_run_v2_service" "a2a" {
           path = "/health"
           port = 8000
         }
+        period_seconds    = 3
+        failure_threshold = 30
+      }
+    }
+
+    dynamic "containers" {
+      for_each = var.observability_enabled ? [1] : []
+      content {
+        name  = "collector"
+        image = var.collector_image
+        args  = ["--config=env:OTELCOL_CONFIG"]
+
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "512Mi"
+          }
+          cpu_idle = var.services_cpu_idle
+        }
+
+        env {
+          name  = "OTELCOL_CONFIG"
+          value = local.collector_config
+        }
+        env {
+          name  = "GOOGLE_CLOUD_PROJECT"
+          value = var.project_id
+        }
+        env {
+          name  = "ENVIRONMENT"
+          value = var.environment
+        }
+
+        startup_probe {
+          http_get {
+            path = "/"
+            port = 13133
+          }
+          period_seconds    = 2
+          failure_threshold = 15
+        }
       }
     }
   }
 
-  depends_on = [google_project_iam_member.a2a_agent_platform]
+  depends_on = [google_project_iam_member.a2a_agent_platform, google_project_iam_member.a2a_firestore]
 }
 
 # Solo el orquestador (la cuenta de la aplicación) invoca a los especialistas.

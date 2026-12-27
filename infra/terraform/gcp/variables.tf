@@ -346,13 +346,35 @@ variable "a2a_enabled" {
 }
 
 variable "a2a_image" {
-  description = "Imagen de services/orchestrator/Dockerfile en Artifact Registry (fase 15). Vacío = sin servicios."
+  description = "Imagen común de los especialistas: ghcr.io/<owner>/genaipocs-agents@sha256:<digest> (variante gcp-). Vacío = sin servicios."
   type        = string
   default     = ""
 
   validation {
-    condition     = var.a2a_image == "" || can(regex("^[a-z0-9-]+-docker\\.pkg\\.dev/", var.a2a_image))
-    error_message = "Cloud Run despliega aquí imágenes de Artifact Registry (<región>-docker.pkg.dev/...)."
+    condition     = var.a2a_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-agents(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.a2a_image))
+    error_message = "a2a_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "a2a_specialists" {
+  description = "Especialistas que se despliegan. refunds y creative necesitan PostgreSQL (aprobaciones); knowledge, solo Firestore."
+  type        = set(string)
+  default     = ["refunds", "creative", "knowledge"]
+
+  validation {
+    condition     = length(setsubtract(var.a2a_specialists, ["refunds", "creative", "knowledge"])) == 0
+    error_message = "Especialistas válidos: refunds, creative y knowledge."
+  }
+}
+
+variable "a2a_conversation_budget_eur" {
+  description = "Tope de gasto en LLM por caso, en euros (GUARDRAILS__CONVERSATION_BUDGET_EUR)."
+  type        = number
+  default     = 0.05
+
+  validation {
+    condition     = var.a2a_conversation_budget_eur > 0 && var.a2a_conversation_budget_eur <= 1
+    error_message = "Entre 0 (excluido) y 1 € por caso."
   }
 }
 

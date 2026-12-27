@@ -72,9 +72,10 @@ agent_gateway_enabled = false
 agent_gateway_region  = "europe-west1"
 
 # Especialistas A2A en Cloud Run (9.G4): pago por petición y escala a cero. Necesitan la imagen
-# de services/orchestrator/Dockerfile en Artifact Registry (fase 15); output a2a_env.
+# común genaipocs-agents de GHCR, por digest (15.4); output a2a_env. Sin Cloud SQL, solo knowledge.
 a2a_enabled = false
-a2a_image   = "" # europe-west4-docker.pkg.dev/<proyecto>/agents/orchestrator:<tag>
+a2a_image   = "" # ghcr.io/sergiovelmay/genaipocs-agents@sha256:<digest>
+# a2a_specialists = ["knowledge"]
 
 # Espera humana con SLA en Workflows + Eventarc sobre case.outcomes (9.G5): pago por paso, ~0 $
 # en reposo. Al vencer el plazo, el dominio caduca la aprobación y escala el caso.

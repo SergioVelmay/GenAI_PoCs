@@ -47,7 +47,7 @@ run "enabled_without_image_creates_nothing" {
 
   assert {
     condition     = length(google_cloud_run_v2_service.a2a) == 0
-    error_message = "Sin imagen en Artifact Registry no hay nada que desplegar."
+    error_message = "Sin imagen no hay nada que desplegar."
   }
 }
 
@@ -56,7 +56,7 @@ run "specialists_on_cloud_run" {
 
   variables {
     a2a_enabled = true
-    a2a_image   = "europe-west4-docker.pkg.dev/genaipocs-test/agents/orchestrator:test"
+    a2a_image   = "ghcr.io/genaipocs/genaipocs-agents@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   }
 
   assert {
@@ -88,4 +88,53 @@ run "specialists_on_cloud_run" {
     condition     = output.a2a_env.A2A__IDENTITY == "gcp" && jsondecode(output.a2a_env.A2A__URLS).refunds == "https://genaipocs-dev-a2a-refunds-123456789012.europe-west4.run.app"
     error_message = "El output da al orquestador las URL deterministas de Cloud Run."
   }
+}
+
+# 15.4: sin Cloud SQL solo se despliega Conocimiento, sobre Firestore y con el collector.
+run "knowledge_only_on_firestore" {
+  command = apply
+
+  variables {
+    a2a_enabled           = true
+    a2a_image             = "ghcr.io/genaipocs/genaipocs-agents@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    a2a_specialists       = ["knowledge"]
+    firestore_enabled     = true
+    observability_enabled = true
+  }
+
+  assert {
+    condition     = keys(google_cloud_run_v2_service.a2a) == ["knowledge"]
+    error_message = "Solo el especialista pedido."
+  }
+
+  assert {
+    condition = alltrue([
+      for e in [
+        "RETRIEVAL__BACKEND=gcp_firestore", "RETRIEVAL__EMBEDDINGS=gcp",
+        "GEMINI__LOCATION=eu", "GEMINI__EMBEDDING_LOCATION=europe-west4",
+        "LLM_PROVIDER=gcp", "GCP__PROJECT=genaipocs-test", "GUARDRAILS__CONVERSATION_BUDGET_EUR=0.05"
+      ] : contains([for v in google_cloud_run_v2_service.a2a["knowledge"].template[0].containers[0].env : "${v.name}=${v.value}"], e)
+    ])
+    error_message = "Chat en la multirregión, embeddings en la región, Firestore y tope de gasto por caso."
+  }
+
+  assert {
+    condition     = google_project_iam_member.a2a_firestore["knowledge"].role == "roles/datastore.viewer"
+    error_message = "El especialista solo lee la base de conocimiento."
+  }
+
+  assert {
+    condition     = [for c in google_cloud_run_v2_service.a2a["knowledge"].template[0].containers : c.name] == ["agent", "collector"] && length(google_project_iam_member.a2a_telemetry_writer) == 1
+    error_message = "Con observabilidad, collector como sidecar y permiso para escribir trazas."
+  }
+}
+
+run "image_must_be_pinned_by_digest" {
+  command = plan
+
+  variables {
+    a2a_image = "ghcr.io/genaipocs/genaipocs-agents:latest"
+  }
+
+  expect_failures = [var.a2a_image]
 }
