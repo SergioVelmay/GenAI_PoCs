@@ -33,7 +33,7 @@ from typing import Literal
 from booking_agent.flavors import create_agent
 from booking_agent.guardrails import guarded_agent, guarded_executor
 from booking_agent.runtime import AgentDeps, AgentRuntime, JournaledExecutor
-from booking_agent.spec import SKILLS_DIR, build_booking_spec
+from booking_agent.spec import BOOKING_AGENT_PROMPT, SKILLS_DIR, build_booking_spec
 from genaipocs_core.adapters.memory import (
     HashingEmbedding,
     InMemoryApprovalStore,
@@ -379,7 +379,7 @@ async def run_scenario(
         skills=skills,
         context=policy,
         max_iterations=scenario.max_iterations,
-        **({"instructions": instructions.text} if instructions else {}),
+        instructions=instructions.text if instructions else BOOKING_AGENT_PROMPT,
     )
     model = UsageRecorder(llm or ScenarioLLM(scenario))
     approvals = InMemoryApprovalStore()

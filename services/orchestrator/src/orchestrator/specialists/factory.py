@@ -25,6 +25,7 @@ from genaipocs_core.ports import LLMPort, TicketingPort
 from genaipocs_core.ports.approvals import ApprovalStore
 from genaipocs_core.ports.guardrails import ContentShieldPort
 from genaipocs_core.ports.memory import CheckpointStore, PreferenceStore
+from genaipocs_core.ports.retrieval import RetrievalStrategy
 from harness.approvals import ApprovalService
 from harness.budget import ConversationBudget, disabled_agents
 from harness.pii import PiiDetector, RegexPiiDetector, pii_filter
@@ -57,6 +58,8 @@ class SpecialistDeps:
     # gateway (`llm`), que es quien le suma el coste.
     disabled_agents: frozenset[str] = frozenset()
     budget: ConversationBudget | None = None
+    # Búsqueda de `search_knowledge`: vector si el backend no tiene híbrida (15.4).
+    knowledge_strategy: RetrievalStrategy = "hybrid"
 
 
 def approval_registry_for(ticketing: TicketingPort, send_reply: ReplySender) -> ToolRegistry:
@@ -129,7 +132,10 @@ def build_specialist(specialist: Specialist, deps: SpecialistDeps) -> Specialist
     ticketing_tools = build_ticketing_tools(deps.ticketing)
     if specialist is Specialist.REFUNDS:
         spec = build_refunds_spec(
-            ticketing_tools=ticketing_tools, retrieval=deps.retrieval, skills=deps.skills
+            ticketing_tools=ticketing_tools,
+            retrieval=deps.retrieval,
+            skills=deps.skills,
+            knowledge_strategy=deps.knowledge_strategy,
         )
     else:
         spec = build_knowledge_spec(
@@ -137,6 +143,7 @@ def build_specialist(specialist: Specialist, deps: SpecialistDeps) -> Specialist
             retrieval=deps.retrieval,
             preferences=deps.preferences,
             skills=deps.skills,
+            knowledge_strategy=deps.knowledge_strategy,
         )
     return AgentSpecialist(specialist, _agent_factory(spec, deps))
 

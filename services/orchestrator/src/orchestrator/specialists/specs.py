@@ -25,6 +25,7 @@ from genaipocs_core.application.tools import (
 )
 from genaipocs_core.application.tools.knowledge import build_knowledge_tools
 from genaipocs_core.ports.memory import PreferenceStore
+from genaipocs_core.ports.retrieval import RetrievalStrategy
 from orchestrator.prompts import PROMPTS
 
 REFUNDS_PROMPT = PROMPTS.get("refunds-specialist").text
@@ -51,12 +52,13 @@ def build_refunds_spec(
     retrieval: RetrievalService,
     skills: SkillCatalog | None = None,
     context: ContextPolicy | None = None,
+    knowledge_strategy: RetrievalStrategy = "hybrid",
 ) -> AgentSpec:
     catalog = skill_subset(skills or SkillCatalog.from_directory(SKILLS_DIR), REFUNDS_SKILLS)
     tools = ToolRegistry(
         [
             *ticketing_tools.subset((*ORDER_TOOLS, *REFUND_TOOLS)),
-            *build_knowledge_tools(retrieval),
+            *build_knowledge_tools(retrieval, strategy=knowledge_strategy),
             *build_skill_tools(catalog),
         ]
     )
@@ -76,12 +78,13 @@ def build_knowledge_spec(
     preferences: PreferenceStore,
     skills: SkillCatalog | None = None,
     context: ContextPolicy | None = None,
+    knowledge_strategy: RetrievalStrategy = "hybrid",
 ) -> AgentSpec:
     catalog = skill_subset(skills or SkillCatalog.from_directory(SKILLS_DIR), KNOWLEDGE_SKILLS)
     tools = ToolRegistry(
         [
             *ticketing_tools.subset((*CATALOG_TOOLS, *ORDER_TOOLS)),
-            *build_knowledge_tools(retrieval),
+            *build_knowledge_tools(retrieval, strategy=knowledge_strategy),
             *build_skill_tools(catalog),
             *build_memory_tools(preferences),
         ]
