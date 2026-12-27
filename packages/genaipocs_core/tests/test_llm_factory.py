@@ -97,6 +97,18 @@ def test_gcp_judge_is_gemini_pinned_to_its_own_model_and_thinking() -> None:
     assert isinstance(build_judge_llm(settings, tracer=NullTracer()), FallbackLLM)
 
 
+def test_aws_judge_is_gpt_oss_with_forced_tool_use() -> None:
+    """Plan Free de AWS (13.4): juez gpt-oss-120b, de otra familia que el router (Nova), y salida
+    estructurada por tool use forzado (con `outputConfig` no devuelve texto)."""
+    from genaipocs_core.adapters.bedrock import BedrockConverseLLM
+
+    judge = build_judge_provider_llm(_three_clouds("native"), LLMProvider.AWS)
+
+    assert isinstance(judge, BedrockConverseLLM)
+    assert judge._model_id == "openai.gpt-oss-120b-1:0"
+    assert judge._structured_mode == "tool"
+
+
 def test_online_agent_judge_is_built_on_gemini_without_azure() -> None:
     """12.G1: el juez online de los especialistas (12.3) con solo GCP configurado. Apagado con
     `sample_rate = 0`, como en cualquier nube."""
