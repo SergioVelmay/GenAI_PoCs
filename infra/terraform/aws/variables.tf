@@ -89,7 +89,7 @@ variable "event_log_enabled" {
 }
 
 variable "vector_db_enabled" {
-  description = "Pasada 4.P3: Aurora PostgreSQL serverless (0-2 ACU, pausa a 0) con IAM y pgvector para PgRetrieval. Encendida ~0,15 $/ACU-h; en pausa, solo almacenamiento."
+  description = "Pasada 4.P3: Aurora PostgreSQL serverless (0-2 ACU, pausa a 0) con IAM y pgvector para PgRetrieval. Encendida, 0,14 $/ACU-h en eu-north-1; en pausa, solo almacenamiento."
   type        = bool
   default     = false
 }
@@ -103,7 +103,7 @@ variable "vector_db_client_cidr" {
 variable "vector_db_engine_version" {
   description = "Pasada 4.P3: versión de Aurora PostgreSQL (la familia del parameter group sale de la mayor). Escala a 0 ACU desde la 16.3 y la 17.4."
   type        = string
-  default     = "17.4"
+  default     = "17.12"
 }
 
 variable "vector_db_user" {

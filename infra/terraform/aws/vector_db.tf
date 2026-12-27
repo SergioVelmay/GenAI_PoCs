@@ -1,7 +1,8 @@
 # Pasada 4.P3, carril B de retrieval en AWS: Aurora PostgreSQL serverless con pgvector para
 # `PgRetrieval` (RETRIEVAL__BACKEND=pgvector) y el indexer (INDEXER__VECTOR_STORE=pgvector).
 # Desactivado por defecto (vector_db_enabled = false). Coste: con 0 ACU en pausa solo se paga el
-# almacenamiento y la E/S (céntimos con el corpus); encendida, ~0,15 $ por ACU y hora (máx. 2).
+# almacenamiento y la E/S (céntimos con el corpus); encendida, 0,14 $ por ACU y hora en eu-north-1
+# (máx. 2; API de precios, 27-12-2026).
 #
 # - Pausa a 0 ACU tras 5 minutos sin conexiones: un pool con conexiones ociosas la mantiene
 #   despierta (y la reanudación tarda ~15 s).

@@ -94,6 +94,7 @@ run "serverless_aurora_with_iam_tls_and_a_single_ip" {
   assert {
     condition = (
       aws_rds_cluster_parameter_group.vector_db[0].family == "aurora-postgresql17"
+      && aws_rds_cluster.vector_db[0].engine_version == "17.12"
       && one(aws_rds_cluster_parameter_group.vector_db[0].parameter).name == "rds.force_ssl"
       && one(aws_rds_cluster_parameter_group.vector_db[0].parameter).value == "1"
     )
