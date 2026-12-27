@@ -1116,6 +1116,9 @@ class Settings(BaseSettings):
         # `CLAVE=` vacía en .env equivale a no definirla (se usa el valor por defecto).
         env_ignore_empty=True,
         extra="ignore",
+        # Un error de arranque va a los logs, y Pydantic imprime la entrada sin validar: un secreto
+        # saldría en claro, antes de ser `SecretStr`.
+        hide_input_in_errors=True,
     )
 
     environment: Literal["local", "dev", "pro"] = "local"

@@ -127,6 +127,26 @@ def test_mcp_entra_oid_without_identity_links_does_not_start(settings: dict[str,
         McpSettings.model_validate({"auth": "jwt", **settings})
 
 
+@pytest.mark.parametrize(
+    "variable",
+    ["MCP__ENTRA__CLIENT_SECRET", "MCP__PARTNER__CLIENT_SECRET"],
+    ids=["entra", "partner"],
+)
+def test_startup_error_names_the_variable_and_hides_the_secrets(
+    monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    # Pydantic imprime la entrada sin validar (antes de `SecretStr`) y el error va a los logs.
+    monkeypatch.setenv("MCP__AUTH", "jwt")
+    monkeypatch.setenv("MCP__CUSTOMER_CLAIM", "oid")
+    monkeypatch.delenv("MCP__IDENTITY_LINKS", raising=False)
+    monkeypatch.setenv(variable, "SECRETO-FALSO")
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)
+    assert "MCP__IDENTITY_LINKS" in str(error.value)
+    assert "SECRETO-FALSO" not in str(error.value)
+    assert "input_value" not in str(error.value)
+
+
 def test_mcp_oid_without_jwt_is_not_checked() -> None:
     # Con `auth=none` el claim no se usa: identidad fija de desarrollo.
     assert McpSettings(customer_claim="oid").auth == "none"
