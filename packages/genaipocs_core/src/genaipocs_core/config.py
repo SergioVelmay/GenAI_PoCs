@@ -754,9 +754,21 @@ class McpEntraSettings(BaseModel):
 
     tenant_id: str = ""
     client_id: str = ""
-    # Solo para la prueba de extremo a extremo desde local (secreto de horas). En Container Apps,
-    # credencial federada con la identidad gestionada (14 B).
+    # Solo para la prueba de extremo a extremo desde local (secreto de horas).
     client_secret: SecretStr = SecretStr("")
+    # En Container Apps (14 B.8b), sin secreto: client ID de la identidad gestionada **asignada por
+    # el usuario** cuyo token hace de aserción del gateway (credencial federada de su App
+    # Registration). Entra no admite ahí la identidad asignada por el sistema.
+    managed_identity_client_id: str = ""
+
+    @model_validator(mode="after")
+    def _one_client_credential(self) -> Self:
+        if self.client_secret.get_secret_value() and self.managed_identity_client_id:
+            raise ValueError(
+                "MCP__ENTRA__CLIENT_SECRET y MCP__ENTRA__MANAGED_IDENTITY_CLIENT_ID son "
+                "excluyentes."
+            )
+        return self
 
 
 # Claim del usuario en Entra ID (S.6, parte 5): identifica al usuario, no al cliente.

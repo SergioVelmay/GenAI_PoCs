@@ -127,6 +127,14 @@ def test_mcp_entra_oid_without_identity_links_does_not_start(settings: dict[str,
         McpSettings.model_validate({"auth": "jwt", **settings})
 
 
+def test_mcp_entra_secret_and_federated_identity_are_exclusive() -> None:
+    assert McpSettings().entra.managed_identity_client_id == ""
+    with pytest.raises(ValidationError, match="excluyentes"):
+        McpSettings.model_validate(
+            {"entra": {"client_secret": "s", "managed_identity_client_id": "uami"}}
+        )
+
+
 def test_mcp_oid_without_jwt_is_not_checked() -> None:
     # Con `auth=none` el claim no se usa: identidad fija de desarrollo.
     assert McpSettings(customer_claim="oid").auth == "none"
