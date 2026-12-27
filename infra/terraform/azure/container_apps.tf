@@ -211,9 +211,9 @@ resource "azurerm_container_app" "service" {
     }
 
     dynamic "ip_security_restriction" {
-      for_each = each.value.external ? var.container_apps_allowed_cidrs : []
+      for_each = each.value.external ? local.ingress_cidrs : {}
       content {
-        name             = "allow-${ip_security_restriction.key}"
+        name             = ip_security_restriction.key
         action           = "Allow"
         ip_address_range = ip_security_restriction.value
       }

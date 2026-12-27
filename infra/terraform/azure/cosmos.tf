@@ -48,7 +48,7 @@ resource "azurerm_cosmosdb_account" "knowledge" {
   local_authentication_enabled       = false
   access_key_metadata_writes_enabled = false
   public_network_access_enabled      = true
-  ip_range_filter                    = concat([var.cosmos_client_cidr], var.cosmos_extra_client_cidrs)
+  ip_range_filter                    = local.cosmos_cidrs
   # 14 B.5: además, la subred de Container Apps por service endpoint (sin private endpoint).
   is_virtual_network_filter_enabled = local.apps_env == 1
   minimal_tls_version               = "Tls12"
@@ -83,8 +83,8 @@ resource "azurerm_cosmosdb_account" "knowledge" {
     ignore_changes = [capabilities]
 
     precondition {
-      condition     = can(cidrhost(var.cosmos_client_cidr, 0)) && var.cosmos_client_cidr != "0.0.0.0/0"
-      error_message = "cosmos_client_cidr debe ser tu IP pública con máscara (p. ej. 203.0.113.7/32), nunca 0.0.0.0/0."
+      condition     = length(local.cosmos_cidrs) > 0 && alltrue([for cidr in local.cosmos_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+      error_message = "client_cidrs o cosmos_client_cidr debe tener tu IP pública con máscara (p. ej. 203.0.113.7/32), nunca 0.0.0.0/0."
     }
   }
 }

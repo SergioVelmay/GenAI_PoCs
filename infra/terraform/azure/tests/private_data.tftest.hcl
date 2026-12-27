@@ -170,7 +170,7 @@ run "one_retrieval_per_backend_through_private_endpoints" {
   }
 
   assert {
-    condition     = length(azurerm_postgresql_flexible_server_firewall_rule.client_extra) == 1 && azurerm_postgresql_flexible_server_firewall_rule.client_extra["client-0"].start_ip_address == "198.51.100.9"
+    condition     = length(azurerm_postgresql_flexible_server_firewall_rule.client) == 2 && azurerm_postgresql_flexible_server_firewall_rule.client["client-0"].start_ip_address == "198.51.100.9"
     error_message = "Regla de firewall de PostgreSQL para cada red extra de quien despliega."
   }
 }

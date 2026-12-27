@@ -680,6 +680,16 @@ variable "vector_db_location" {
   }
 }
 
+variable "client_cidrs" {
+  description = "14 B.8b: redes de quien despliega, con nombre (casa, movil). Se suman a las variables de IPs de cada servicio en PostgreSQL, Cosmos DB, AI Search y la ingress de Container Apps; el nombre se ve en PostgreSQL y en Container Apps (los otros dos solo admiten la IP)."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for name, cidr in var.client_cidrs : can(regex("^[a-z][a-z0-9-]{0,30}$", name)) && can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "client_cidrs: nombre en minúsculas y sin tildes (casa, movil) y su IP con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
+}
+
 variable "vector_db_client_cidr" {
   description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única con regla de firewall mientras no haya red privada (fase 14)."
   type        = string

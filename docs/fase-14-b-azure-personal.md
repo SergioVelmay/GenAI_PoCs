@@ -389,6 +389,10 @@ flowchart LR
 - **MCP sin sesiones en memoria** (`FASTMCP_STATELESS_HTTP=true`) **y una réplica como máximo.** Con la
   sesión en memoria, un cliente la pierde al escalar a cero o al cambiar de revisión (medido abajo).
   La réplica única sigue porque el consentimiento OAuth del partner también vive en memoria.
+- **Una sola lista de redes, con nombre** (`client_cidrs = { casa = ..., movil = ... }`), en lugar de cinco
+  variables repetidas. El nombre se ve en las reglas de PostgreSQL y de Container Apps; Cosmos DB y AI
+  Search solo admiten la IP. La del móvil la cambia el operador: se sustituye, no se acumula, porque
+  la antigua puede ser ya de otra persona.
 - **Vínculos usuario → cliente** (`MCP__IDENTITY_LINKS`) como secreto de Container Apps en los
   cuatro, también en `catalog`: con `oid` y sin vínculos no arranca.
 

@@ -153,7 +153,9 @@ run "only_the_gateway_is_public_and_uses_obo_without_a_secret" {
 
   variables {
     container_apps_enabled       = true
-    container_apps_allowed_cidrs = ["203.0.113.7/32"]
+    cosmos_client_cidr           = ""
+    vector_db_client_cidr        = ""
+    client_cidrs                 = { casa = "203.0.113.7/32", movil = "198.51.100.9/32" }
     cosmos_enabled               = true
     foundry_enabled              = true
     vector_db_enabled            = true
@@ -175,8 +177,16 @@ run "only_the_gateway_is_public_and_uses_obo_without_a_secret" {
   }
 
   assert {
-    condition     = azurerm_container_app.service["mcp_gateway"].ingress[0].ip_security_restriction[0].ip_address_range == "203.0.113.7/32" && length(azurerm_container_app.service["mcp_refunds"].ingress[0].ip_security_restriction) == 0
+    condition     = { for rule in azurerm_container_app.service["mcp_gateway"].ingress[0].ip_security_restriction : rule.name => rule.ip_address_range } == { casa = "203.0.113.7/32", movil = "198.51.100.9/32" } && length(azurerm_container_app.service["mcp_refunds"].ingress[0].ip_security_restriction) == 0
     error_message = "El gateway, solo para las IPs permitidas; en los internos, la restricción dejaría fuera al propio gateway."
+  }
+
+  assert {
+    condition = (
+      { for name, rule in azurerm_postgresql_flexible_server_firewall_rule.client : name => rule.start_ip_address } == { casa = "203.0.113.7", movil = "198.51.100.9" }
+      && toset(azurerm_cosmosdb_account.knowledge[0].ip_range_filter) == toset(["203.0.113.7/32", "198.51.100.9/32"])
+    )
+    error_message = "client_cidrs: las mismas redes, con su nombre, en PostgreSQL y Cosmos."
   }
 
   assert {
@@ -272,4 +282,14 @@ run "customer_id_is_validated" {
   }
 
   expect_failures = [var.mcp_demo_customer_id]
+}
+
+run "client_cidrs_never_open_to_everyone" {
+  command = plan
+
+  variables {
+    client_cidrs = { casa = "0.0.0.0/0" }
+  }
+
+  expect_failures = [var.client_cidrs]
 }

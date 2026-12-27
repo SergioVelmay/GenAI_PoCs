@@ -82,8 +82,8 @@ run "entra_only_server_with_diskann_and_a_single_ip" {
 
   assert {
     condition = (
-      azurerm_postgresql_flexible_server_firewall_rule.client[0].start_ip_address == "203.0.113.0"
-      && azurerm_postgresql_flexible_server_firewall_rule.client[0].end_ip_address == "203.0.113.3"
+      azurerm_postgresql_flexible_server_firewall_rule.client["client"].start_ip_address == "203.0.113.0"
+      && azurerm_postgresql_flexible_server_firewall_rule.client["client"].end_ip_address == "203.0.113.3"
     )
     error_message = "El firewall abre solo el rango del CIDR."
   }
