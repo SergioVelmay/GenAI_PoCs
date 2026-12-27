@@ -14,7 +14,8 @@
 #      token de entrada y cada servidor, el JWT que el gateway firma para él (`aud` y scope suyos).
 #
 # Sesiones: con más de una instancia, un `Mcp-Session-Id` guardado en memoria se perdería al caer
-# en otra. `FASTMCP_STATELESS_HTTP`: cada petición se basta sola y Cloud Run reparte sin afinidad.
+# en otra. `FASTMCP_STATELESS_HTTP`: cada petición se basta sola y sobrevive al paso por cero. Hasta
+# medirlo con dos, además, una sola instancia por servicio (`mcp_max_instances`).
 #
 # Datos: las tools llaman a `ticketing_api`, que necesita PostgreSQL (de pago por horas, sesión
 # efímera de la 15.6+). Sin `ticketing_api_url` responden que el servicio no está disponible; lo demás
@@ -71,8 +72,6 @@ locals {
     # Ni Identity Platform ni los ID tokens de Google llevan scopes: los pone el gateway.
     MCP__GATEWAY_AUTH__REQUIRE_SCOPES = "false"
     MCP__SERVERS                      = jsonencode({ for s in local.mcp_servers : s => "${local.mcp_urls[s]}/mcp" })
-    GCP__PROJECT                      = var.project_id
-    GCP__REGION                       = var.region
   }
 }
 
@@ -128,7 +127,7 @@ resource "google_cloud_run_v2_service" "mcp" {
 
     scaling {
       min_instance_count = 0
-      max_instance_count = var.services_max_instances
+      max_instance_count = var.mcp_max_instances
     }
 
     containers {
@@ -156,8 +155,11 @@ resource "google_cloud_run_v2_service" "mcp" {
           local.service_telemetry_env,
           each.key == "gateway" ? local.mcp_gateway_env : local.mcp_server_env,
           {
-            TELEMETRY__SERVICE_NAME  = "genaipocs-mcp-${each.key}"
-            ENVIRONMENT              = var.environment
+            TELEMETRY__SERVICE_NAME = "genaipocs-mcp-${each.key}"
+            ENVIRONMENT             = var.environment
+            # Los cuatro: sin él, los logs en formato gcp no arrancan (ruta de la traza).
+            GCP__PROJECT             = var.project_id
+            GCP__REGION              = var.region
             MCP__AUTH                = "jwt"
             MCP__PUBLIC_URL_TEMPLATE = local.mcp_urls[each.key]
             FASTMCP_STATELESS_HTTP   = "true"

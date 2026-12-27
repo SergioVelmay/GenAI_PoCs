@@ -142,7 +142,21 @@ run "four_private_services_that_scale_to_zero" {
       contains([for e in s.template[0].containers[0].env : "${e.name}=${e.value}"], "FASTMCP_STATELESS_HTTP=true")
       && contains([for e in s.template[0].containers[0].env : "${e.name}=${e.value}"], "MCP__AUTH=jwt")
     ])
-    error_message = "Sin sesiones en memoria (hasta 2 instancias) y siempre con JWT."
+    error_message = "Sin sesiones en memoria y siempre con JWT."
+  }
+
+  # Lo que falló en el primer apply (27-12-2026): sin proyecto, los logs en formato gcp no arrancan.
+  assert {
+    condition = alltrue([
+      for s in google_cloud_run_v2_service.mcp :
+      contains([for e in s.template[0].containers[0].env : e.name], "GCP__PROJECT")
+    ])
+    error_message = "Los cuatro servicios necesitan GCP__PROJECT."
+  }
+
+  assert {
+    condition     = alltrue([for s in google_cloud_run_v2_service.mcp : s.template[0].scaling[0].max_instance_count == 1])
+    error_message = "Una instancia por servicio MCP, aunque edge y retrieval admitan más."
   }
 }
 

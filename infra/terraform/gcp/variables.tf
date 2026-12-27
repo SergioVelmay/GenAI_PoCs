@@ -904,6 +904,17 @@ variable "services_cpu_idle" {
   default     = false
 }
 
+variable "mcp_max_instances" {
+  description = "Máximo de instancias de cada servicio MCP. 1 hasta medir con 2 el modo sin estado de FastMCP: con sesiones en memoria, una petición puede caer en la instancia que no la tiene."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.mcp_max_instances >= 1 && var.mcp_max_instances <= 10
+    error_message = "mcp_max_instances va de 1 a 10."
+  }
+}
+
 variable "services_max_instances" {
   description = "Máximo de instancias por servicio de Cloud Run (tope de coste y de concurrencia)."
   type        = number
