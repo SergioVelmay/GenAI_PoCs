@@ -6,6 +6,8 @@ Lo mismo que AgentCore Gateway o APIM, en pequeño:
 - Token exchange (RFC 8693 / On-Behalf-Of): cada servidor recibe un token NUEVO, con su
   propio audience y solo su scope. Nunca se reenvía el token de entrada (sin passthrough).
 - Rate limit por usuario y auditoría de cada llamada a tool.
+- Servidor caído (15.4, `genaipocs_mcp.availability`): los demás siguen, con una línea en el log y
+  un error `unavailable` para el agente.
 - Política por tool y por argumento (6.P2, `genaipocs_mcp.policies`): deny por defecto, antes de
   reenviar la llamada, con la misma fuente que AgentCore Policy, APIM y Apigee.
 - OAuth saliente (6.P3, `genaipocs_mcp.third_party`): con `MCP__PARTNER__ENABLED`, una tool que
@@ -26,7 +28,6 @@ from fastmcp.server.auth import AuthProvider
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.middleware.rate_limiting import RateLimitingMiddleware
-from fastmcp.server.providers.proxy import ProxyProvider
 from fastmcp.tools.base import ToolResult
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -34,6 +35,7 @@ from starlette.responses import JSONResponse, Response
 from genaipocs_core.application.tools import ToolError
 from genaipocs_core.config import McpSettings
 from genaipocs_mcp.auth import SERVER_SCOPES, DevTokenIssuer
+from genaipocs_mcp.availability import AvailabilityMiddleware, MonitoredProxy
 from genaipocs_mcp.policies import PolicyMiddleware, PolicySet, load_policies
 from genaipocs_mcp.prompts import PROMPTS
 from genaipocs_mcp.third_party import InMemoryTokenVault, TokenVault, register_partner_tool
@@ -118,6 +120,7 @@ def create_gateway(
 ) -> FastMCP[Any]:
     # El cliente sale del token de ENTRADA (en GCP, un claim propio de Identity Platform).
     claim = settings.gateway_customer_claim
+    policy_set = policies if policies is not None else load_policies()
     gateway: FastMCP[Any] = FastMCP(
         "genaipocs-gateway",
         INSTRUCTIONS,
@@ -131,10 +134,11 @@ def create_gateway(
             ),
             AuditMiddleware(claim),
             PolicyMiddleware(
-                policies if policies is not None else load_policies(),
+                policy_set,
                 # Sin scopes en el token de entrada (Identity Platform), no hay nada que comprobar.
                 check_scopes=settings.gateway_auth.require_scopes,
             ),
+            AvailabilityMiddleware(policy_set, servers),
         ],
     )
 
@@ -155,7 +159,7 @@ def create_gateway(
         return client
 
     for server in servers:
-        gateway.add_provider(ProxyProvider(factory(server)))
+        gateway.add_provider(MonitoredProxy(server, factory(server)))
 
     if settings.partner.enabled:
         register_partner_tool(

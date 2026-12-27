@@ -20,6 +20,7 @@ from genaipocs_core.application.retrieval import RetrievalService
 from genaipocs_core.application.tools import FALLBACK_ANSWER, ToolRegistry
 from genaipocs_core.application.tools.knowledge import build_knowledge_tools
 from genaipocs_core.ports.memory import PreferenceStore
+from genaipocs_core.ports.retrieval import RetrievalStrategy
 
 SKILLS_DIR = Path(__file__).parent / "skills"
 
@@ -53,13 +54,14 @@ def build_booking_spec(
     context: ContextPolicy | None = None,
     max_iterations: int = 6,
     instructions: str = BOOKING_AGENT_PROMPT,
+    knowledge_strategy: RetrievalStrategy = "hybrid",
 ) -> AgentSpec:
     """`instructions`: solo para experimentos A/B (fase 12.7) con un prompt candidato."""
     catalog = skills or SkillCatalog.from_directory(SKILLS_DIR)
     tools = ToolRegistry(
         [
             *ticketing_tools,
-            *build_knowledge_tools(retrieval),
+            *build_knowledge_tools(retrieval, strategy=knowledge_strategy),
             *build_skill_tools(catalog),
             *build_memory_tools(preferences),
         ]

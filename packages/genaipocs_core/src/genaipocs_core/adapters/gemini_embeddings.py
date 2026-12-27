@@ -63,8 +63,10 @@ class GeminiEmbedding:
     def from_settings(
         cls, gcp: GcpSettings, gemini: GeminiSettings, dimensions: int = DIMENSIONS
     ) -> Self:
+        # El chat y los embeddings pueden vivir en ubicaciones distintas (15.4).
+        local = gemini.model_copy(update={"location": gemini.embedding_location or gemini.location})
         return cls(
-            gemini_client(gcp, gemini).aio.models,
+            gemini_client(gcp, local).aio.models,
             gemini.embedding_model,
             dimensions,
             batch_size=gemini.embedding_batch_size,
