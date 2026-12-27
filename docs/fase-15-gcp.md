@@ -687,7 +687,7 @@ Lo que hemos aprendido:
 - ⚠️ **Lista parcial en silencio:** durante esos segundos, `tools/list` del gateway respondía 200 sin las
   tools de `catalog`. FastMCP lo deja solo en su log («Error during list_tools from provider»), y un
   agente no distingue «no existe» de «no disponible ahora». Afecta a las tres nubes (código común).
-  Arreglado en la PR #77, sin desplegar todavía: los demás servidores siguen, el gateway escribe
+  Arreglado en la PR #77 (en `main`, sin desplegar todavía): los demás servidores siguen, el gateway escribe
   `mcp_server_unavailable server=…` y la llamada a una de esas tools devuelve `unavailable`, reintentable
   solo en lecturas. Aquí, `mcp_services.tf` cuenta esa línea por servidor y tipo de error y avisa con más de 4 en
   10 minutos: una llamada escribe hasta dos, y un token rechazado también cuenta.
@@ -712,15 +712,36 @@ El primer agente en la nube es el especialista **conocimiento** de la fase 9, po
 el collector como sidecar y un tope de 0,05 € de LLM por caso. **No pasa por el gateway MCP:** sus
 tools de pedidos llaman a `ticketing_api` por HTTP y no funcionarán hasta la 15.6+.
 
-Dos fallos encontrados leyendo el código, antes de desplegar (arreglados en la PR #76):
+Dos fallos encontrados leyendo el código, antes de desplegar (arreglados en la PR #76, ya en `main`):
 
 | Fallo | Qué habría pasado | Arreglo |
 |---|---|---|
 | `search_knowledge` pedía siempre búsqueda híbrida | Firestore la rechaza: ninguna búsqueda del agente funcionaría | La estrategia sale del backend: `vector` en Firestore y S3 Vectors |
 | Una sola ubicación para el chat y los embeddings | Gemini 4 no se sirve en `europe-west4`, ni `gemini-embedding-001` en `eu` | `GEMINI__EMBEDDING_LOCATION=europe-west4`, dentro de la UE |
 
-`terraform test`: 5 casos. Falta fusionar la PR #76, arrancar la imagen en local con las variables del
-despliegue, el `plan` y el `apply`. Coste: 0 € en reposo; cada caso paga sus llamadas a Gemini.
+`terraform test`: 5 casos. La imagen `gcp-sha-dc9c381`, arrancada en local por su *digest* con las variables
+del plan y credenciales ficticias (27-12-2026):
+
+| Comprobación | Resultado | |
+|---|---|---|
+| `/health` | 200 en 4,9 s | ✅ |
+| Ficha del agente (A2A) | 200 | ✅ |
+| Petición sin token | 401 | ✅ |
+| Memoria | 170 MiB de 1 GiB | ✅ |
+| Búsqueda en Firestore y respuesta de Gemini | Sin probar: necesita la nube | ⚠️ |
+
+El `plan` del 27-12-2026 daba 9 recursos nuevos, 4 cambios (la imagen de los servicios MCP) y ningún
+borrado; no se aplicó. Coste: 0 € en reposo; cada caso paga sus llamadas a Gemini.
+
+### Qué queda encendido (27-12-2026, pausa)
+
+| Recurso | Estado | |
+|---|---|---|
+| 7 servicios de Cloud Run (edge, retrieval, 4 MCP y el barrido) | Mínimo 0 instancias; todos privados con IAM | ✅ 0 € a cero |
+| Barrido | Cada hora con Cloud Scheduler y con cada aviso del presupuesto; en simulacro | ✅ Capa gratuita |
+| Cloud SQL, AlloyDB, Spanner, GKE, VM, balanceadores, discos, IP, Memorystore, Kafka y Vector Search | Ninguno | ✅ |
+| Comprobaciones de disponibilidad | Ninguna: nada más despierta los servicios | ✅ |
+| Gasto de la fase leído por el barrido | 0,0191 de 11 €, unos 0,21 €; sin cambios desde las 02:46 UTC | ⚠️ La facturación llega con retraso |
 
 ## Verificación previa (19-12-2026)
 
