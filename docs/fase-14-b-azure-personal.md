@@ -400,6 +400,20 @@ flowchart LR
 | Credencial federada (`azure-identity`) | 1 nuevo | 23 s | ✅ |
 | Secretos de cliente de la aplicación del gateway | — | 0 en Entra | ✅ |
 
+**Ensayo en local antes del `apply` (27-12-2026).** Las imágenes de Azure (`CLOUD=azure`), arrancadas
+con las variables que genera `terraform test`, sin tocar la nube:
+
+| Servicio | `/health`, antes → ahora | `/mcp` sin token |
+|---|---|---|
+| Gateway | ❌ no arranca → ✅ 200 en 4 s | ✅ 401 |
+| `catalog`, `ticketing` y `refunds` | ✅ 200 → ✅ 200 en 4 s | ✅ 401 |
+| `ticketing_api` | ✅ 200 en 3 s → ✅ 200 en 4 s | No aplica |
+
+**Qué pasó:** `ImportError: aiohttp package is not installed`. Los clientes asíncronos de Azure usan
+`aiohttp` y no lo declaran. En el portátil y en `retrieval` llegaba de rebote con LlamaIndex, y por eso
+los tests pasaban; la imagen de los MCP no lleva LlamaIndex. Arreglo: declararlo en el extra `azure`.
+Desplegado, habría sido una revisión caída en mitad de un `apply` con PostgreSQL ya cobrando.
+
 ```bash
 # 1. Una vez, sin coste: identidad del gateway y su credencial federada
 #    default.tfvars: mcp_gateway_identity_enabled = true
