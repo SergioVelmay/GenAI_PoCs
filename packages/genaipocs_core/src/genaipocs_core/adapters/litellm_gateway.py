@@ -32,6 +32,7 @@ from genaipocs_core.adapters.azure_openai import (
     to_openai_tool_choice,
     to_openai_tools,
 )
+from genaipocs_core.adapters.bedrock import CLAUDE_5
 from genaipocs_core.application.llm import ModelTier
 from genaipocs_core.config import LLMProvider, Settings
 from genaipocs_core.ports import (
@@ -119,6 +120,10 @@ def _litellm_params(settings: Settings, provider: LLMProvider, tier: ModelTier) 
     bedrock = settings.bedrock
     model_id = bedrock.cheap_chat_model_id if tier is ModelTier.CHEAP else bedrock.chat_model_id
     params = {"model": f"bedrock/converse/{model_id}", "aws_region_name": bedrock.region, **limits}
+    if CLAUDE_5.search(model_id):
+        # Los Claude 5 rechazan `temperature` (400): se descarta solo en este despliegue, no en
+        # los demás proveedores de la cadena de fallback (13.4).
+        params["additional_drop_params"] = ["temperature"]
     if bedrock.profile:
         params["aws_profile_name"] = bedrock.profile
     return params

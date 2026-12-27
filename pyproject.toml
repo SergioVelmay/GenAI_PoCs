@@ -127,6 +127,13 @@ ignore_missing_imports = true
 module = ["rank_bm25"]
 ignore_missing_imports = true
 
+# Checkpointer de DynamoDB (13.4): extra `aws` del orquestador, sin py.typed y ausente en la CI.
+# Como Any en los dos casos, para que mypy dé lo mismo con y sin el extra.
+[[tool.mypy.overrides]]
+module = ["langgraph_checkpoint_aws", "langgraph_checkpoint_aws.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 # Firmador oficial de MSK IAM (3.P7): sin py.typed.
 [[tool.mypy.overrides]]
 module = ["aws_msk_iam_sasl_signer", "aws_msk_iam_sasl_signer.*"]

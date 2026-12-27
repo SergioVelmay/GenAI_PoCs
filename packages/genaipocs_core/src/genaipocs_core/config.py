@@ -87,10 +87,10 @@ class AzureOpenAISettings(BaseModel):
 class BedrockSettings(BaseModel):
     region: str = "eu-north-1"
     profile: str | None = None
-    chat_model_id: str = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    chat_model_id: str = "eu.amazon.nova-2-lite-v1:0"
     cheap_chat_model_id: str = "eu.amazon.nova-lite-v1:0"
     embedding_model_id: str = "amazon.titan-embed-text-v2:0"
-    judge_model_id: str = "eu.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    judge_model_id: str = "openai.gpt-oss-120b-1:0"
     # Bedrock Rerank (p. ej. Cohere Rerank 3.5); la disponibilidad depende de la region.
     rerank_model_arn: str = ""
     # Router gestionado (2.P, `LLM_GATEWAY__ROUTER=managed`): ARN de un prompt router, p. ej. el
@@ -460,6 +460,17 @@ class S3VectorsSettings(BaseModel):
     index_name: str = "knowledge"
 
 
+class DynamoDbSettings(BaseModel):
+    """Checkpointer de LangGraph en DynamoDB (13.4): tabla `checkpoints.tf`, bajo demanda."""
+
+    region: str = "eu-north-1"
+    profile: str | None = None
+    table_name: str = "genaipocs-dev-checkpoints"
+    endpoint_url: str | None = None
+    # Caducidad de cada checkpoint (atributo `ttl` de la tabla): 7 días, para que no crezca.
+    ttl_seconds: int = Field(default=604_800, ge=3_600)
+
+
 class GcpVectorSearchSettings(BaseModel):
     """Agent Retrieval (antes Vector Search 2.0): carril B de GCP (3.G2)."""
 
@@ -754,9 +765,25 @@ class McpEntraSettings(BaseModel):
 
     tenant_id: str = ""
     client_id: str = ""
-    # Solo para la prueba de extremo a extremo desde local (secreto de horas). En Container Apps,
-    # credencial federada con la identidad gestionada (14 B).
+    # Solo para la prueba de extremo a extremo desde local (secreto de horas).
     client_secret: SecretStr = SecretStr("")
+    # En Container Apps (14 B.8b), sin secreto: client ID de la identidad gestionada **asignada por
+    # el usuario** cuyo token hace de aserción del gateway (credencial federada de su App
+    # Registration). Entra no admite ahí la identidad asignada por el sistema.
+    managed_identity_client_id: str = ""
+
+    @model_validator(mode="after")
+    def _one_client_credential(self) -> Self:
+        if self.client_secret.get_secret_value() and self.managed_identity_client_id:
+            raise ValueError(
+                "MCP__ENTRA__CLIENT_SECRET y MCP__ENTRA__MANAGED_IDENTITY_CLIENT_ID son "
+                "excluyentes."
+            )
+        return self
+
+
+# Claim del usuario en Entra ID (S.6, parte 5): identifica al usuario, no al cliente.
+ENTRA_USER_CLAIM = "oid"
 
 
 class McpSettings(BaseModel):
@@ -804,6 +831,19 @@ class McpSettings(BaseModel):
 
     def audience(self, server: str) -> str:
         return self.audience_template.format(server=server)
+
+    @model_validator(mode="after")
+    def _oid_needs_identity_links(self) -> Self:
+        # El `oid` de Entra nunca es un `customer_id`: sin vínculos, el servidor pediría los datos
+        # del `oid` como si fuera un cliente (medido en la 14 B.7: la API respondía 422). `sub` no
+        # se comprueba: en local, Cognito y GCP es el cliente.
+        claims = {self.customer_claim, self.gateway_customer_claim}
+        if self.auth == "jwt" and ENTRA_USER_CLAIM in claims and not self.identity_links:
+            raise ValueError(
+                f"MCP__CUSTOMER_CLAIM={ENTRA_USER_CLAIM} necesita MCP__IDENTITY_LINKS con el "
+                'cliente de cada usuario (\'{"<oid>": "cus_1"}\'): el oid de Entra no es cliente.'
+            )
+        return self
 
     @property
     def gateway_customer_claim(self) -> str:
@@ -1088,6 +1128,9 @@ class Settings(BaseSettings):
         # `CLAVE=` vacía en .env equivale a no definirla (se usa el valor por defecto).
         env_ignore_empty=True,
         extra="ignore",
+        # Un error de arranque va a los logs, y Pydantic imprime la entrada sin validar: un secreto
+        # saldría en claro, antes de ser `SecretStr`.
+        hide_input_in_errors=True,
     )
 
     environment: Literal["local", "dev", "pro"] = "local"
@@ -1106,6 +1149,7 @@ class Settings(BaseSettings):
     azure_search: AzureSearchSettings = AzureSearchSettings()
     cosmos: CosmosSettings = CosmosSettings()
     s3_vectors: S3VectorsSettings = S3VectorsSettings()
+    dynamodb: DynamoDbSettings = DynamoDbSettings()
     gcp_vector_search: GcpVectorSearchSettings = GcpVectorSearchSettings()
     gcp_firestore: GcpFirestoreSettings = GcpFirestoreSettings()
     gcp_ranking: GcpRankingSettings = GcpRankingSettings()
