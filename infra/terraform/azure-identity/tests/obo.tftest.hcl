@@ -43,9 +43,37 @@ run "no_secret_or_test_client_by_default" {
   command = plan
 
   assert {
-    condition     = length(azuread_application_password.gateway) == 0 && length(azuread_application_pre_authorized.test_client) == 0
+    condition     = length(azuread_application_password.gateway) == 0 && length(azuread_application_pre_authorized.test_client) == 0 && length(azuread_application_federated_identity_credential.gateway) == 0
     error_message = "El secreto y los clientes de prueba solo existen cuando se pide la prueba E2E."
   }
+}
+
+run "gateway_trusts_only_its_managed_identity" {
+  command = plan
+
+  variables {
+    gateway_federated_principal_id = "00000000-0000-0000-0000-0000000000cc"
+  }
+
+  assert {
+    condition = (
+      azuread_application_federated_identity_credential.gateway[0].subject == "00000000-0000-0000-0000-0000000000cc"
+      && azuread_application_federated_identity_credential.gateway[0].issuer == "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0"
+      && azuread_application_federated_identity_credential.gateway[0].audiences == tolist(["api://AzureADTokenExchange"])
+      && length(azuread_application_password.gateway) == 0
+    )
+    error_message = "Credencial federada: solo esa identidad, del emisor del tenant y con la audiencia de intercambio; sin secreto."
+  }
+}
+
+run "federated_principal_is_an_object_id" {
+  command = plan
+
+  variables {
+    gateway_federated_principal_id = "id-mcpgw-genaipocs-dev-swc-002"
+  }
+
+  expect_failures = [var.gateway_federated_principal_id]
 }
 
 run "short_lived_secret_for_the_e2e_test" {

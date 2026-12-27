@@ -1,4 +1,4 @@
-"""`scripts/grant_postgres_principal.py`: rol de solo lectura de una identidad (14 B.8a)."""
+"""`scripts/grant_postgres_principal.py`: rol de mínimo privilegio de una identidad (14 B.8)."""
 
 import importlib.util
 import sys
@@ -41,6 +41,19 @@ def test_grants_are_read_only() -> None:
     joined = " ".join(statements).upper()
     for verb in ("INSERT", "UPDATE", "DELETE", "CREATE", "ALL PRIVILEGES"):
         assert verb not in joined
+
+
+def test_ticketing_writes_only_what_its_repositories_change() -> None:
+    statements = grant.grant_statements("ca-tkt-x", "genaipocs", "ticketing")
+    assert statements[2:] == [
+        'GRANT SELECT ON venues, events, sessions, customers, orders, refunds TO "ca-tkt-x"',
+        'GRANT INSERT ON orders, refunds TO "ca-tkt-x"',
+        'GRANT UPDATE (status) ON orders TO "ca-tkt-x"',
+        'GRANT UPDATE (available) ON sessions TO "ca-tkt-x"',
+    ]
+    joined = " ".join(statements)
+    for forbidden in ("ALL TABLES", "DELETE", "support_cases", "approval_requests", "TRUNCATE"):
+        assert forbidden not in joined
 
 
 @pytest.mark.parametrize(

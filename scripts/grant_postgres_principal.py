@@ -1,4 +1,4 @@
-"""Alta de una identidad gestionada como rol de solo lectura en Flexible Server (14 B.8a).
+"""Alta de una identidad gestionada como rol de mínimo privilegio en Flexible Server (14 B.8).
 
 El servidor solo admite Entra ID: la identidad de un servicio (la del retrieval en Container Apps)
 entra con un rol creado por `pgaadauth_create_principal_with_oid`, que solo puede ejecutar un
@@ -11,9 +11,12 @@ Uso (`POSTGRES__*` del administrador, como en las migraciones):
 
 Antes de nada comprueba que `AZURE_CONFIG_DIR` es un perfil aislado de este repo y que tiene sesión
 (`az account show`); el object ID lo lee de Azure y no lo imprime. Sin `--apply`, imprime el SQL.
-Idempotente: no recrea un rol que existe y los GRANT se repiten sin efecto. Solo lectura:
-`CONNECT`, `USAGE` en `public` y `SELECT` en sus tablas (el retrieval no escribe; la ingesta la
-hace el indexer con otra identidad).
+Idempotente: no recrea un rol que existe y los GRANT se repiten sin efecto. Perfiles (`--profile`):
+- `read` (por defecto): `SELECT` en las tablas de `public`. El retrieval no escribe; la ingesta la
+  hace el indexer con otra identidad.
+- `ticketing` (14 B.8b): solo las tablas de ticketing_api. Lee catálogo, clientes (la compra
+  comprueba que existe) y pedidos, inserta pedidos y reembolsos, y de las filas que ya existen
+  solo cambia el estado del pedido y el aforo de la sesión. Sin borrar y sin el resto de tablas.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Literal, get_args
 
 from sqlalchemy import text
 
@@ -41,6 +45,19 @@ PROFILE_PREFIX = ".azure-genaipocs"
 MASK = "<object-id>"
 
 type AzCli = Callable[[Sequence[str]], str]
+type Profile = Literal["read", "ticketing"]
+PROFILES: tuple[Profile, ...] = get_args(Profile.__value__)
+# Lo que hacen los repositorios de `adapters/postgres/repositories.py`. `FOR UPDATE` en `orders`
+# necesita `UPDATE` en alguna columna: basta con la del estado.
+TABLE_GRANTS: Mapping[Profile, tuple[str, ...]] = {
+    "read": ("SELECT ON ALL TABLES IN SCHEMA public",),
+    "ticketing": (
+        "SELECT ON venues, events, sessions, customers, orders, refunds",
+        "INSERT ON orders, refunds",
+        "UPDATE (status) ON orders",
+        "UPDATE (available) ON sessions",
+    ),
+}
 
 
 def az(args: Sequence[str]) -> str:
@@ -91,22 +108,24 @@ def principal_statement(role: str, object_id: str) -> str:
     )
 
 
-def grant_statements(role: str, database: str) -> list[str]:
-    """En la base de la aplicación: solo lectura."""
+def grant_statements(role: str, database: str, profile: Profile = "read") -> list[str]:
+    """En la base de la aplicación: solo lo que su perfil necesita."""
     return [
         f'GRANT CONNECT ON DATABASE "{database}" TO "{role}"',
         f'GRANT USAGE ON SCHEMA public TO "{role}"',
-        f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{role}"',
+        *(f'GRANT {grant} TO "{role}"' for grant in TABLE_GRANTS[profile]),
     ]
 
 
-async def run(settings: PostgresSettings, role: str, object_id: str) -> None:
+async def run(
+    settings: PostgresSettings, role: str, object_id: str, profile: Profile = "read"
+) -> None:
     targets = [
         (
             settings.model_copy(update={"database": ADMIN_DATABASE}),
             [principal_statement(role, object_id)],
         ),
-        (settings, grant_statements(role, settings.database)),
+        (settings, grant_statements(role, settings.database, profile)),
     ]
     for target, statements in targets:
         engine = create_engine(target, application_name="grant-postgres-principal")
@@ -123,6 +142,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--app", required=True, help="Container App: nombre de su identidad y rol")
     parser.add_argument("--resource-group", required=True)
+    parser.add_argument("--profile", choices=PROFILES, default="read")
     parser.add_argument("--apply", action="store_true", help="Ejecuta el SQL (sin él, dry-run).")
     args = parser.parse_args(argv)
 
@@ -136,13 +156,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     except (ValueError, RuntimeError) as error:
         parser.error(str(error))
     if args.apply:
-        asyncio.run(run(settings, args.app, object_id))
-        print(f"Rol {args.app} con lectura en {settings.database}.")
+        asyncio.run(run(settings, args.app, object_id, args.profile))
+        print(f"Rol {args.app} con el perfil {args.profile} en {settings.database}.")
         return
     print(f"-- dry-run. En la base {ADMIN_DATABASE}:")
     print(f"{principal_statement(args.app, object_id).replace(object_id, MASK)};")
     print(f"-- En la base {settings.database}:")
-    for statement in grant_statements(args.app, settings.database):
+    for statement in grant_statements(args.app, settings.database, args.profile):
         print(f"{statement};")
 
 

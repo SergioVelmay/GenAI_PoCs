@@ -360,6 +360,51 @@ uv run python -m rag_evals.deployed_eval --cloud azure --target azure-cosmos=<ur
   --target azure-pgvector=<url rtvpg> --target azure-search=<url rtvsrch> --apply --budget-eur 0.10
 ```
 
+### 14 B.8b · ticketing_api, servidores MCP y gateway, con OBO sin secreto
+
+El agente solo ve un endpoint MCP; detrás, cada servidor recibe un token propio del usuario. Lo que
+la 14 B.7 probó desde el portátil, ahora desplegado y sin ningún secreto de cliente.
+
+```mermaid
+flowchart LR
+  U["Cliente con token de Entra<br/>(aud = gateway)"] -->|HTTPS, solo IPs permitidas| G["Gateway MCP<br/>(ingress pública)"]
+  G -->|"token de la identidad gestionada<br/>+ token del usuario (OBO)"| E["Entra ID"]
+  E -->|"token por servidor<br/>(su aud, su scope)"| G
+  G -->|ingress interna| M["MCP catalog, ticketing y refunds"]
+  M -->|ingress interna| T["ticketing_api"]
+  T -->|private endpoint, rol propio| P["PostgreSQL Flexible"]
+```
+
+- **Solo el gateway es público** (`mcp_apps.tf`). `ticketing_api` no autentica: es una API interna, y
+  con ingress interna no se alcanza desde fuera del entorno. Los servidores MCP, igual.
+- **OBO sin secreto.** El gateway se identifica en Entra con el token de una identidad gestionada
+  (`MCP__ENTRA__MANAGED_IDENTITY_CLIENT_ID`) y una credencial federada en `azure-identity`. Tiene
+  que ser una identidad **asignada por el usuario**: Entra no admite ahí la del sistema. Es gratis y
+  tiene su propio interruptor, para que la credencial federada sobreviva a las sesiones. El secreto
+  de cliente se queda solo para la prueba desde el portátil.
+- **Mínimo privilegio.** `ticketing_api` y los MCP no tienen roles de Foundry ni de Cosmos. En
+  PostgreSQL, el perfil `ticketing` de `grant_postgres_principal.py` lee sus tablas, inserta pedidos y
+  reembolsos, y solo cambia dos columnas (`orders.status` y `sessions.available`). Un test de
+  integración ejecuta la compra y el reembolso con ese rol y comprueba lo que el servidor rechaza.
+- **Una réplica como máximo en los MCP.** FastMCP guarda la sesión en memoria: con dos réplicas sin
+  afinidad se rompe, y también se pierde al escalar a cero o al cambiar de revisión. El modo sin
+  estado (`FASTMCP_STATELESS_HTTP=true`) queda como opción por medir con nuestro gateway.
+- **Vínculos usuario → cliente** (`MCP__IDENTITY_LINKS`) como secreto de Container Apps en los
+  cuatro, también en `catalog`: con `oid` y sin vínculos no arranca.
+
+```bash
+# 1. Una vez, sin coste: identidad del gateway y su credencial federada
+#    default.tfvars: mcp_gateway_identity_enabled = true
+#    e2e.tfvars (azure-identity): gateway_federated_principal_id = output mcp_gateway_identity_principal_id
+# 2. Cada sesión: mcp_apps_enabled, container_apps_enabled y vector_db_enabled = true; plan, leer y apply
+source .tmp/env_14b8a.sh   # administrador de PostgreSQL
+uv run alembic -c packages/genaipocs_core/alembic.ini upgrade head
+uv run python scripts/generate_synthetic_data.py --scale small --out .tmp/seed-small   # nunca data/synthetic
+uv run python scripts/load_seed.py --data .tmp/seed-small
+uv run python scripts/grant_postgres_principal.py --app <ca-tkt-...> --resource-group <grupo> \
+  --profile ticketing --apply
+```
+
 ## 2. Resultados
 
 ### 14 B.1 (medido el 19-12-2026)

@@ -24,7 +24,7 @@ locals {
   retrieval_pg_role = "ca-rtvpg-${local.caf_suffix}"
   private_retrieval_apps = merge(
     local.retrieval_pg_on ? {
-      retrieval_pg = {
+      retrieval_pg = merge(local.public_service, {
         short = "rtvpg"
         image = var.container_images.retrieval
         cpu   = 0.5
@@ -40,10 +40,10 @@ locals {
           POSTGRES__SSL          = "require"
           POSTGRES__VECTOR_INDEX = var.vector_db_vector_index
         }
-      }
+      })
     } : {},
     local.retrieval_search_on ? {
-      retrieval_search = {
+      retrieval_search = merge(local.public_service, {
         short = "rtvsrch"
         image = var.container_images.retrieval
         cpu   = 0.5
@@ -52,7 +52,7 @@ locals {
           RETRIEVAL__BACKEND     = "azure_search"
           AZURE_SEARCH__ENDPOINT = "https://${local.search_name}.search.windows.net"
         }
-      }
+      })
     } : {},
   )
   private_endpoints = merge(

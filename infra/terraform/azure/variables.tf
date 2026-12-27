@@ -430,8 +430,10 @@ variable "container_apps_enabled" {
 variable "container_images" {
   description = "Imágenes de los servicios (GHCR, públicas), fijadas por digest: ghcr.io/<owner>/genaipocs-edge-api@sha256:..."
   type = object({
-    edge_api  = string
-    retrieval = string
+    edge_api      = string
+    retrieval     = string
+    ticketing_api = optional(string, "") # 14 B.8b
+    mcp_servers   = optional(string, "") # 14 B.8b: los tres servidores y el gateway.
   })
   default = { edge_api = "", retrieval = "" }
 }
@@ -460,6 +462,46 @@ variable "container_apps_max_replicas" {
   description = "Techo de réplicas por servicio (escala por peticiones concurrentes; mínimo 0)."
   type        = number
   default     = 2
+}
+
+# ---------- 14 B.8b: ticketing_api y MCP en Container Apps ----------
+
+variable "mcp_apps_enabled" {
+  description = "14 B.8b: ticketing_api, los tres servidores MCP y el gateway en Container Apps. Exige container_apps_enabled, vector_db_enabled y la identidad del gateway. Efímero."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_gateway_identity_enabled" {
+  description = "Identidad asignada por el usuario del gateway MCP (sin coste, capa base): su token es la credencial del OBO. Su object ID va a gateway_federated_principal_id de azure-identity."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_gateway_client_id" {
+  description = "Client ID de la App Registration del gateway (output gateway_client_id de azure-identity)."
+  type        = string
+  default     = ""
+}
+
+variable "mcp_demo_customer_id" {
+  description = "Cliente de Genaipocs de quien despliega: vínculo de su oid de Entra en MCP__IDENTITY_LINKS (cus_0000001)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.mcp_demo_customer_id == "" || can(regex("^cus_[0-9]+$", var.mcp_demo_customer_id))
+    error_message = "Un ID de cliente: cus_0000001."
+  }
+}
+
+variable "mcp_min_replicas" {
+  description = "Réplicas mínimas de ticketing_api y los MCP: 0 (escala a cero) o 1 (sin arranque en frío en cadena mientras se mide)."
+  type        = number
+  default     = 0
+  validation {
+    condition     = contains([0, 1], var.mcp_min_replicas)
+    error_message = "0 o 1."
+  }
 }
 
 variable "edge_answer_mode" {

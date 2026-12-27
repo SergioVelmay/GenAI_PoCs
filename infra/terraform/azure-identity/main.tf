@@ -114,7 +114,7 @@ resource "azuread_service_principal_delegated_permission_grant" "gateway_to_serv
 }
 
 # Secreto del gateway, corto: solo para la prueba de extremo a extremo desde local. En Container
-# Apps (14 B), credencial federada con la identidad gestionada y sin secreto.
+# Apps, la credencial federada de abajo, sin secreto.
 resource "azuread_application_password" "gateway" {
   count          = var.gateway_secret_enabled ? 1 : 0
   application_id = azuread_application.gateway.id
@@ -124,6 +124,19 @@ resource "azuread_application_password" "gateway" {
   lifecycle {
     ignore_changes = [end_date]
   }
+}
+
+# 14 B.8b: credencial federada del gateway en Container Apps. Entra acepta como aserción de cliente
+# un token de su propio emisor cuyo `sub` es el object ID de la identidad gestionada **asignada por
+# el usuario** (la del sistema no se admite). Sin secreto que rotar ni que filtrar.
+resource "azuread_application_federated_identity_credential" "gateway" {
+  count          = var.gateway_federated_principal_id != "" ? 1 : 0
+  application_id = azuread_application.gateway.id
+  display_name   = "container-apps-mcp-gateway"
+  description    = "Gateway MCP en Container Apps: identidad gestionada del módulo azure."
+  issuer         = "https://login.microsoftonline.com/${local.tenant_id}/v2.0"
+  subject        = var.gateway_federated_principal_id
+  audiences      = ["api://AzureADTokenExchange"]
 }
 
 # Clientes que pueden pedir el token del gateway sin pantalla de consentimiento (la prueba usa

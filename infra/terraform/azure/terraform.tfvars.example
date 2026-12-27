@@ -77,9 +77,20 @@ container_apps_enabled = false
 # container_images = {
 #   edge_api  = "ghcr.io/<owner>/genaipocs-edge-api@sha256:<digest>"
 #   retrieval = "ghcr.io/<owner>/genaipocs-retrieval@sha256:<digest>"
+#   ticketing_api = "ghcr.io/<owner>/genaipocs-ticketing-api@sha256:<digest>" # 14 B.8b
+#   mcp_servers   = "ghcr.io/<owner>/genaipocs-mcp-servers@sha256:<digest>"   # 14 B.8b
 # }
 # container_apps_allowed_cidrs = ["203.0.113.7/32"] # Tu IP hasta Front Door + WAF (14 B.9).
 # edge_answer_mode             = "extractive"       # generative: /ask/stream con el modelo (coste).
+
+# 14 B.8b: ticketing_api, servidores MCP y gateway en Container Apps, con OBO sin secreto. Exige
+# container_apps_enabled y vector_db_enabled. La identidad del gateway es gratis y se queda: su
+# object ID (output mcp_gateway_identity_principal_id) va a azure-identity.
+mcp_gateway_identity_enabled = false
+mcp_apps_enabled             = false
+# mcp_gateway_client_id = "<output gateway_client_id de azure-identity>"
+# mcp_demo_customer_id  = "cus_0000001" # Cliente de quien despliega (vínculo de su oid).
+# mcp_min_replicas      = 1             # 0 = escala a cero; 1 mientras se mide.
 
 # 14 A.7: solo las colas del flujo asíncrono (support.emails, case.triaged.*, case.outcomes), para
 # ejecutar los workers desde el portátil con Entra ID (por operación, ~0 € en reposo).

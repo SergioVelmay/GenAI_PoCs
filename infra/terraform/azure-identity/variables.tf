@@ -22,6 +22,17 @@ variable "gateway_secret_hours" {
   }
 }
 
+variable "gateway_federated_principal_id" {
+  description = "Object ID de la identidad gestionada del gateway en Container Apps (output mcp_gateway_identity_principal_id del módulo azure). Vacío = sin credencial federada."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.gateway_federated_principal_id == "" || can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", var.gateway_federated_principal_id))
+    error_message = "Un object ID (GUID en minúsculas), no el client ID ni el nombre."
+  }
+}
+
 variable "test_client_ids" {
   description = "Client IDs preautorizados para pedir el token del gateway (p. ej., la CLI de Azure en la prueba E2E)."
   type        = list(string)

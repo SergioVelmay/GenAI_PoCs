@@ -167,3 +167,16 @@ output "container_apps" {
     for name, app in azurerm_container_app.service : name => "https://${app.ingress[0].fqdn}"
   } : null
 }
+
+# ---------- 14 B.8b: gateway MCP (null si mcp_apps_enabled = false) ----------
+
+output "mcp_gateway_url" {
+  description = "Endpoint MCP del gateway (MCP__GATEWAY_URL)."
+  value       = var.container_apps_enabled && var.mcp_apps_enabled ? "https://${azurerm_container_app.service["mcp_gateway"].ingress[0].fqdn}/mcp" : null
+}
+
+output "mcp_gateway_identity_principal_id" {
+  description = "Object ID de la identidad del gateway: gateway_federated_principal_id del módulo azure-identity."
+  value       = one(azurerm_user_assigned_identity.mcp_gateway[*].principal_id)
+  sensitive   = true
+}

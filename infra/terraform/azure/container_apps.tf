@@ -27,10 +27,17 @@ locals {
   # Rango que reserva un entorno con workload profiles para su infraestructura (Envoy incluido).
   envoy_cidr = "100.100.0.0/17"
 
-  # Variables comunes de los servicios: Azure OpenAI y Cosmos DB con la identidad gestionada.
-  service_env = local.container_apps_on ? merge(
+  # Variables comunes de todos los servicios. El SDK exporta por OTLP/HTTP al sidecar
+  # (127.0.0.1:4318, el valor por defecto).
+  base_env = {
+    ENVIRONMENT           = "dev"
+    TELEMETRY__LOG_FORMAT = "json"
+    TELEMETRY__EXPORTER   = local.collector_on ? "otlp" : "none"
+  }
+
+  # Solo los servicios con `models`: Azure OpenAI y Cosmos DB con la identidad gestionada.
+  models_env = local.container_apps_on ? merge(
     {
-      ENVIRONMENT                         = "dev"
       LLM_PROVIDER                        = "azure"
       AZURE_OPENAI__ENDPOINT              = "https://${local.foundry_subdomain}.openai.azure.com/"
       AZURE_OPENAI__CHAT_DEPLOYMENT       = var.foundry_models.chat.name
@@ -42,15 +49,28 @@ locals {
       COSMOS__ENDPOINT                    = try(azurerm_cosmosdb_account.knowledge[0].endpoint, "")
       COSMOS__DATABASE                    = try(azurerm_cosmosdb_sql_database.genaipocs[0].name, "")
       COSMOS__CONTAINER                   = try(azapi_resource.cosmos_container[0].name, "")
-      TELEMETRY__LOG_FORMAT               = "json"
     },
-    # El SDK exporta por OTLP/HTTP al sidecar (127.0.0.1:4318, el valor por defecto).
-    { TELEMETRY__EXPORTER = local.collector_on ? "otlp" : "none" },
   ) : {}
 
-  # Más rtvpg y rtvsrch (14 B.8a, private_data.tf) con PostgreSQL y AI Search encendidos.
+  # Un servicio público normal: puerto 8000, con modelos y Cosmos, y escala a cero.
+  # - external: false = solo desde dentro del entorno (sin restricción de IP: no es alcanzable).
+  # - models: roles de Foundry y de datos de Cosmos, y sus variables. Sin él, mínimo privilegio.
+  # - secrets: variable → valor, como secreto de Container Apps y no en claro en la revisión.
+  # - identity_ids: identidades asignadas por el usuario, además de la del sistema.
+  public_service = {
+    port         = 8000
+    external     = true
+    models       = true
+    min_replicas = 0
+    max_replicas = var.container_apps_max_replicas
+    secrets      = {}
+    identity_ids = []
+  }
+
+  # Más rtvpg y rtvsrch (14 B.8a, private_data.tf) con PostgreSQL y AI Search encendidos, y
+  # ticketing_api, los servidores MCP y su gateway (14 B.8b, mcp_apps.tf).
   container_apps = merge(local.container_apps_on ? {
-    edge_api = {
+    edge_api = merge(local.public_service, {
       short = "edge"
       image = var.container_images.edge_api
       cpu   = 0.5
@@ -59,21 +79,21 @@ locals {
       # la IP real a la derecha de X-Forwarded-For: uvicorn toma la última que no es de confianza.
       args = ["--forwarded-allow-ips", local.envoy_cidr]
       env = {
-        EDGE__CASES_BACKEND = "disabled" # Los casos necesitan PostgreSQL (14 B.8).
+        EDGE__CASES_BACKEND = "disabled" # Los casos necesitan PostgreSQL y los workers.
         EDGE__ANSWER_MODE   = var.edge_answer_mode
         # Bearer opcional: sin token, anónimo por IP. Las App Registrations llegan en la 14 B.7.
         EDGE__JWKS_URI = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys"
         EDGE__ISSUER   = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/v2.0"
       }
-    }
-    retrieval = {
+    })
+    retrieval = merge(local.public_service, {
       short = "rtv"
       image = var.container_images.retrieval
       cpu   = 0.5
       args  = []
       env   = {}
-    }
-  } : {}, local.private_retrieval_apps)
+    })
+  } : {}, local.private_retrieval_apps, local.mcp_apps)
 }
 
 resource "azurerm_virtual_network" "apps" {
@@ -158,7 +178,16 @@ resource "azurerm_container_app" "service" {
   tags                         = local.ephemeral_tags
 
   identity {
-    type = "SystemAssigned"
+    type         = length(each.value.identity_ids) > 0 ? "SystemAssigned, UserAssigned" : "SystemAssigned"
+    identity_ids = length(each.value.identity_ids) > 0 ? each.value.identity_ids : null
+  }
+
+  dynamic "secret" {
+    for_each = each.value.secrets
+    content {
+      name  = lower(replace(secret.key, "/_+/", "-"))
+      value = secret.value
+    }
   }
 
   dynamic "secret" {
@@ -171,8 +200,8 @@ resource "azurerm_container_app" "service" {
   }
 
   ingress {
-    external_enabled           = true
-    target_port                = 8000
+    external_enabled           = each.value.external
+    target_port                = each.value.port
     transport                  = "auto"
     allow_insecure_connections = false
 
@@ -182,7 +211,7 @@ resource "azurerm_container_app" "service" {
     }
 
     dynamic "ip_security_restriction" {
-      for_each = var.container_apps_allowed_cidrs
+      for_each = each.value.external ? var.container_apps_allowed_cidrs : []
       content {
         name             = "allow-${ip_security_restriction.key}"
         action           = "Allow"
@@ -192,8 +221,8 @@ resource "azurerm_container_app" "service" {
   }
 
   template {
-    min_replicas = 0
-    max_replicas = var.container_apps_max_replicas
+    min_replicas = each.value.min_replicas
+    max_replicas = each.value.max_replicas
 
     http_scale_rule {
       name                = "http-concurrency"
@@ -208,17 +237,25 @@ resource "azurerm_container_app" "service" {
       args   = length(each.value.args) > 0 ? each.value.args : null
 
       dynamic "env" {
-        for_each = merge(local.service_env, each.value.env)
+        for_each = merge(local.base_env, each.value.models ? local.models_env : {}, each.value.env)
         content {
           name  = env.key
           value = env.value
         }
       }
 
+      dynamic "env" {
+        for_each = each.value.secrets
+        content {
+          name        = env.key
+          secret_name = lower(replace(env.key, "/_+/", "-"))
+        }
+      }
+
       startup_probe {
         transport               = "HTTP"
         path                    = "/health"
-        port                    = 8000
+        port                    = each.value.port
         interval_seconds        = 3
         failure_count_threshold = 10
       }
@@ -226,7 +263,7 @@ resource "azurerm_container_app" "service" {
       readiness_probe {
         transport = "HTTP"
         path      = each.key == "edge_api" ? "/ready" : "/health"
-        port      = 8000
+        port      = each.value.port
       }
     }
 
@@ -266,7 +303,7 @@ resource "azurerm_container_app" "service" {
 
 # Embeddings (retrieval) y modelos de chat (edge generativo) con Entra ID.
 resource "azurerm_role_assignment" "service_foundry_openai" {
-  for_each             = azurerm_container_app.service
+  for_each             = { for name, app in azurerm_container_app.service : name => app if local.container_apps[name].models }
   scope                = azurerm_cognitive_account.foundry[0].id
   role_definition_name = "Cognitive Services OpenAI User"
   principal_id         = each.value.identity[0].principal_id
