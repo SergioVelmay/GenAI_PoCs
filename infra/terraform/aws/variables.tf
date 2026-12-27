@@ -94,6 +94,12 @@ variable "vector_db_enabled" {
   default     = false
 }
 
+variable "vector_db_express" {
+  description = "Fase 13.6: con vector_db_enabled, Aurora con la configuración exprés (vector_db_express.tf), la única que admite el plan Free: sin VPC ni filtro por IP, solo IAM."
+  type        = bool
+  default     = false
+}
+
 variable "vector_db_client_cidr" {
   description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única que llega al 5432 mientras no haya red privada (fase 13)."
   type        = string

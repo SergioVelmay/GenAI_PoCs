@@ -144,12 +144,14 @@ output "event_log" {
 output "vector_db" {
   description = "POSTGRES__* de Aurora con IAM (POSTGRES__AUTH=aws, POSTGRES__SSL=require) y política rds-db:connect (null si vector_db_enabled = false)."
   value = var.vector_db_enabled ? {
-    host               = aws_rds_cluster.vector_db[0].endpoint
-    port               = aws_rds_cluster.vector_db[0].port
-    database           = aws_rds_cluster.vector_db[0].database_name
+    host = var.vector_db_express ? aws_cloudformation_stack.vector_db_express[0].outputs["Host"] : aws_rds_cluster.vector_db[0].endpoint
+    port = var.vector_db_express ? tonumber(aws_cloudformation_stack.vector_db_express[0].outputs["Port"]) : aws_rds_cluster.vector_db[0].port
+    # Exprés: la base de datos no la crea la pila, sino el alta del usuario de la aplicación.
+    database           = "genaipocs"
     user               = var.vector_db_user
     connect_policy_arn = aws_iam_policy.vector_db_connect[0].arn
-    master_secret_arn  = aws_rds_cluster.vector_db[0].master_user_secret[0].secret_arn
+    # Exprés: sin secreto, el usuario maestro (`postgres`) también entra con IAM.
+    master_secret_arn = var.vector_db_express ? null : aws_rds_cluster.vector_db[0].master_user_secret[0].secret_arn
   } : null
 }
 
