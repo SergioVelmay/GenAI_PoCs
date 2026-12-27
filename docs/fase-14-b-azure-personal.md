@@ -392,6 +392,14 @@ flowchart LR
 - **Vínculos usuario → cliente** (`MCP__IDENTITY_LINKS`) como secreto de Container Apps en los
   cuatro, también en `catalog`: con `oid` y sin vínculos no arranca.
 
+**Hecho el 27-12-2026, sin coste** (lo demás de la 14 B.8b sigue sin desplegar):
+
+| Pieza | `plan` | Tiempo | |
+|---|---|---|---|
+| Identidad gestionada del gateway (`azure`) | 1 nuevo, 2 cambios en sitio de siempre | 108 s | ✅ |
+| Credencial federada (`azure-identity`) | 1 nuevo | 23 s | ✅ |
+| Secretos de cliente de la aplicación del gateway | — | 0 en Entra | ✅ |
+
 ```bash
 # 1. Una vez, sin coste: identidad del gateway y su credencial federada
 #    default.tfvars: mcp_gateway_identity_enabled = true
