@@ -665,7 +665,8 @@ configuración (`MCP__AUDIENCE_TEMPLATE`).
 `oid` nunca lo es. Arreglado en un commit `fix:` aparte (visto bueno de la coordinadora): con
 `MCP__AUTH=jwt`, `MCP__CUSTOMER_CLAIM=oid` (o el del gateway) y el mapeo vacío, la configuración
 no carga y el servidor no arranca; `sub` no se comprueba, porque en local, Cognito y GCP sí es el
-cliente.
+cliente. `catalog` no usa el claim, pero con `oid` y sin vínculos tampoco arranca: los vínculos se
+pasan a los tres servidores, o `catalog` se queda sin `oid`.
 
 ### 14 B.8a (medido el 26-12-2026)
 
