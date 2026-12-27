@@ -6,8 +6,12 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from genaipocs_core.ports.retrieval import RetrievalStrategy
+
 # Buscadores de nube del carril B; `pgvector` puede ser local (Docker) o gestionado.
 CLOUD_SEARCH = frozenset({"azure_search", "gcp_vector_search", "gcp_firestore", "s3_vectors"})
+# Sin búsqueda de texto: rechazan BM25 y la híbrida.
+VECTOR_ONLY = frozenset({"gcp_firestore", "s3_vectors"})
 # Búsqueda dentro de la base de datos operacional (4.P): local (Docker, emulador) o gestionada.
 DATABASES = frozenset({"pgvector", "cosmos"})
 
@@ -73,6 +77,12 @@ class RetrievalSettings(BaseSettings):
             or self.llm != "none"
             or self.managed != "none"
         )
+
+    @property
+    def agent_strategy(self) -> RetrievalStrategy:
+        """Estrategia de la tool `search_knowledge`: la híbrida, salvo si el backend solo tiene
+        vector. Sale del backend y no de una variable: así no se pueden contradecir."""
+        return "vector" if self.backend in VECTOR_ONLY else "hybrid"
 
     @property
     def composed(self) -> bool:

@@ -3,7 +3,7 @@
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -467,3 +467,26 @@ async def test_s3_vectors_composition_builds_without_network() -> None:
         assert parts.components["backend"] == "s3_vectors:bedrock"
     finally:
         await parts.aclose()
+
+
+# Cada backend declara cómo busca la tool del agente: uno nuevo obliga a decidirlo aquí.
+AGENT_STRATEGIES = {
+    "local": "hybrid",
+    "pgvector": "hybrid",
+    "cosmos": "hybrid",
+    "azure_search": "hybrid",
+    "gcp_vector_search": "hybrid",
+    "gcp_firestore": "vector",
+    "s3_vectors": "vector",
+}
+
+
+def test_every_backend_declares_the_strategy_of_the_agent_tool() -> None:
+    backends = get_args(RetrievalSettings.model_fields["backend"].annotation)
+
+    assert set(backends) == set(AGENT_STRATEGIES)
+    for backend in backends:
+        config = RetrievalSettings(
+            _env_file=None, backend=backend, embeddings="hashing" if backend == "local" else "gcp"
+        )
+        assert config.agent_strategy == AGENT_STRATEGIES[backend], backend

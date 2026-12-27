@@ -27,6 +27,7 @@ from genaipocs_core.application.tools import ToolContext
 from genaipocs_core.config import Settings
 from genaipocs_core.domain import Specialist
 from genaipocs_core.ports.cases import CaseStore
+from genaipocs_core.ports.retrieval import RetrievalStrategy
 from genaipocs_mcp.auth import DevTokenIssuer
 from harness.rules.case_reply import SendCaseReplyArgs
 from orchestrator.remote import (
@@ -85,8 +86,11 @@ async def open_specialist_deps(
             HttpTicketingClient.from_settings(settings.ticketing_api)
         )
         retrieval = None
+        strategy: RetrievalStrategy = "hybrid"
         if knowledge:
-            runtime = await build_runtime(RetrievalSettings(), settings)
+            config = RetrievalSettings()
+            strategy = config.agent_strategy
+            runtime = await build_runtime(config, settings)
             stack.push_async_callback(runtime.aclose)
             retrieval = runtime.service
         shield = await stack.enter_async_context(build_shield(settings))
@@ -109,6 +113,7 @@ async def open_specialist_deps(
             evaluator=evaluator,
             disabled_agents=settings.guardrails.disabled_agents,
             budget=budget,
+            knowledge_strategy=strategy,
         )
         yield deps, cases
 
