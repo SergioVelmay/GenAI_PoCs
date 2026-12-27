@@ -240,7 +240,14 @@ run "only_the_gateway_is_public_and_uses_obo_without_a_secret" {
 
   assert {
     condition     = alltrue([for name in ["mcp_gateway", "mcp_catalog", "mcp_ticketing", "mcp_refunds"] : azurerm_container_app.service[name].template[0].max_replicas == 1 && azurerm_container_app.service[name].template[0].min_replicas == 0])
-    error_message = "MCP con una réplica como máximo: la sesión vive en memoria."
+    error_message = "MCP con una réplica como máximo: el consentimiento del partner vive en memoria."
+  }
+
+  assert {
+    condition = alltrue([for name in ["mcp_gateway", "mcp_catalog", "mcp_ticketing", "mcp_refunds"] :
+      [for env in azurerm_container_app.service[name].template[0].container[0].env : env.value if env.name == "FASTMCP_STATELESS_HTTP"] == ["true"]
+    ])
+    error_message = "MCP sin sesiones en memoria: escalar a cero no deja fuera a un cliente conectado."
   }
 }
 

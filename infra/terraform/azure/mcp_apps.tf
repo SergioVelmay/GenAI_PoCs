@@ -42,6 +42,9 @@ locals {
     MCP__JWKS_URI          = "${local.entra_login}/discovery/v2.0/keys"
     MCP__AUDIENCE_TEMPLATE = "api://${data.azurerm_client_config.current.tenant_id}/genaipocs-mcp/{server}"
     MCP__CUSTOMER_CLAIM    = "oid"
+    # Sin sesiones MCP en memoria: tras escalar a cero o cambiar de revisión, la sesión de un
+    # cliente daría 404. La réplica única sigue: el consentimiento del partner sí vive en memoria.
+    FASTMCP_STATELESS_HTTP = "true"
   }
   mcp_secrets = {
     MCP__IDENTITY_LINKS = jsonencode({ (data.azurerm_client_config.current.object_id) = var.mcp_demo_customer_id })

@@ -386,9 +386,9 @@ flowchart LR
   PostgreSQL, el perfil `ticketing` de `grant_postgres_principal.py` lee sus tablas, inserta pedidos y
   reembolsos, y solo cambia dos columnas (`orders.status` y `sessions.available`). Un test de
   integración ejecuta la compra y el reembolso con ese rol y comprueba lo que el servidor rechaza.
-- **Una réplica como máximo en los MCP.** FastMCP guarda la sesión en memoria: con dos réplicas sin
-  afinidad se rompe, y también se pierde al escalar a cero o al cambiar de revisión. El modo sin
-  estado (`FASTMCP_STATELESS_HTTP=true`) queda como opción por medir con nuestro gateway.
+- **MCP sin sesiones en memoria** (`FASTMCP_STATELESS_HTTP=true`) **y una réplica como máximo.** Con la
+  sesión en memoria, un cliente la pierde al escalar a cero o al cambiar de revisión (medido abajo).
+  La réplica única sigue porque el consentimiento OAuth del partner también vive en memoria.
 - **Vínculos usuario → cliente** (`MCP__IDENTITY_LINKS`) como secreto de Container Apps en los
   cuatro, también en `catalog`: con `oid` y sin vínculos no arranca.
 
@@ -413,6 +413,19 @@ con las variables que genera `terraform test`, sin tocar la nube:
 `aiohttp` y no lo declaran. En el portátil y en `retrieval` llegaba de rebote con LlamaIndex, y por eso
 los tests pasaban; la imagen de los MCP no lleva LlamaIndex. Arreglo: declararlo en el extra `azure`.
 Desplegado, habría sido una revisión caída en mitad de un `apply` con PostgreSQL ya cobrando.
+
+**Sesión MCP tras reiniciar el servidor** (`catalog` en local, el mismo cliente; medido el 27-12-2026):
+
+| Cliente | Con sesión en memoria | Sin estado |
+|---|---|---|
+| HTTP directo, con su `Mcp-Session-Id` | ❌ 404 `Session not found` | ✅ 200, 3 tools |
+| Cliente de FastMCP | ✅ 3 tools | ✅ 3 tools |
+
+⚠️ El cliente de FastMCP oculta el problema: hay que probar también por HTTP directo.
+
+Antes de dar por bueno el OBO en la nube (medidas de la fase 15): comprobar que `tools/list` del
+gateway trae las tools de **los tres** servidores, porque responde 200 aunque falte uno, y medir
+aparte la primera llamada, que arranca en cadena el gateway y los servidores.
 
 ```bash
 # 1. Una vez, sin coste: identidad del gateway y su credencial federada
