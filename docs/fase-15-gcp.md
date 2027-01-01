@@ -837,6 +837,8 @@ Documento correcto entre los 3 primeros, 57 preguntas en español, embeddings de
 
 - **Coste total:** 0,0239 € (0,0262 $ a 0,91 €/$), con un tope de 0,15 €.
 - **⚠️ Función de Python:** el harness la bloquea antes de llamar al modelo, pero deja el caso como `escalated`.
+- **Pendiente del harness (código común, en una sola PR y sin prisa):** dos casos llegan a una persona sin necesitarlo:
+  lo bloqueado por `out_of_scope` y las respuestas correctas que citan el plazo de reembolso (`ungrounded_refund_claim`).
 - **Firestore:** la búsqueda del guardarropa tardó 348 ms, 169 de ellos en el embedding.
 - **MCP con la imagen nueva:** los accesos siguen igual (200 con los dos tokens; 401 o 403 en el resto) y el gateway lista
   sus 6 herramientas. **No medido:** cuánto ahorra la #86 en un arranque en frío.
