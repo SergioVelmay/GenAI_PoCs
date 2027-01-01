@@ -375,7 +375,7 @@ def build_embeddings(backend: Backend) -> EmbeddingPort:
 
         return GeminiEmbedding.from_settings(settings.gcp, settings.gemini, DIMENSIONS)
     if backend == "bedrock":
-        from genaipocs_core.adapters.cloud_embeddings import BedrockTitanEmbedding
+        from genaipocs_core.adapters.bedrock_embeddings import BedrockTitanEmbedding
 
         return BedrockTitanEmbedding.from_settings(settings.bedrock, DIMENSIONS)
     from genaipocs_core.adapters.cloud_embeddings import AzureOpenAIEmbedding

@@ -507,10 +507,8 @@ def _gateway(budget: Decimal) -> tuple[LLMPort, LLMPort, CostMeter]:
 
 def _judge_embeddings() -> EmbeddingPort:
     """Embeddings reales del proveedor para AnswerRelevancy de RAGAS (fuera del CostMeter)."""
-    from genaipocs_core.adapters.cloud_embeddings import (
-        AzureOpenAIEmbedding,
-        BedrockTitanEmbedding,
-    )
+    from genaipocs_core.adapters.bedrock_embeddings import BedrockTitanEmbedding
+    from genaipocs_core.adapters.cloud_embeddings import AzureOpenAIEmbedding
     from genaipocs_core.config import LLMProvider, Settings
 
     settings = Settings()
