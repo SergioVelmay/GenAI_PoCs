@@ -741,7 +741,18 @@ borrado; no se aplicó. Coste: 0 € en reposo; cada caso paga sus llamadas a Ge
 | Barrido | Cada hora con Cloud Scheduler y con cada aviso del presupuesto; en simulacro | ✅ Capa gratuita |
 | Cloud SQL, AlloyDB, Spanner, GKE, VM, balanceadores, discos, IP, Memorystore, Kafka y Vector Search | Ninguno | ✅ |
 | Comprobaciones de disponibilidad | Ninguna: nada más despierta los servicios | ✅ |
-| Gasto de la fase leído por el barrido | 0,0191 de 11 €, unos 0,21 €; sin cambios desde las 02:46 UTC | ⚠️ La facturación llega con retraso |
+| Gasto de la fase leído por el barrido | Unos 0,21 € de 11 € ese día; 0,61 € el 01-01-2027, ya con las pruebas facturadas | ⚠️ La facturación llega con retraso |
+
+**Gasto real de la pausa** (proporción del presupuesto de 11 € que lee el barrido):
+
+| Lectura (UTC) | Gasto acumulado | Qué explica |
+|---|---|---|
+| 27-12-2026, 02:46 | 0,21 € | Lo único facturado al cerrar |
+| 27-12-2026, 15:52 | 0,59 € | Llega con horas de retraso lo gastado antes de la pausa |
+| 31-12-2026, 20:16 | 0,61 € | ✅ Cuatro días en reposo: unos 0,02 € |
+
+En la pausa no arrancó ningún servicio salvo el barrido. **Para la próxima:** el gasto leído al cerrar una
+sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
 ## Verificación previa (19-12-2026)
 
