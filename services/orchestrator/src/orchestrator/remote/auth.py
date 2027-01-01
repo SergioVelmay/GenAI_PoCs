@@ -9,6 +9,9 @@
   `scope`**: el llamante es el claim `email` (verificado) y lo autorizan la lista de llamantes y,
   antes, `roles/run.invoker` en Cloud Run. Viaja en `Authorization`: con
   `X-Serverless-Authorization`, Cloud Run le quita la firma y el contenedor no podría verificarlo.
+- **AWS (13.7, `A2A__IDENTITY=aws`)**: JWT de STS (`GetWebIdentityToken`) del rol de la tarea del
+  orquestador, con un `aud` por especialista. El emisor es de toda la cuenta y tampoco hay `scope`:
+  autoriza la lista, con el ARN del rol (`sub`).
 - Solo se aceptan llamantes de una lista: el traspaso trae el `customer_id` y únicamente el
   orquestador puede afirmarlo. Si el flujo naciera de un cliente autenticado, se pasaría un
   token OBO y se exigiría `sub == envelope.customer_id`.
@@ -29,8 +32,9 @@ from fastmcp.server.auth.providers.jwt import JWTVerifier
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from genaipocs_core.adapters.id_token_source import TokenSource
-from genaipocs_core.config import A2ASettings
+from genaipocs_core.config import STS_ISSUER_SUFFIX, A2ASettings, is_role_arn
 from genaipocs_mcp.auth import DevTokenIssuer, StrictJWTVerifier
+from genaipocs_mcp.aws import StsJWTVerifier
 
 PUBLIC_PATHS = frozenset({"/.well-known/agent-card.json", "/health"})
 # Emisor y claves públicas de los ID tokens de Google (las dos formas del `iss` son válidas).
@@ -65,6 +69,10 @@ def caller_policy(settings: A2ASettings) -> CallerPolicy:
                 "Con A2A__IDENTITY=gcp, A2A__ALLOWED_CALLERS son emails de cuentas de servicio."
             )
         return CallerPolicy(allowed, claim="email", scope=None)
+    if settings.identity == "aws":
+        if not allowed or not all(is_role_arn(caller) for caller in allowed):
+            raise ValueError("Con A2A__IDENTITY=aws, A2A__ALLOWED_CALLERS son ARN de roles de IAM.")
+        return CallerPolicy(allowed, scope=None)
     return CallerPolicy(allowed, scope=settings.scope)
 
 
@@ -76,6 +84,11 @@ def build_verifier(settings: A2ASettings, specialist: str) -> JWTVerifier:
             audience=settings.audience(specialist),
             algorithm="RS256",
         )
+    if settings.identity == "aws" and not (
+        settings.issuer.endswith(STS_ISSUER_SUFFIX) and settings.jwks_uri
+    ):
+        raise ValueError("Con A2A__IDENTITY=aws, A2A__ISSUER y A2A__JWKS_URI son los de STS.")
+    verifier_type = StsJWTVerifier if settings.identity == "aws" else StrictJWTVerifier
     if bool(settings.jwks_uri) == bool(settings.public_key_file):
         raise ValueError("Configura A2A__JWKS_URI (nube) o A2A__PUBLIC_KEY_FILE (local), no ambos.")
     public_key = (
@@ -83,7 +96,7 @@ def build_verifier(settings: A2ASettings, specialist: str) -> JWTVerifier:
         if settings.public_key_file
         else None
     )
-    return StrictJWTVerifier(
+    return verifier_type(
         public_key=public_key,
         jwks_uri=settings.jwks_uri or None,
         issuer=settings.issuer,
