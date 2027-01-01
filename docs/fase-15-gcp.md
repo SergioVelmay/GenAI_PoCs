@@ -868,6 +868,41 @@ Gemini. Los tres alcances se intercalan y rotan el orden.
 - **Coste:** 0 € previsto (39 s con el arranque y unas 1 400 lecturas de las 50 000 gratuitas al día).
 - **Límite:** 131 chunks y solo 2 documentos internos, que salieron en 4 de 40 consultas.
 
+### Pub/Sub real (medido el 01-01-2027)
+
+El adaptador de la aplicación (`adapters/pubsub.py`), con la cuenta de la aplicación, contra los temas de la 15.1. Unos
+70 mensajes de prueba desde el portátil, en 3 min 38 s. La misma prueba pasó antes en el emulador. Al terminar, las
+cuatro suscripciones quedaron a 0.
+
+| Comprobación | Emulador | Pub/Sub real | |
+|---|---|---|---|
+| Error permanente o mensaje que no es JSON | A la DLQ con su motivo | Igual: 1 entrega y a la DLQ | ✅ |
+| Error transitorio | 5 entregas y a la DLQ en 7,4 s | 5 entregas y a la DLQ en 112,5 s | ✅ |
+| `delivery_attempt` | 1, 2, 3, 4, 5 | 1, 2, 3, 4, 5 | ✅ |
+| Esperas entre entregas (retry policy de 10 a 300 s) | 0–2 s | 14,8 · 14,0 · 16,0 · 25,8 s | ✅ |
+| Turno de 1,5 veces el plazo, con latido | 1 entrega, 2 renovaciones | 1 entrega, 2 renovaciones (90 s con plazo de 60 s) | ✅ |
+| El mismo turno, sin latido (control) | 2 entregas | 2 entregas: la segunda, a los 73,9 s | ✅ |
+| `ack` rechazados | 0 | 0 | ✅ |
+
+**Lo que cuesta *exactly-once*** (n = 30 por suscripción, un mensaje cada vez):
+
+| Tramo | Sin (`knowledge.documents`) | Con (`support.emails`) |
+|---|---|---|
+| Publicar | p50 114 ms · p95 458 ms | p50 90 ms · p95 270 ms |
+| De publicar a recibir | p50 456 ms · p95 1 422 ms | p50 2 389 ms · p95 3 007 ms ⚠️ |
+| Confirmar (`ack`) | p50 93 ms · p95 430 ms | p50 1 101 ms · p95 1 222 ms ⚠️ |
+| Duplicados | 0 de 30 | 0 de 30 |
+
+- **Decisión:** se mantiene *exactly-once* en los casos de soporte. Añade unos 2 s por salto, pero es correo asíncrono y
+  cada reentrega volvería a pagar el modelo. No conviene en un flujo en el que un cliente espera la respuesta.
+- **El último paso a la DLQ no es inmediato:** tras la quinta entrega pasaron unos 40 s hasta verlo en la DLQ. Una
+  alerta sobre la DLQ llega casi 2 minutos después del primer fallo.
+- **Permisos:** la cuenta de la aplicación publica, consume y manda a la DLQ con los roles de `pubsub.tf`, y el agente de
+  servicio de Pub/Sub mueve los mensajes agotados.
+- **Coste:** 0 € previsto (unos KB de los 10 GiB gratuitos al mes).
+- **Límites:** los tiempos incluyen la red del portátil, y las dos suscripciones difieren también en el plazo (60 s y
+  600 s). **No medido:** un `ack` caducado con *exactly-once* ni el `CaseStore` absorbiendo una reentrega (Cloud SQL).
+
 ### Barrido con borrado real (activado el 01-01-2027)
 
 Decisión de Sergio para las tres nubes. Inventario antes de activarlo: 84 recursos `base`, ninguno
