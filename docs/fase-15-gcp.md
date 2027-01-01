@@ -940,7 +940,8 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
 ## 15.5 · Desplegar desde GitHub sin claves
 
-**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.**
+**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.** Falta el
+workflow `terraform-gcp.yml`, pendiente de la decisión de Sergio; las filas de plan y apply describen el diseño.
 
 Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
 registrado, sin guardar ninguna clave.
@@ -960,6 +961,10 @@ cuenta solo acepta su `sub`: la de plan, el de la rama `main`; la de apply, el d
 **Lo que la CI no puede hacer, a propósito:** crear o modificar cuentas de servicio, conceder roles en el proyecto y
 editar roles propios. Con cualquiera de las tres podría darse más permisos. Las condiciones de IAM no sirven para
 acotarlo, porque las cuentas de servicio no exponen `resource.name`. Esos cambios los aplica Sergio en local.
+
+**Consecuencia:** un servicio nuevo con cuenta propia, o uno que necesite un rol nuevo, no se despliega entero desde la
+CI. Primero, el `apply` en local de la cuenta y sus roles (y la cuenta, en `act_as_accounts` de `gcp-bootstrap`);
+después, la CI. Cambiar una imagen o la configuración de un servicio existente sí va entero por la CI.
 
 **Lo desplegado, en el repositorio.** `infra/terraform/gcp/deployed.tfvars` lleva los interruptores y las imágenes por
 digest. Lo usan la CI y el portátil (`terraform plan -var-file=deployed.tfvars`), y un test falla si aparece un correo,
