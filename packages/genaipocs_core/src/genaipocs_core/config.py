@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from decimal import Decimal
 from enum import StrEnum
@@ -790,6 +791,25 @@ class McpEntraSettings(BaseModel):
 ENTRA_USER_CLAIM = "oid"
 
 
+# Emisor de los tokens de STS (`GetWebIdentityToken`): una URL por cuenta con este dominio.
+STS_ISSUER_SUFFIX = ".tokens.sts.global.api.aws"
+# Claim en el que el verificador de STS deja el cliente (en el token va en `request_tags`).
+STS_CUSTOMER_CLAIM = "customer_id"
+_ROLE_ARN = re.compile(r"arn:aws:iam::\d{12}:role/[\w+=,.@/-]+")
+
+
+def is_role_arn(value: str) -> bool:
+    """ARN completo de un rol de IAM: sin comodines, que aquí no se interpretan."""
+    return _ROLE_ARN.fullmatch(value) is not None
+
+
+class StsSettings(BaseModel):
+    """Tokens de servicio en AWS sin claves (13.7): MCP__EXCHANGER=aws y A2A__IDENTITY=aws."""
+
+    region: str = "eu-north-1"  # La operación solo existe en los endpoints regionales.
+    profile: str = ""
+
+
 class McpSettings(BaseModel):
     """Servidores MCP (fase 6) como resource servers OAuth 2.1 y URLs que usa el agente."""
 
@@ -818,9 +838,9 @@ class McpSettings(BaseModel):
     }
     gateway_url: str = "http://127.0.0.1:8100/mcp"
     # Token por servidor en el gateway: "dev" (emisor local, solo ENVIRONMENT=local), "gcp"
-    # (`signJwt` con la cuenta de servicio `signer_service_account`, fase 6.G2) o "entra" (OBO,
-    # S.6 parte 5).
-    exchanger: Literal["dev", "gcp", "entra"] = "dev"
+    # (`signJwt` con la cuenta de servicio `signer_service_account`, fase 6.G2), "entra" (OBO,
+    # S.6 parte 5) o "aws" (STS `GetWebIdentityToken` con el rol del gateway, 13.7).
+    exchanger: Literal["dev", "gcp", "entra", "aws"] = "dev"
     entra: McpEntraSettings = McpEntraSettings()
     # Del usuario del IdP al cliente de Genaipocs (S.6, parte 5). Entra no lleva el
     # `customer_id` en el token: con `customer_claim=oid`, el servidor lo busca aquí y, si el
@@ -828,6 +848,9 @@ class McpSettings(BaseModel):
     # GCP). JSON: MCP__IDENTITY_LINKS='{"<oid>": "cus_1"}'.
     identity_links: dict[str, str] = {}
     signer_service_account: str = ""
+    # Servidores en AWS (13.7): único rol cuyos tokens de STS se aceptan. El emisor es de toda la
+    # cuenta; sin esto, cualquier rol con el permiso podría hacerse pasar por el gateway.
+    gateway_role_arn: str = ""
     # Vida del token por servidor: corta, se pide uno nuevo en cada conexión del gateway.
     exchange_ttl_s: int = Field(default=300, ge=60, le=3600)
     gateway_auth: McpGatewayAuthSettings = McpGatewayAuthSettings()
@@ -849,6 +872,23 @@ class McpSettings(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _sts_tokens_need_the_gateway_role(self) -> Self:
+        if self.auth != "jwt":
+            return self
+        if self.issuer.rstrip("/").endswith(STS_ISSUER_SUFFIX) and not self.gateway_role_arn:
+            raise ValueError(
+                "MCP__ISSUER de STS necesita MCP__GATEWAY_ROLE_ARN: el emisor es de toda la cuenta."
+            )
+        if self.gateway_role_arn and not is_role_arn(self.gateway_role_arn):
+            raise ValueError("MCP__GATEWAY_ROLE_ARN es el ARN completo del rol, sin comodines.")
+        if self.gateway_role_arn and self.customer_claim != STS_CUSTOMER_CLAIM:
+            raise ValueError(
+                f"Con MCP__GATEWAY_ROLE_ARN, MCP__CUSTOMER_CLAIM={STS_CUSTOMER_CLAIM}: el `sub` de "
+                "los tokens de STS es el rol, no el cliente."
+            )
+        return self
+
     @property
     def gateway_customer_claim(self) -> str:
         return self.gateway_auth.customer_claim or self.customer_claim
@@ -863,7 +903,8 @@ class A2ASettings(BaseModel):
 
     # dev: JWT de servicio del emisor local (scope `cases:handle`, `sub` en la lista).
     # gcp (9.G4): ID tokens de Google (sin scope; `email` de la cuenta de servicio en la lista).
-    identity: Literal["dev", "gcp"] = "dev"
+    # aws (13.7): JWT de STS (sin scope; ARN del rol del orquestador en la lista).
+    identity: Literal["dev", "gcp", "aws"] = "dev"
     issuer: str = "https://auth.genaipocs.local"
     jwks_uri: str = ""
     public_key_file: str = ""
@@ -1170,6 +1211,7 @@ class Settings(BaseSettings):
     bedrock_kb: BedrockKnowledgeBaseSettings = BedrockKnowledgeBaseSettings()
     foundry_iq: FoundryIQSettings = FoundryIQSettings()
     ticketing_api: TicketingApiSettings = TicketingApiSettings()
+    sts: StsSettings = StsSettings()
     mcp: McpSettings = McpSettings()
     a2a: A2ASettings = A2ASettings()
     guardrails: GuardrailsSettings = GuardrailsSettings()

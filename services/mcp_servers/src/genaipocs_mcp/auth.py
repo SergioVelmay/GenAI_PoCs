@@ -3,6 +3,7 @@
 - El authorization server es externo: Entra ID (Azure) o Cognito (AWS). En GCP, el gateway firma
   el token de cada servidor con su cuenta de servicio (`genaipocs_mcp.gcp`, fase 6.G2). En local,
   `DevTokenIssuer` firma tokens con una clave RSA de desarrollo (nunca en la nube).
+  En AWS los firma STS con el rol del gateway (`genaipocs_mcp.aws`, fase 13.7).
 - Se valida firma, `iss`, `exp`, `aud` (uno por servidor: sin *token passthrough*) y scopes, con
   `StrictJWTVerifier`: `exp` obligatorio y `nbf` respetado (fase S.3).
 - La identidad del cliente sale de un claim del token, nunca de los argumentos de la tool.
@@ -16,6 +17,7 @@ import argparse
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from fastmcp.server.auth import AccessToken, AuthProvider, RemoteAuthProvider
 from fastmcp.server.auth.providers.jwt import JWTVerifier, RSAKeyPair
@@ -92,14 +94,21 @@ def jwt_auth(
         if settings.public_key_file
         else None
     )
-    verifier = StrictJWTVerifier(
-        public_key=public_key,
-        jwks_uri=settings.jwks_uri or None,
-        issuer=settings.issuer,
-        audience=settings.audience(server),
-        algorithm="RS256",
-        required_scopes=scopes if scopes is not None else SERVER_SCOPES[server],
-    )
+    options: dict[str, Any] = {
+        "public_key": public_key,
+        "jwks_uri": settings.jwks_uri or None,
+        "issuer": settings.issuer,
+        "audience": settings.audience(server),
+        "algorithm": "RS256",
+        "required_scopes": scopes if scopes is not None else SERVER_SCOPES[server],
+    }
+    verifier: StrictJWTVerifier
+    if settings.gateway_role_arn:
+        from genaipocs_mcp.aws import StsGatewayVerifier
+
+        verifier = StsGatewayVerifier(gateway_role_arn=settings.gateway_role_arn, **options)
+    else:
+        verifier = StrictJWTVerifier(**options)
     return RemoteAuthProvider(
         verifier,
         authorization_servers=[AnyHttpUrl(settings.authorization_server or settings.issuer)],
