@@ -69,6 +69,10 @@ resource "azurerm_postgresql_flexible_server_configuration" "extensions" {
   name      = "azure.extensions"
   server_id = azurerm_postgresql_flexible_server.vector_db[0].id
   value     = "VECTOR,PG_DISKANN"
+
+  # De una en una: administrador → base de datos → extensiones → reglas → private endpoint. En
+  # paralelo, Azure rechazó una regla con `ServerIsBusy` y el `apply` acabó en error (01-01-2027).
+  depends_on = [azurerm_postgresql_flexible_server_database.genaipocs]
 }
 
 resource "azurerm_postgresql_flexible_server_database" "genaipocs" {
@@ -92,4 +96,6 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "client" {
   server_id        = azurerm_postgresql_flexible_server.vector_db[0].id
   start_ip_address = cidrhost(each.value, 0)
   end_ip_address   = cidrhost(each.value, -1)
+
+  depends_on = [azurerm_postgresql_flexible_server_configuration.extensions]
 }

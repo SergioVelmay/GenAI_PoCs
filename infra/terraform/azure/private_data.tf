@@ -116,6 +116,9 @@ resource "azurerm_private_endpoint" "data" {
     name                 = "default"
     private_dns_zone_ids = [azurerm_private_dns_zone.data[each.key].id]
   }
+
+  # También ocupa el servidor de PostgreSQL mientras se aprueba la conexión (vector_db.tf).
+  depends_on = [azurerm_postgresql_flexible_server_firewall_rule.client]
 }
 
 # rtvsrch lee el índice con su identidad (sin claves: local_authentication_enabled = false).
