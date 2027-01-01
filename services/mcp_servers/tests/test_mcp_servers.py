@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from fastmcp import Client, FastMCP
+from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.utilities.tests import ASGIServer, asgi_server
 
 from genaipocs_core.adapters.memory import InMemoryUnitOfWork
 from genaipocs_core.adapters.ticketing_local import UnitOfWorkTicketing
+from genaipocs_core.application.tools import ToolError
 from genaipocs_core.config import McpSettings
 from genaipocs_core.domain import (
     Customer,
@@ -32,8 +35,10 @@ from genaipocs_mcp.auth import (
     jwt_auth,
     token_identity,
 )
+from genaipocs_mcp.availability import MonitoredProxy
 from genaipocs_mcp.contracts import CONTRACTS_DIR, contract_servers, describe
 from genaipocs_mcp.gateway import DevTokenExchanger, TokenExchanger, create_gateway
+from genaipocs_mcp.policies import load_policies
 from genaipocs_mcp.servers import create_server
 
 NOW = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
@@ -319,6 +324,26 @@ class SpyExchanger(DevTokenExchanger):
         )
 
 
+def _unreachable() -> Client[Any]:
+    """Cliente hacia un servidor que no acepta conexiones, sin red."""
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("no responde https://interno.test/mcp", request=request)
+
+    def http(
+        headers: dict[str, str] | None = None,
+        timeout: httpx2.Timeout | None = None,
+        auth: httpx2.Auth | None = None,
+        **kwargs: Any,
+    ) -> httpx2.AsyncClient:
+        transport = httpx2.MockTransport(refuse)
+        return httpx2.AsyncClient(
+            headers=headers, timeout=timeout, auth=auth, transport=transport, **kwargs
+        )
+
+    return Client(StreamableHttpTransport("https://interno.test/mcp", httpx_client_factory=http))
+
+
 @asynccontextmanager
 async def _gateway(
     ticketing: UnitOfWorkTicketing,
@@ -326,6 +351,7 @@ async def _gateway(
     exchanger: TokenExchanger,
     *,
     requests_per_second: float = 50.0,
+    down: Collection[str] = (),
 ) -> AsyncIterator[ASGIServer]:
     settings = McpSettings(
         auth="jwt", issuer="https://auth.test", public_key_file=str(tmp_path / "key.pub")
@@ -338,7 +364,10 @@ async def _gateway(
         gateway = create_gateway(
             list(backends),
             settings=settings,
-            connect=lambda name, token: backends[name].client(auth=token),
+            # `down` se consulta en cada conexión: un test puede tirar un servidor a mitad.
+            connect=lambda name, token: (
+                _unreachable() if name in down else backends[name].client(auth=token)
+            ),
             exchanger=exchanger,
             auth=jwt_auth(
                 settings, "gateway", public_url="http://127.0.0.1", scopes=GATEWAY_SCOPES
@@ -439,3 +468,114 @@ async def test_gateway_rate_limits_each_caller(
         with pytest.raises(Exception, match="Rate limit"):
             for _ in range(5):
                 await client.call_tool("search_events", {"city": "Madrid"})
+
+
+# ---------- Un servidor caído detrás del gateway (15.4) ----------
+
+
+def _outages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "genaipocs_mcp.availability"
+    ]
+
+
+async def test_gateway_logs_the_server_missing_from_the_list(
+    ticketing: UnitOfWorkTicketing,
+    issuer: DevTokenIssuer,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with (
+        _gateway(ticketing, tmp_path, DevTokenExchanger(issuer), down={"catalog"}) as running,
+        running.client(auth=_gateway_token(issuer)) as client,
+    ):
+        tools = {t.name for t in await client.list_tools()}
+
+    # Los otros dos servidores siguen sirviendo.
+    assert tools == {"list_my_orders", "get_order", "request_refund"}
+    # Una línea estable (hay alertas que dependen de ella) y sin la URL interna.
+    assert set(_outages(caplog)) == {
+        "mcp_server_unavailable server=catalog operation=list_tools error=ConnectError"
+    }
+
+
+@pytest.mark.parametrize("listed_before", [False, True])
+@pytest.mark.parametrize(
+    ("server", "tool", "arguments", "retryable"),
+    [
+        ("catalog", "search_events", {"city": "Madrid"}, True),
+        # Una escritura cortada a medias pudo llegar a hacerse: no se reintenta sola.
+        ("refunds", "request_refund", {"order_id": "ord_1", "reason": "No puedo ir"}, False),
+    ],
+)
+async def test_calling_a_tool_of_a_down_server_is_unavailable_not_unknown(
+    ticketing: UnitOfWorkTicketing,
+    issuer: DevTokenIssuer,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    server: str,
+    tool: str,
+    arguments: dict[str, Any],
+    retryable: bool,
+    listed_before: bool,
+) -> None:
+    down: set[str] = set() if listed_before else {server}
+    async with (
+        _gateway(ticketing, tmp_path, DevTokenExchanger(issuer), down=down) as running,
+        running.client(auth=_gateway_token(issuer)) as client,
+    ):
+        await client.list_tools()  # Si el servidor está vivo, el gateway guarda su lista.
+        down.add(server)
+        result = await client.call_tool(tool, arguments, raise_on_error=False)
+        working = await client.call_tool("list_my_orders", {"limit": 5})
+
+    assert result.is_error
+    assert json.loads(result.content[0].text)["error"] == {
+        "type": "unavailable",
+        "message": f"El servicio '{server}' no está disponible ahora.",
+        "retryable": retryable,
+    }
+    assert not working.is_error
+    operation = "call_tool" if listed_before else "list_tools"
+    assert (
+        f"mcp_server_unavailable server={server} operation={operation} error=ConnectError"
+        in _outages(caplog)
+    )
+
+
+async def test_errors_answered_by_a_server_are_not_an_outage(
+    ticketing: UnitOfWorkTicketing,
+    issuer: DevTokenIssuer,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with (
+        _gateway(ticketing, tmp_path, DevTokenExchanger(issuer)) as running,
+        running.client(auth=_gateway_token(issuer)) as client,
+    ):
+        foreign = await client.call_tool("get_order", {"order_id": "ord_2"}, raise_on_error=False)
+        denied = await client.call_tool("no_existe", {}, raise_on_error=False)
+
+    assert foreign.is_error and "unavailable" not in str(foreign.content)
+    assert denied.is_error and "tool no permitida" in str(denied.content)
+    assert _outages(caplog) == []
+
+
+async def test_unauthenticated_requests_are_not_an_outage(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def client() -> Client[Any]:
+        raise ToolError("Petición no autenticada.", kind="unauthenticated")
+
+    with pytest.raises(ToolError):
+        await MonitoredProxy("catalog", client).list_tools()
+
+    assert _outages(caplog) == []
+
+
+def test_policies_take_read_only_from_the_contracts() -> None:
+    writes = {name for name, tool in load_policies().tools.items() if not tool.read_only}
+
+    assert writes == {"request_refund"}

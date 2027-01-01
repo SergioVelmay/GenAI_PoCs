@@ -134,6 +134,10 @@ class GeminiSettings(BaseModel):
     # defecto desde la S.6 (RGPD cap. V); `global` sirve todos los modelos y es el más barato.
     # Gemini 4 no se sirve en regiones sueltas como europe-west4.
     location: str = "eu"
+    # Ubicación de los embeddings (15.4); vacía = `location`. Hace falta con el chat en `eu`: la
+    # multirregión no sirve `gemini-embedding-001` (404 NOT_FOUND, medido el 26-12-2026). Que
+    # siga en la UE (europe-west4 lo está) por la residencia de datos.
+    embedding_location: str = ""
     # Solo para la Gemini Developer API (enterprise=false); con Agent Platform se deja vacío.
     api_key: SecretStr | None = None
     # Modelo potente (por defecto) y modelo barato para el model routing (verificado 14-11-2026).

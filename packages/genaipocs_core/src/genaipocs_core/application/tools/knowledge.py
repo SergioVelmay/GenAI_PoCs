@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from genaipocs_core.application.retrieval import RetrievalRequest, RetrievalService
 from genaipocs_core.application.tools.registry import Tool, ToolContext
 from genaipocs_core.domain.retrieval import AccessScope
+from genaipocs_core.ports.retrieval import RetrievalStrategy
 from genaipocs_core.ports.vector_store import MetadataValue
 
 CUSTOMER_SCOPE = AccessScope(("public",))
@@ -39,8 +40,15 @@ class KnowledgeHit(BaseModel):
 
 
 def build_knowledge_tools(
-    service: RetrievalService, *, top_k: int = 3, max_chars: int = 500
+    service: RetrievalService,
+    *,
+    top_k: int = 3,
+    max_chars: int = 500,
+    strategy: RetrievalStrategy = "hybrid",
 ) -> list[Tool[SearchKnowledgeArgs]]:
+    """`strategy` la fija quien compone el agente (`RetrievalSettings.agent_strategy`), no el
+    modelo: Firestore y S3 Vectors solo tienen búsqueda vectorial y rechazan la híbrida."""
+
     async def search_knowledge(args: SearchKnowledgeArgs, _: ToolContext) -> list[KnowledgeHit]:
         filters: dict[str, MetadataValue] = {
             key: value
@@ -53,7 +61,7 @@ def build_knowledge_tools(
         }
         response = await service.retrieve(
             RetrievalRequest(
-                args.query, strategy="hybrid", top_k=top_k, filters=filters, scope=CUSTOMER_SCOPE
+                args.query, strategy=strategy, top_k=top_k, filters=filters, scope=CUSTOMER_SCOPE
             )
         )
         return [
