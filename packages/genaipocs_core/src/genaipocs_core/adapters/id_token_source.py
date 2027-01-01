@@ -1,7 +1,8 @@
-"""Caché de ID tokens de Google para llamar a servicios propios en Cloud Run (A2A y MCP).
+"""Caché de JWT de servicio para llamar a servicios propios (A2A y MCP): Google y STS de AWS.
 
-Sin importar `google-auth`: la petición del token (`gcp_auth.google_id_token`) llega inyectada, así
-que lo pueden usar las imágenes de otras nubes y los tests sin SDK ni red.
+Sin importar ningún SDK: la petición del token (`gcp_auth.google_id_token`,
+`aws_sts.web_identity_token_fetcher`) llega inyectada, así que lo pueden usar las imágenes de otras
+nubes y los tests sin SDK ni red.
 """
 
 from __future__ import annotations
@@ -17,9 +18,19 @@ type TokenSource = Callable[[], Awaitable[str]]
 
 
 def google_id_token_source(audience: str, fetch: Callable[[str], str]) -> TokenSource:
-    """ID token de Google para un audience, renovado un minuto antes de caducar (duran 1 h).
+    """ID token de Google para un audience (duran 1 h)."""
+    source = cached_token_source(audience, fetch)
 
-    `fetch` es síncrono (la librería `google-auth` usa `requests`): corre en un hilo.
+    async def token() -> str:
+        return await source()
+
+    return token
+
+
+def cached_token_source(audience: str, fetch: Callable[[str], str]) -> TokenSource:
+    """JWT para un audience, renovado un minuto antes de caducar.
+
+    `fetch` es síncrono (`google-auth` y boto3 lo son): corre en un hilo.
     """
     cache: dict[str, Any] = {}
 

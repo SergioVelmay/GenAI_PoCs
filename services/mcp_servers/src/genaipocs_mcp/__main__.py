@@ -14,6 +14,9 @@ Modos (MCP__AUTH):
 Gateway en GCP (fase 6.G2): MCP__EXCHANGER=gcp firma el token de cada servidor con
 MCP__SIGNER_SERVICE_ACCOUNT (`signJwt`) y MCP__GATEWAY_AUTH__* valida el ID token de Identity
 Platform del usuario (ver `genaipocs_mcp.gcp`).
+
+Gateway en AWS (fase 13.7): MCP__EXCHANGER=aws pide el token de cada servidor a STS con el rol de la
+tarea y los servidores solo aceptan ese rol, MCP__GATEWAY_ROLE_ARN (ver `genaipocs_mcp.aws`).
 """
 
 from __future__ import annotations
@@ -58,8 +61,12 @@ def _exchanger(settings: Settings) -> TokenExchanger:
         from genaipocs_mcp.entra import EntraOboExchanger
 
         return EntraOboExchanger.from_settings(settings.mcp.entra)
+    if settings.mcp.exchanger == "aws":
+        from genaipocs_mcp.aws import StsTokenExchanger
+
+        return StsTokenExchanger.from_settings(settings.mcp, settings.sts)
     if settings.environment != "local":
-        raise SystemExit("El STS de desarrollo solo existe en local (en GCP, MCP__EXCHANGER=gcp).")
+        raise SystemExit("El STS de desarrollo solo existe en local: MCP__EXCHANGER=aws|entra|gcp.")
     issuer = DevTokenIssuer.load_or_create(
         Path(settings.mcp.dev_private_key_file), issuer=settings.mcp.issuer
     )
