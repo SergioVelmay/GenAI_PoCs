@@ -58,7 +58,7 @@ def access_metadata(metadata: dict[str, MetadataValue]) -> dict[str, MetadataVal
 
 async def load_synthetic(
     settings: RetrievalSettings,
-    embeddings: HashingEmbedding,
+    embeddings: EmbeddingPort,
 ) -> tuple[list[VectorRecord], list[VectorRecord]]:
     chunker = SentenceChunker(settings.chunk_max_words, settings.chunk_overlap_words)
     records: list[VectorRecord] = []
