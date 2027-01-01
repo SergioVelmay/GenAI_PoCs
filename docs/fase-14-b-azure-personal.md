@@ -821,6 +821,67 @@ instancia se asigna a su backend por la diferencia con el cliente, casi constant
 
 Cosmos conserva su corpus. Volver a levantar la 14 B.8a exige reindexar PostgreSQL y AI Search.
 
+### 14 B.8b (medido el 01-01-2027)
+
+**Despliegue.** PostgreSQL B1ms volvió a quedarse sin capacidad, esta vez en `spaincentral`:
+
+| Intento | PostgreSQL en | Duración | Resultado | |
+|---|---|---|---|---|
+| 1 | `spaincentral` | 1.202 s (18 min 42 s, el entorno) | `RegionalAllocationFailed` al minuto; red, entorno y Cosmos sí | ❌ |
+| 2 | `northeurope` | PostgreSQL, 5 min 8 s | `36 added, 3 changed, 0 destroyed` | ✅ |
+| Datos | Migraciones y juego pequeño (2.000 pedidos) | 19 s y 7 s | Cargados con token de Entra, sin contraseña | ✅ |
+
+**Identidad.** El OBO funciona en la nube sin ningún secreto de cliente:
+
+| Prueba contra el gateway | Resultado | |
+|---|---|---|
+| `tools/list` con el token del usuario | 200 y 6 tools, de los tres servidores | ✅ |
+| Sin token | 401 | ✅ |
+| Token con la firma alterada | 401 | ✅ |
+| Token de otra audiencia (Azure Resource Manager) | 401 | ✅ |
+| `ticketing_api` y un servidor MCP, desde fuera del entorno | 404 | ✅ |
+| Pedido de otro cliente (`get_order` y `request_refund`) | `not_found` | ✅ |
+| `list_my_orders` con `limit = 20` | Denegado por la política del gateway (máximo 10) | ✅ |
+
+**Reembolsos**, decididos por el dominio y escritos con el rol `ticketing`:
+
+| Caso | Respuesta | |
+|---|---|---|
+| Reembolsable y dentro de plazo | `approved`, 102,00 € | ✅ |
+| Evento que no admite reembolsos | `rejected`, 0,00 € | ✅ |
+| El mismo pedido otra vez | `rejected`: «El pedido está en estado 'refunded'» | ✅ |
+| Filas aprobadas en la base para ese pedido | 1 | ✅ |
+
+**Latencia en caliente** (12 llamadas por tool desde el portátil; el desglose, de Application Insights):
+
+| Tramo de `list_my_orders` | p50 |
+|---|---|
+| Visto por el cliente | 672 ms |
+| Dentro del gateway | 512 ms |
+| De ellos, servidor MCP y `ticketing_api` | 219 ms |
+| De ellos, `ticketing_api` con PostgreSQL en otra región | 206 ms |
+
+Los ~290 ms que pone el gateway son el OBO, que va a Entra en cada llamada, y el descubrimiento del
+servidor. `search_events` da 679 ms en el cliente, con un máximo de 3,7 s.
+
+**Arranque en frío: el punto débil.** Con todo a cero réplicas, el cliente llega a una tool que pasa
+por tres servicios encadenados (gateway, servidor MCP y `ticketing_api`):
+
+| Llamada a `list_my_orders` con todo apagado | Duración | |
+|---|---|---|
+| Primera | 121,5 s y error de tiempo agotado | ❌ |
+| Reintentos 2 a 6 | ~10,5 s cada uno, el mismo error | ❌ |
+| Reintento 7 | 6,6 s, 6 pedidos, a los 180,6 s de empezar | ✅ |
+| Siguientes, en caliente | 0,7 s | ✅ |
+
+**Qué pasó.** El error dice «Sin respuesta en 10 s. Puedes reintentar una vez», y con un solo reintento
+el cliente se queda sin respuesta. `TICKETING_API__TIMEOUT_S = 30` no ayuda: corta antes el tiempo
+máximo de cada tool (10 s; 15 s en el reembolso). En el reembolso, la respuesta fue «el resultado es
+incierto. No repitas la operación» y en la base no había nada escrito.
+
+**Barrido.** El simulacro posterior al despliegue dio 15 recursos `vigente`, 18 `base` y nada que borrar.
+Después se encendió el interruptor `sweeper-apply`, que tiene prioridad sobre `SWEEPER__APPLY`.
+
 ### Coste real de diciembre (medido el 01-01-2027)
 
 Cost Management, suscripción personal, del 19 al 31-12-2026, en euros (moneda de facturación):
