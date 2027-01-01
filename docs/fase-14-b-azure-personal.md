@@ -954,7 +954,9 @@ Después se encendió el interruptor `sweeper-apply`, que tiene prioridad sobre 
 | Barrido con el borrado activo (14:00 a 17:00, hora local) | 4 ejecuciones, nada borrado; capa base intacta (18) | ✅ |
 | `plan` posterior | 0 nuevos, 2 cambios en sitio que se repiten siempre, 0 destruidos | ⚠️ |
 
-El coste real de la sesión se consultará cuando Cost Management lo publique.
+Segundo despliegue: limpieza en 2.171 s (el entorno, 23 min 35 s), `0 added, 3 changed, 41 destroyed`, y
+las mismas comprobaciones, también a 0. El coste real de las dos sesiones se consultará cuando Cost
+Management lo publique.
 
 ### Coste real de diciembre (medido el 01-01-2027)
 
