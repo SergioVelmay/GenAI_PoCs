@@ -237,7 +237,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Idioma de los documentos; normalmente el del cliente.",
+                "description": "Idioma del cliente: se prefiere, pero también salen documentos en otro.",
                 "title": "Language"
               },
               "city": {

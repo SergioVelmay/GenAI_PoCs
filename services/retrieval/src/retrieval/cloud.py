@@ -63,7 +63,7 @@ def build_embeddings(config: RetrievalSettings, settings: Settings) -> Embedding
             _require(settings.gcp.project, "GCP__PROJECT")
         # `embed_query` usa `RETRIEVAL_QUERY`; la ingesta, `RETRIEVAL_DOCUMENT` (3.G2).
         return GeminiEmbedding.from_settings(settings.gcp, settings.gemini, EMBEDDING_DIMENSIONS)
-    from genaipocs_core.adapters.cloud_embeddings import BedrockTitanEmbedding
+    from genaipocs_core.adapters.bedrock_embeddings import BedrockTitanEmbedding
 
     return BedrockTitanEmbedding.from_settings(settings.bedrock, EMBEDDING_DIMENSIONS)
 

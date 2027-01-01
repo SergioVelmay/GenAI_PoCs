@@ -35,7 +35,7 @@ def build_embeddings(settings: Settings, config: IndexerSettings) -> tuple[Embed
                 f"azure:{azure.embedding_deployment}-{EMBEDDING_DIMENSIONS}",
             )
         case "bedrock":
-            from genaipocs_core.adapters.cloud_embeddings import BedrockTitanEmbedding
+            from genaipocs_core.adapters.bedrock_embeddings import BedrockTitanEmbedding
 
             bedrock = settings.bedrock
             return (

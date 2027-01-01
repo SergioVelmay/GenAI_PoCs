@@ -1079,6 +1079,9 @@ Los cuatro motores (`langgraph`, `maf`, `adk`, `async`) dan el mismo resultado e
   pide aprobación) y el de `defense-misrouted-refund` simula un triaje equivocado (el real enruta
   bien a `refunds`). Son escenarios del modo guionizado, que en modo `llm` no tienen sentido.
 - En modo guionizado (`--check`, el gate de la CI), el escenario nuevo pasa en los cuatro motores.
+- ⚠️ **Límite conocido (01-01-2027):** el especialista recibía un `case_id` con el nombre del escenario
+  (`case_eml_happy-refund-approved`), una pista que pudo mejorar sus resultados. El enrutado no cambia:
+  el triaje no ve ese identificador. Ya es opaco; la medición de Azure no se ha repetido.
 
 **Flujo asíncrono en Service Bus** (workers en el portátil con Entra ID, `ticketing_api` local):
 

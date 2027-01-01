@@ -9,20 +9,26 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from genaipocs_core.application.retrieval import RetrievalRequest, RetrievalService
+from genaipocs_core.application.retrieval import (
+    RetrievalRequest,
+    RetrievalService,
+    prefer_language,
+)
 from genaipocs_core.application.tools.registry import Tool, ToolContext
 from genaipocs_core.domain.retrieval import AccessScope
 from genaipocs_core.ports.retrieval import RetrievalStrategy
 from genaipocs_core.ports.vector_store import MetadataValue
 
 CUSTOMER_SCOPE = AccessScope(("public",))
+LANGUAGE_CANDIDATES = 20
 
 
 class SearchKnowledgeArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=3, max_length=300, description="Pregunta autocontenida.")
     language: Literal["es", "en"] | None = Field(
-        default=None, description="Idioma de los documentos; normalmente el del cliente."
+        default=None,
+        description="Idioma del cliente: se prefiere, pero también salen documentos en otro.",
     )
     city: str | None = Field(
         default=None, max_length=60, description="Ciudad en inglés si la pregunta es local."
@@ -53,17 +59,23 @@ def build_knowledge_tools(
         filters: dict[str, MetadataValue] = {
             key: value
             for key, value in (
-                ("language", args.language),
                 ("city", args.city),
                 ("doc_type", args.doc_type),
             )
             if value is not None
         }
-        response = await service.retrieve(
-            RetrievalRequest(
-                args.query, strategy=strategy, top_k=top_k, filters=filters, scope=CUSTOMER_SCOPE
-            )
+        # Con idioma, se piden más candidatos: las traducciones ocupan puestos y luego se quitan.
+        request = RetrievalRequest(
+            args.query,
+            strategy=strategy,
+            top_k=top_k if args.language is None else max(top_k, LANGUAGE_CANDIDATES),
+            filters=filters,
+            scope=CUSTOMER_SCOPE,
         )
+        response = await service.retrieve(request)
+        results = response.results
+        if args.language is not None:
+            results = prefer_language(results, args.language, top_k=top_k)
         return [
             KnowledgeHit(
                 source_id=r.record.id,
@@ -71,7 +83,7 @@ def build_knowledge_tools(
                 title=str(r.record.metadata.get("title", "")),
                 text=r.record.text[:max_chars],
             )
-            for r in response.results
+            for r in results
             # Defensa en profundidad: el servicio ya filtra, la tool lo vuelve a comprobar.
             if CUSTOMER_SCOPE.permits(r.record.metadata)
         ]

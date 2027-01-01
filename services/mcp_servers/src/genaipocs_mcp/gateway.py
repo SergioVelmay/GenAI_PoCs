@@ -159,7 +159,7 @@ def create_gateway(
         return client
 
     for server in servers:
-        gateway.add_provider(MonitoredProxy(server, factory(server)))
+        gateway.add_provider(MonitoredProxy(server, factory(server), policy_set))
 
     if settings.partner.enabled:
         register_partner_tool(

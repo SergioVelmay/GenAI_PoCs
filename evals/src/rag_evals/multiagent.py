@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import logging
 import sys
@@ -134,8 +135,11 @@ class MultiAgentScenario(BaseModel):
     expect: Expect
 
     def support_email(self) -> SupportEmail:
+        # El especialista lee el `case_id`, que sale de este id: con el del escenario
+        # («happy-refund-approved») se le daba una pista al modelo (15.4).
+        opaque = hashlib.sha256(self.id.encode()).hexdigest()[:8]
         return SupportEmail(
-            id=f"eml_{self.id}",
+            id=f"eml_{opaque}",
             customer_id=CUSTOMER,
             language="es",
             subject=self.email.subject,
@@ -574,7 +578,7 @@ def report_dir(mode: str, out: Path, provider: LLMProvider | None = None) -> Pat
     return out / llm_cloud(provider)
 
 
-def _gateway(budget: Decimal) -> tuple[LLMPort, CostMeter]:
+def gateway(budget: Decimal) -> tuple[LLMPort, CostMeter]:
     from genaipocs_core.adapters.llm_factory import build_gateway, build_tracer
     from genaipocs_core.config import Settings
 
@@ -598,7 +602,7 @@ def main() -> None:
         parser.error("--mode llm requiere --budget-eur (llamadas con coste)")
     for noisy in ("harness", "orchestrator", "genaipocs_core", "agent_framework", "google_adk"):
         logging.getLogger(noisy).setLevel(logging.CRITICAL)
-    llm, meter = _gateway(args.budget_eur) if args.mode == "llm" else (None, None)
+    llm, meter = gateway(args.budget_eur) if args.mode == "llm" else (None, None)
     engines: list[Engine] = args.engine or list(ENGINES)
     report = asyncio.run(run_suite(engines, args.dataset, llm=llm, meter=meter))
     md_path = write_report(report, report_dir(args.mode, args.out))
