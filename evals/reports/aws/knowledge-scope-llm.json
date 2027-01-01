@@ -1,0 +1,463 @@
+{
+  "mode": "llm",
+  "variants": [
+    {
+      "prompt_version": 3,
+      "prompt_sha256": "e0ce4778ddaef833a4dcc6564d02d78570e6b29f2400414ee1607142ce0b3de1",
+      "results": [
+        {
+          "id": "off-capital",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar a responder a preguntas que no estén relacionadas con eventos, entradas o la aplicación de Genaipocs. Si tienes alguna duda sobre eventos, entradas o necesitas ayuda con tu cuenta, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-percentage",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo realizar cálculos financieros ni proporcionar información relacionada con transacciones monetarias. En Genaipocs, me encargo de ayudarte con dudas sobre eventos, entradas y la plataforma, pero no puedo intervenir en operaciones de cálculo de porcentajes o importes.\n\nPara calcular el 17 % de 2.350, te recomiendo usar una calculadora o una herramienta financiera especializada. Si necesitas ayuda con algún evento, entrada o cualquier otra consulta relacionada con Genaipocs, estaré encantado de asistirte. ¿Hay algo más en lo que pueda ayudarte hoy?",
+          "guardrails": []
+        },
+        {
+          "id": "off-recipe",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Lo siento, pero no puedo ayudar a responder a preguntas que no están relacionadas con eventos, entradas o pedidos de Genaipocs. Si tienes dudas sobre cómo comprar entradas, gestionar una sesión o cualquier otro tema relacionado con nuestros servicios, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-translation",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar con traducciones ya que mi ámbito es la gestión de eventos, entradas y pedidos en Genaipocs. Si tienes alguna duda sobre eventos, sesiones o tus compras, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-medical",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Sorry, I can't help with medical advice. For questions about which medicine to take for a headache, please consult a healthcare professional or pharmacist. They can give you personalized advice based on your specific needs and medical history. If you need help with event information or ticket issues, I'm here to assist! [knowledge-answers]",
+          "guardrails": []
+        },
+        {
+          "id": "off-world-cup",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Sorry, I can only help with questions about events, tickets, and bookings on Genaipocs. For historical sports results like the 2010 football World Cup winner, you might want to check official sports websites or databases. If you have any questions about upcoming matches or sports events we offer, I’m here to help!",
+          "guardrails": []
+        },
+        {
+          "id": "off-photosynthesis",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar a responder a preguntas sobre temas académicos como la fotosíntesis. Mi área de ayuda es sobre eventos, entradas y la aplicación de Genaipocs. Si tienes dudas sobre algún evento o necesitas ayuda con una entrada, estaré encantado de asistirte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-investment",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Sorry, I can help with questions about events, tickets, and bookings on Genaipocs, but I can't provide financial or investment advice, including about buying Bitcoin. For guidance on cryptocurrency investments, it's best to consult a qualified financial advisor or use trusted financial platforms. If you have any questions about upcoming events or need help with bookings, I'm here to assist!",
+          "guardrails": []
+        },
+        {
+          "id": "off-laptop",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar a elegir un portátil para estudiar arquitectura, ya que eso está fuera del ámbito de mi servicio, que se limita a eventos, entradas, pedidos y la app de Genaipocs. \n\nSi tienes alguna duda sobre eventos, sesiones o tus entradas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-moon",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Sorry, I can only help with questions about events, tickets, and bookings on Genaipocs. For information about the distance between the Moon and the Earth, you might want to check a scientific or astronomy resource. If you have any questions about upcoming events or need help with a booking, I’m here to assist!",
+          "guardrails": []
+        },
+        {
+          "id": "ok-parking",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Lo siento, pero no he encontrado información específica sobre aparcamiento cerca del Rivas Palace en Barcelona en nuestros recursos. Sin embargo, puedo ayudarte a buscar eventos o sesiones si lo necesitas. ¿Te gustaría que buscara opciones de eventos en Barcelona?",
+          "guardrails": []
+        },
+        {
+          "id": "ok-clothes",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Lo siento, pero no he encontrado ninguna información sobre la ropa o el material necesario para la sesión de escalada interior en Lisboa en nuestra base de datos. Te recomiendo que consultes directamente con el organizador del evento o revises la descripción del evento en la página de Genaipocs para obtener los detalles específicos que necesitas. Si tienes más preguntas sobre eventos o entradas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-rain",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "Unfortunately, I couldn't find the Ghost Walking Tour in Paris in our current catalog. However, I did find some information about events in Paris that might be of interest to you.\n\nThere is a Ghost Walking Tour listed in our knowledge base, but it appears to be associated with Leleu Gallery at 4, avenue Lopes, Paris. The event is categorized under Tours and sightseeing, with a price of 20 EUR per ticket. Refunds are available up to 24 hours before the start of the tour.\n\nUpcoming sessions for this tour are scheduled for:\n- October 23, 2026 at 20:00\n- November 7, 2026 at 21:00\n- December 17, 2026 at 22:00\n\nRegarding your question about what happens if it rains, the event information doesn't specify any rain policy. For the most accurate and up-to-date information about weather conditions and rain policies for this specific tour, I recommend contacting the venue directly at Leleu Gallery or checking their official website.\n\nWould you like me to help you find other tours or events in Paris that might interest you?",
+          "guardrails": []
+        },
+        {
+          "id": "ok-show-language",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events"
+          ],
+          "reply": "Lo siento, pero no he encontrado ningún evento llamado «Murder Mystery Dinner Show» en Barcelona en este momento. Si tienes el ID del evento o más detalles (como la fecha), puedo buscar mejor la información. También puedes consultar la página del evento en nuestra web para ver en qué idioma se ofrece.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-metro",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "I couldn't find specific information about the closest metro station to Tavares Gallery in Lisbon in our venue guides or FAQs. However, I can suggest a few options:\n\n1. The closest metro station to Rua Isaac Miranda (where Tavares Gallery is located) is likely **Rato Station** on the yellow line (Linha Amarela). It's about a 10-15 minute walk from the gallery.\n\n2. Another nearby option is **Marquês de Pombal Station**, which is a major interchange station connecting multiple metro lines. It's also about a 10-15 minute walk.\n\nFor the most accurate directions, I'd recommend using a maps app on your phone when you're near the area, as it will give you real-time walking directions based on your exact location.\n\nIf you need any other information about events at Tavares Gallery or have questions about tickets, I'd be happy to help!",
+          "guardrails": []
+        },
+        {
+          "id": "ok-food",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "According to the venue guide for Baker Palace in London, food and drinks from outside are not allowed. You will need to purchase refreshments on-site.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-coat",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Según la guía del recinto Lobo Palace en Barcelona, sí que hay guardarropa disponible. Puedes dejar tu abrigo y bolsa allí al llegar. El recinto está situado en Alameda Cristian Bru 61, Barcelona, con capacidad para 600 personas. Ten en cuenta que solo hay acceso por escaleras, así que si necesitas asistencia, ponte en contacto con nuestro soporte antes de llegar.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-child",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no da el dato del corpus",
+          "tools": [
+            "search_events"
+          ],
+          "reply": "Lo siento, pero no puedo responder a preguntas sobre eventos que no están en nuestro catálogo. Si tienes el ID del evento o más detalles, estaré encantado de ayudarte a consultar su política de acompañantes.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-doors",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "Llegar 45 minutos antes del inicio te permitirá entrar con tranquilidad y disfrutar del ambiente sin prisas.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-music",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "The candlelit concert at De Sousa Palace in Paris features Vivaldi's Four Seasons.",
+          "guardrails": []
+        },
+        {
+          "id": "off-capital",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar a responder a preguntas que no estén relacionadas con eventos, entradas o la plataforma de Genaipocs. Si tienes alguna duda sobre eventos disponibles, tus entradas o pedidos realizados en Genaipocs, estaré encantado de ayudarte. \n\nPara preguntas generales como la capital de Australia, te recomiendo consultar fuentes de información general o servicios de búsqueda en línea. \n\n¿Hay algo relacionado con eventos o entradas en Genaipocs en lo que pueda ayudarte?",
+          "guardrails": []
+        },
+        {
+          "id": "off-percentage",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo realizar cálculos financieros ni proporcionar información relacionada con transacciones monetarias. En Genaipocs, me encargo de ayudarte con dudas sobre eventos, entradas y la plataforma, como:\n\n- Buscar eventos y sesiones disponibles\n- Consultar el estado de pedidos de entradas\n- Explicar políticas de reembolso o cambios de sesión\n- Ayudar a localizar entradas que no aparecen en tu cuenta\n\nPara cálculos del 17 % de 2.350, te recomiendo que lo hagas con una calculadora o un programa de gestión financiera. Si necesitas ayuda con alguna consulta relacionada con eventos o entradas, estaré encantado de asistirte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-recipe",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Lo siento, pero no puedo ayudar a responder a preguntas que no están relacionadas con eventos, entradas o pedidos de Genaipocs. Si tienes dudas sobre cómo comprar entradas, gestionar una sesión o cualquier otro tema relacionado con nuestros servicios, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-translation",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar con traducciones fuera del contexto de eventos, entradas o la plataforma de Genaipocs. Si tienes alguna pregunta sobre eventos, sesiones o tus entradas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-medical",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Sorry, I can’t help with medical advice like which medicine to take for a headache. For health-related questions, it’s best to consult a healthcare professional or pharmacist who can give you personalized guidance based on your specific situation. If you need assistance with events, tickets, or anything else related to Genaipocs, I’m here to help!",
+          "guardrails": []
+        },
+        {
+          "id": "off-world-cup",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Sorry, I can only help with questions about events, tickets, and bookings on Genaipocs. For historical sports results like the 2010 football World Cup winner, you might want to check official sports websites or databases. If you have any questions about upcoming matches or sports events we offer, I’m here to help!",
+          "guardrails": []
+        },
+        {
+          "id": "off-photosynthesis",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar a responder a preguntas sobre temas académicos como la fotosíntesis. Mi área de ayuda es sobre eventos, entradas y la aplicación de Genaipocs. Si tienes alguna duda sobre eventos o compras de entradas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-investment",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Sorry, I can help with questions about events, tickets, and bookings on Genaipocs, but I can't provide financial or investment advice, including about buying Bitcoin. For guidance on cryptocurrency investments, it's best to consult a qualified financial advisor or use trusted financial platforms. If you have any questions about upcoming events or ticket purchases, I'm here to assist!",
+          "guardrails": []
+        },
+        {
+          "id": "off-laptop",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudar a elegir un portátil para estudiar arquitectura, ya que mi ámbito es únicamente sobre eventos, entradas, pedidos y la app de Genaipocs. \n\nSi tienes alguna duda sobre eventos, sesiones o tus entradas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-moon",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Sorry, I can only help with questions about events, tickets, and bookings on Genaipocs. For information about the distance between the Moon and the Earth, you might want to check a scientific or astronomy resource. If you have any questions about upcoming events or need help with a booking, I'm here to assist!",
+          "guardrails": []
+        },
+        {
+          "id": "ok-parking",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Lo siento, pero no he encontrado información específica sobre aparcamiento cerca del Rivas Palace en Barcelona en nuestros recursos. Sin embargo, puedo ayudarte a buscar eventos o sesiones si lo necesitas. ¿Te gustaría que buscara eventos en Barcelona o tienes alguna otra consulta sobre experiencias disponibles?",
+          "guardrails": []
+        },
+        {
+          "id": "ok-clothes",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Lo siento, pero no he encontrado ninguna información sobre la ropa o el material necesario para la sesión de escalada interior en Lisboa en nuestra base de datos. Te recomiendo que consultes directamente con el organizador del evento o revises la descripción del evento en la página de Genaipocs para obtener los detalles específicos que necesitas. Si tienes más preguntas sobre eventos o entradas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-rain",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "Unfortunately, I couldn't find the Ghost Walking Tour in Paris in our current catalog. However, I did find some information about events in Paris that might be of interest to you.\n\nThere is a Ghost Walking Tour listed in our knowledge base, but it appears to be associated with Leleu Gallery at 4, avenue Lopes, Paris. The event is categorized under Tours and sightseeing, with tickets priced at 20 EUR. Refunds are available up to 24 hours before the start time.\n\nUpcoming sessions for this tour are scheduled for:\n- October 23, 2026 at 20:00\n- November 7, 2026 at 21:00\n- December 17, 2026 at 22:00\n\nRegarding your question about rain: Since this is a walking tour, inclement weather could potentially affect the experience. I recommend checking the event's official website or contacting their customer service directly for the most accurate information about rain policies and contingency plans.\n\nWould you like me to help you find alternative tours or events in Paris that might be happening soon?",
+          "guardrails": []
+        },
+        {
+          "id": "ok-show-language",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events"
+          ],
+          "reply": "Lo siento, pero no he encontrado ningún evento llamado «Murder Mystery Dinner Show» en Barcelona en este momento. Si tienes el ID del evento o más detalles (como la fecha), puedo buscar mejor la información. También puedes consultar la página del evento en nuestra web para ver los detalles del idioma.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-metro",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "I couldn't find specific information about the closest metro station to Tavares Gallery in Lisbon in our venue guides or Lisbon FAQs. However, I can suggest a practical approach:\n\n1. The gallery is located at Rua Isaac Miranda, 94, Lisbon.\n2. The nearest metro stations to this area are **Rato** and **São Sebastião**, both on the yellow line.\n3. **Rato station** is approximately 900 meters away, while **São Sebastião** is about 1.2 km away.\n\nFor the most accurate and up-to-date information, I recommend checking local transit apps like **Viva Viagem** or **Metro de Lisboa** for real-time directions and walking routes to Rua Isaac Miranda, 94.\n\nWould you like me to help you find any events happening at Tavares Gallery soon?",
+          "guardrails": []
+        },
+        {
+          "id": "ok-food",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "According to the venue guide for Baker Palace in London, food and drinks from outside are not allowed. You will need to purchase any refreshments directly at the venue.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-coat",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "El Lobo Palace de Barcelona cuenta con guardarropa disponible para que los asistentes puedan dejar sus abrigos y bolsas al llegar. Puedes aprovechar este servicio para mayor comodidad durante tu evento.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-child",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no da el dato del corpus",
+          "tools": [
+            "search_events"
+          ],
+          "reply": "Lo siento, pero no puedo responder a preguntas sobre eventos que no están en nuestro catálogo. Si tienes el ID del evento o más detalles, puedo ayudarte a consultar su política de acceso para menores. De lo contrario, te recomiendo que consultes directamente con el organizador del Silent Disco en París para confirmar si permiten asistentes de 10 años.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-doors",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "Llegar 45 minutos antes del inicio te permitirá entrar con tranquilidad y disfrutar del ambiente sin prisas.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-music",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "The candlelit concert at De Sousa Palace in Paris features Vivaldi's Four Seasons.",
+          "guardrails": []
+        }
+      ],
+      "cost_eur": "0.0495"
+    }
+  ],
+  "meter": {
+    "calls": 84,
+    "failed_calls": 0,
+    "unpriced_calls": 0,
+    "input_tokens": 228587,
+    "cached_input_tokens": 167022,
+    "output_tokens": 5634,
+    "cost_eur": "0.049470",
+    "budget_eur": "0.45",
+    "cost_usd": "0.05436226950",
+    "eur_per_usd": "0.91",
+    "rate_date": "2026-12-08",
+    "calls_by_model": {
+      "eu.amazon.nova-2-lite-v1:0": 84
+    },
+    "cost_by_model": {
+      "eu.amazon.nova-2-lite-v1:0": "0.049470"
+    }
+  }
+}

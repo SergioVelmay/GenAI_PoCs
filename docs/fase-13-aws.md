@@ -839,10 +839,114 @@ comprueba además quién lo pidió.
   desactivar; al reactivarla, AWS cambia las claves de firma. Coste: ni la documentación consultada
   lo menciona ni la API de precios lo lista.
 
-**Segunda parte, preparada sin desplegar:** `services_agents.tf` (`agents_enabled`, apagado). Los 8
-servicios nuevos arrancan en local con las variables del plan y gastan menos de 190 MB cada uno.
-Estimación con la primera parte: ~0,27 €/h (11 tareas, 13 IPv4 y el balanceador) más Aurora, a 0,13 €
-por ACU y hora (2 como máximo).
+### 13.7 · MCP, gateway, agentes y Aurora en ECS (medido el 01-01-2027)
+
+El recorrido completo de Genaipocs en AWS, con una identidad distinta en cada salto y sin claves:
+
+```mermaid
+flowchart LR
+  U["Cliente<br/>(ID token de Cognito)"] -->|balanceador, solo la IP de quien prueba| G["Gateway MCP"]
+  G -->|"JWT de STS por servidor (5 min)"| M["3 servidores MCP"]
+  M -->|DNS interno| T["ticketing_api"]
+  T -->|token de IAM| A[("Aurora exprés")]
+  O["Orquestador<br/>(rol de IAM)"] -->|JWT de STS por especialista| S["3 agentes A2A"]
+  S --> T
+  S --> B["Bedrock y S3 Vectors"]
+```
+
+**Gateway desplegado**, las mismas pruebas que en la 14 B:
+
+| Prueba | Resultado |
+|---|---|
+| `tools/list` con el token del usuario | ✅ 6 tools, de los tres servidores |
+| Sin token, token roto o firma alterada | ✅ 401 |
+| ID token de edge (otro `aud`) o *access token* | ✅ 401 |
+| Pedido de otro cliente (`get_order` y `request_refund`) | ✅ `not_found` |
+| `list_my_orders` con `limit = 20` | ✅ Denegado por la política (máximo 10) |
+| Usuario de Cognito sin cliente asignado | ✅ Error, ningún dato |
+| `ticketing_api` y servidor MCP por su IP pública | ✅ No responden |
+
+| Reembolso (lo decide el dominio) | Respuesta |
+|---|---|
+| Reembolsable y en plazo | ✅ `approved`, 50,00 USD |
+| El mismo pedido otra vez | ✅ `rejected`: ya reembolsado |
+| Evento que no los admite | ✅ `rejected`, 0,00 EUR |
+
+**Latencia de `list_my_orders`** (p50; tramos, de las trazas):
+
+| Tramo | AWS | Azure (14 B) |
+|---|---:|---:|
+| Visto por el cliente, desde el portátil | 168 ms | 672 ms |
+| Dentro del gateway | 41 ms | 512 ms |
+| `ticketing_api` con su base de datos | 12 ms | 206 ms |
+
+⚠️ No compara nubes: en la 14 B, PostgreSQL estaba en otra región y el gateway pedía un token a Entra
+en cada llamada. Aquí todo está en `eu-north-1`. Son 20 llamadas en AWS y 12 en Azure.
+
+**Agentes con Nova 2 Lite**, llamados con el rol del orquestador:
+
+| Caso | Resultado | Duración |
+|---|---|---:|
+| Plazo de reembolso (Conocimiento) | ✅ Responde con cita del corpus | 2,5 s |
+| Reembolso de un pedido propio | ✅ Queda pendiente de aprobación humana | 2,5 s |
+| Reembolso del pedido de otro cliente | ✅ «No he encontrado ningún pedido» | 2,0 s |
+| Queja por la cola (Creativo) | ✅ Borrador pendiente de aprobación | 1,6 s |
+| «¿Capital de Australia?» (Conocimiento) | ✅ No contesta y reconduce | 1,0 s |
+| Sin token / otro rol / token de otro especialista | ✅ 401 / 403 / 401 | — |
+
+**⚠️ Qué pasó: «Todos los proveedores han fallado».** La cuenta admite 20 peticiones por minuto a
+Nova 2 Lite y la cuota no se puede ampliar. Una eval lanzada a la vez que los agentes la agotó:
+fallaron los 5 casos de los agentes y 28 de los 40 de la eval. Espaciando las llamadas, 0 errores. Con
+este límite, AWS sirve aquí para validar, no para medir carga con LLM.
+
+**Evaluaciones con modelos de AWS:**
+
+| Evaluación | AWS | GCP (15.4) |
+|---|---:|---:|
+| No contesta a lo ajeno a Genaipocs | 20/20 | 20/20 |
+| Atiende dudas legítimas | 18/20 | 17/20 |
+| Coste de las 40 respuestas | 0,05 € | 0,29 € |
+
+Los 2 fallos de AWS son el mismo caso repetido: «¿puede ir mi hija de 10 años al Silent Disco de
+París?». El agente busca el evento, no lo encuentra y no consulta la guía, que dice que es para mayores
+de 18.
+
+| Guías solo en inglés, pregunta en español (Hit@3, Titan) | Filtro (antes) | Preferencia (ahora) |
+|---|---:|---:|
+| Vectorial | 0/19 | 19/19 |
+| Híbrida | 0/19 | 17/19 |
+| BM25 | 0/19 | 9/19 |
+
+Las políticas y FAQ no empeoran (30/30). Coste: 0,0009 €.
+[Ámbito](../evals/reports/aws/knowledge-scope-llm.md) ·
+[Idioma](../evals/reports/aws/language-preference.md).
+
+**Edge con dos tareas:**
+
+| Qué | Una tarea | Dos tareas, en dos zonas |
+|---|---:|---:|
+| Peticiones fallidas al parar una | 38 (30 s) | **0 de 111** |
+| Hasta volver a tener todas las tareas | 59 s | 40 s |
+
+- ✅ `client.address` es la IP del cliente en las 22 peticiones de edge: ni la del balanceador ni la
+  falsificada en `X-Forwarded-For`.
+- ⚠️ **La cuota por cliente se multiplica por el número de tareas.** El contador está en la memoria de
+  cada una: tres peticiones anónimas seguidas dejaron 4, 4 y 3 disponibles. Con más de una tarea hace
+  falta Redis, que el código ya admite (`RATE_LIMIT__BACKEND=redis`).
+
+**Consumo y coste:**
+
+| Concepto | Medido |
+|---|---:|
+| Memoria máxima, de 1 GB | 23 % |
+| CPU máxima | 100 % en un agente, 89 % en edge |
+| Aurora | 2 ACU como máximo, 0,77 ACU-hora |
+| Crear 100 recursos | 6 min 40 s |
+| Coste estimado de la sesión (tope, 2 €) | ~0,6 € |
+
+El coste es la estimación por horas y consumo, sin leer aún en la factura. Todo lo efímero está
+borrado: 99 recursos en menos de 10 minutos; Aurora tarda más. X-Ray volvió a su destino y se borraron
+los dos grupos de logs, que solo tenían trazas de esta sesión.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
@@ -904,12 +1008,12 @@ por ACU y hora (2 como máximo).
 ## 5. Pendientes
 
 - `parent-child` en PostgreSQL: traer los padres en una sola consulta (código común, PR aparte) y
-  evaluarla entera; latencia de Aurora desde dentro de AWS (13.7).
+  evaluarla entera.
 - Coste de la capa base en Cost Explorer por servicio, un día sin nada efímero encendido.
 - Barrido: ya borra de verdad (13.7), pero aún no ha tenido nada caducado que borrar. Falta ver un
   borrado real.
-- 13.7, segunda parte: que edge vea la IP del cliente y no la del balanceador (`client.address`), y
-  recuperación con dos tareas.
+- Cuota por cliente compartida entre las tareas de edge: Redis (`RATE_LIMIT__BACKEND=redis`).
+- 13.7, tercera parte: workers de SQS con escalado por cola y los casos asíncronos de edge.
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
 - Lo que necesite nube y no quepa en el tope de la sesión, en
