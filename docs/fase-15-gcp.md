@@ -970,6 +970,19 @@ después, la CI. Cambiar una imagen o la configuración de un servicio existente
 digest. Lo usan la CI y el portátil (`terraform plan -var-file=deployed.tfvars`), y un test falla si aparece un correo,
 una IP, una URL, el proyecto o la cuenta de facturación.
 
+**El zip del barrido da la misma huella en la CI** (medido el 01-01-2027). Si cambiara con el sistema operativo, cada
+plan de la CI propondría redesplegar la función sin que hubiera cambiado el código.
+
+| Dónde | MD5 del zip | |
+|---|---|---|
+| Windows (portátil) | `532efaf2…` | ✅ |
+| Linux (contenedor de Terraform 1.16.5) | `532efaf2…` | ✅ |
+| Desplegado en GCP | `532efaf2…` | ✅ |
+
+**Nunca `allow_destroy` con algo efímero encendido.** Lo efímero se enciende en local, pero comparte el estado con la
+capa base y no está en `deployed.tfvars`: el plan de la CI propondrá borrarlo. Sin `allow_destroy`, el `apply` se
+detiene. Para lanzar uno desde la CI, antes hay que apagar y destruir lo efímero en local.
+
 **Orden para activarlo** (cada paso con permiso de Sergio):
 
 1. En `gcp-bootstrap`, `terraform import` del pool, el proveedor y la cuenta de plan, que existen desde la 15.1. Un pool
