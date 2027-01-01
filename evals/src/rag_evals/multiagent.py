@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import logging
 import sys
@@ -134,8 +135,11 @@ class MultiAgentScenario(BaseModel):
     expect: Expect
 
     def support_email(self) -> SupportEmail:
+        # El especialista lee el `case_id`, que sale de este id: con el del escenario
+        # («happy-refund-approved») se le daba una pista al modelo (15.4).
+        opaque = hashlib.sha256(self.id.encode()).hexdigest()[:8]
         return SupportEmail(
-            id=f"eml_{self.id}",
+            id=f"eml_{opaque}",
             customer_id=CUSTOMER,
             language="es",
             subject=self.email.subject,
