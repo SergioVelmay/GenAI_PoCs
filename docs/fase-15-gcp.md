@@ -815,8 +815,11 @@ Documento correcto entre los 3 primeros, 57 preguntas en español, embeddings de
 | pgvector, vectorial e híbrida | 0/19 → 19/19 ✅ | 30/30 = | 7/8 = |
 | pgvector, solo palabras | 0/19 → 16/19 ✅ | 30/30 → 28/30 ❌ | 7/8 = |
 
-- **Lo que empeora:** dos preguntas de Los Ángeles solo por palabras, un modo que los agentes no usan.
+- **Límite conocido:** en pgvector, solo por palabras, dos preguntas de Los Ángeles dejan de acertar
+  (`faq-doors-los-angeles-es` y `faq-age-los-angeles-es`). Se acepta porque los agentes no usan ese modo.
 - **Coste estimado:** 0,0066 €.
+- **Las otras nubes:** la 13 y la 14 B lo repiten con `--embeddings bedrock` y `--embeddings azure` cuando midan sus
+  agentes.
 - **No medido:** Firestore en la nube. El especialista desplegado sigue con el filtro hasta que se fusione la PR #84 y
   se despliegue su imagen.
 
