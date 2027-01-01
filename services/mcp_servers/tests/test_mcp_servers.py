@@ -563,6 +563,60 @@ async def test_errors_answered_by_a_server_are_not_an_outage(
     assert _outages(caplog) == []
 
 
+async def test_calling_a_tool_only_contacts_its_own_server(
+    ticketing: UnitOfWorkTicketing,
+    issuer: DevTokenIssuer,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """14 B.8b: con la caché de listas vacía, una tool de tickets no despierta a los demás."""
+    exchanger = SpyExchanger(issuer)
+    async with (
+        _gateway(ticketing, tmp_path, exchanger, down={"catalog", "refunds"}) as running,
+        running.http_client(
+            headers={
+                "Authorization": f"Bearer {_gateway_token(issuer)}",
+                "Accept": "application/json, text/event-stream",
+            }
+        ) as http,
+    ):
+        # JSON-RPC a mano: el cliente MCP pide después la lista completa para validar la respuesta.
+        opened = await http.post(
+            running.url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            },
+        )
+        session = {"mcp-session-id": opened.headers["mcp-session-id"]}
+        await http.post(
+            running.url,
+            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+            headers=session,
+        )
+        called = await http.post(
+            running.url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "list_my_orders", "arguments": {"limit": 5}},
+            },
+            headers=session,
+        )
+
+    assert called.status_code == 200 and "ord_1" in called.text
+    # Ni conexión ni token para los otros dos: tampoco se pide un OBO que no hace falta.
+    assert {audience for _, audience, _ in exchanger.calls} == {"api://genaipocs-mcp/ticketing"}
+    assert _outages(caplog) == []
+
+
 async def test_unauthenticated_requests_are_not_an_outage(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
