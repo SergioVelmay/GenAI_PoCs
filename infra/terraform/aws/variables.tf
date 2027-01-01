@@ -481,9 +481,9 @@ variable "agents_enabled" {
 }
 
 variable "outbound_identity_enabled" {
-  description = "Fase 13.7: activa en la cuenta los JWT que firma STS para servicios propios (GetWebIdentityToken). Sin coste."
+  description = "Fase 13.7: activa en la cuenta los JWT que firma STS para servicios propios (GetWebIdentityToken). Activo desde la 13.7 (01-01-2027): forma parte de la capa base. Reactivarlo cambia las claves de firma."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "ticketing_image" {

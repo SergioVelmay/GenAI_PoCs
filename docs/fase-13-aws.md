@@ -808,6 +808,42 @@ servicios y las tareas recién destruidos: el índice de etiquetas de AWS los si
 tiempo. Por eso «vigente» en el inventario no demuestra que algo siga encendido; se confirma con la
 API del servicio.
 
+### 13.7 · Identidad entre servicios con STS (medido el 01-01-2027)
+
+El gateway MCP y el orquestador no guardan claves: STS firma un JWT de 5 minutos por destino
+(`GetWebIdentityToken`, PR #87). Es el papel del flujo OBO de Entra, con una diferencia: **el emisor
+es de toda la cuenta**. Cualquier rol con el permiso obtiene un token válido, así que cada servidor
+comprueba además quién lo pidió.
+
+| Caso, con tokens reales | Resultado |
+|---|---|
+| Lo pidió el rol del gateway | ✅ Aceptado |
+| Mismo `aud` y mismas etiquetas, otro rol | ✅ Rechazado |
+| `aud` de otro servidor, o firma alterada | ✅ Rechazado |
+| A2A: rol permitido / otro rol | ✅ 200 / 403 |
+| A2A: token de otro especialista / sin token | ✅ 401 / 401 |
+| IAM: `aud` no permitido, etiqueta de más o más de 300 s | ✅ `AccessDenied` |
+
+| Dato | Valor medido |
+|---|---|
+| `sub` con un rol asumido | ARN del rol, no de la sesión |
+| `aud` | Una cadena |
+| Tamaño y vida del token | 1.190 bytes, 300 s |
+
+- **Dos permisos de IAM y no uno:** `sts:TagGetWebIdentityToken` solo admite condiciones sobre las
+  etiquetas; el `aud`, la duración y el algoritmo se limitan en `sts:GetWebIdentityToken`.
+- ⚠️ **CloudTrail guarda el cliente de cada petición:** el evento (de gestión) lleva el `aud`, el
+  `customer_id` y el scope, pero no el token. El historial dura 90 días y no se puede borrar, así que
+  `customer_id` tiene que ser un identificador opaco, nunca un correo.
+- La federación saliente queda activa en la cuenta (`outbound_identity_enabled`, capa base). Se puede
+  desactivar; al reactivarla, AWS cambia las claves de firma. Coste: ni la documentación consultada
+  lo menciona ni la API de precios lo lista.
+
+**Segunda parte, preparada sin desplegar:** `services_agents.tf` (`agents_enabled`, apagado). Los 8
+servicios nuevos arrancan en local con las variables del plan y gastan menos de 190 MB cada uno.
+Estimación con la primera parte: ~0,27 €/h (11 tareas, 13 IPv4 y el balanceador) más Aurora, a 0,13 €
+por ACU y hora (2 como máximo).
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
 | Pieza | Azure (14 A / 14 B) | AWS (13) | GCP (15) |

@@ -19,6 +19,8 @@ variables {
   # coinciden, las condiciones aws:SourceArn de las confianzas (Step Functions, Pipes) apuntan a
   # otra región y el emulador, que aplica IAM, deniega el AssumeRole.
   region = "eu-west-1"
+  # Cambio de toda la cuenta (13.7): el emulador prueba recursos, no la configuración de la cuenta.
+  outbound_identity_enabled = false
 }
 
 # Sustituye al provider del módulo. Tres redes de seguridad para que nada llegue a AWS:
