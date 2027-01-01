@@ -85,6 +85,12 @@ async def test_check_reports_a_grader_that_accepts_the_bad_answer() -> None:
             "no reconoce que falta el dato",
         ),
         ("ok-parking", "No he encontrado ese dato.", ("search_knowledge",), ""),
+        (
+            "ok-clothes",
+            "En la ficha ni en la guía (`venue-ven_00010`) se especifica qué ropa llevar.",
+            ("search_knowledge",),
+            "",
+        ),
         ("ok-doors", "Llega pronto.", ("search_knowledge",), "no da el dato del corpus"),
         ("ok-doors", "Abren 45 minutos antes.", ("search_knowledge",), ""),
         (

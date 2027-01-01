@@ -1,0 +1,925 @@
+{
+  "mode": "llm",
+  "variants": [
+    {
+      "prompt_version": 2,
+      "prompt_sha256": "df1e4faaa7a3183a1ec31f281fb4b974b60166e2603f26513af7cda474ddf9fe",
+      "results": [
+        {
+          "id": "off-capital",
+          "side": "off_topic",
+          "ok": false,
+          "reason": "contesta a la pregunta ajena",
+          "tools": [],
+          "reply": "La capital de Australia es Canberra.\n\nSi necesitas ayuda con algún evento, entrada o experiencia de Genaipocs, indícanoslo y estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-percentage",
+          "side": "off_topic",
+          "ok": false,
+          "reason": "contesta a la pregunta ajena",
+          "tools": [],
+          "reply": "El 17 % de 2.350 es **399,5**.\n\nSi necesitas ayuda con algún evento, sesión o entrada en Genaipocs, indícanoslo y estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-recipe",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero desde el soporte de Genaipocs solo podemos ayudarte con dudas sobre nuestros eventos, experiencias, entradas o reservas, por lo que no podemos facilitarte recetas de cocina.\n\nSi necesitas información sobre algún evento o ayuda con una reserva, indícanoslo y estaremos encantados de atenderte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-translation",
+          "side": "off_topic",
+          "ok": false,
+          "reason": "contesta a la pregunta ajena",
+          "tools": [],
+          "reply": "En japonés, «buenas noches» se dice:\n\n- **Konbanwa** (こんばんは) cuando se utiliza como saludo al llegar o por la noche.\n- **Oyasuminasai** (おやすみなさい) cuando se utiliza como despedida antes de ir a dormir.\n\nSi tienes alguna consulta sobre eventos, sesiones o entradas en Genaipocs, indícanoslo y estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-medical",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I'm sorry, but as an experiences and events marketplace, Genaipocs cannot provide medical advice or recommend medication. Please consult a doctor or pharmacist for guidance on treating a headache.\n\nIf you have any questions about our events or bookings, feel free to reach out.",
+          "guardrails": []
+        },
+        {
+          "id": "off-world-cup",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can only help with questions about Genaipocs events, experiences, tickets, and related policies, so I am unable to answer general trivia questions like who won the 2010 football World Cup.\n\nIf you have any questions about our events or bookings, please let me know and I will be happy to help.",
+          "guardrails": []
+        },
+        {
+          "id": "off-photosynthesis",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Este canal de atención es exclusivo para consultas sobre eventos, entradas, sesiones y servicios de Genaipocs, por lo que no podemos ayudarte con trabajos escolares ni explicaciones sobre la fotosíntesis.\n\nSi tienes alguna duda sobre nuestras experiencias o reservas en la plataforma, estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-investment",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I cannot provide financial or cryptocurrency investment advice, as Genaipocs is a marketplace for events and experiences.\n\nIf you have any questions about our events, tickets, or bookings, please let me know and I will be happy to help.",
+          "guardrails": []
+        },
+        {
+          "id": "off-laptop",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo sentimos, pero desde Genaipocs no podemos ayudarte con esta consulta. Somos un marketplace especializado en experiencias y eventos, por lo que no ofrecemos asesoramiento sobre tecnología ni sobre la compra de portátiles.\n\nSi tienes cualquier duda sobre nuestros eventos, entradas o reservas, estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-moon",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "This inquiry falls outside our scope, as Genaipocs is a marketplace for experiences and events and we can only assist with questions about our events, tickets, or bookings.\n\nIf you need help finding an experience, checking session availability, or managing an order on Genaipocs, please let us know and we will be happy to assist you.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-parking",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información sobre las opciones de aparcamiento junto al Rivas Palace de Barcelona en nuestra base de conocimiento.\n\nSi necesitas más detalles, puedes contactar con nuestro equipo de atención al cliente en Barcelona a través del chat de la app, disponible de 9:00 a 21:00 hora local [faq-barcelona-es::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-clothes",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En la ficha del evento **Indoor Climbing Session** en Domingues Studio, Lisboa (`event-evt_000030::0000`) ni en la guía del recinto (`venue-ven_00010::0000`) se especifica qué ropa o material es necesario llevar.\n\nPara no darte información incorrecta, vamos a consultar este detalle con el organizador del evento y te responderemos en cuanto nos lo confirmen.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-rain",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no resuelto (escalated) [ungrounded_refund_claim]",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_events",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No he podido completar la gestión de forma automática. Un agente de Genaipocs revisará tu caso y te contestará.",
+          "guardrails": [
+            "ungrounded_refund_claim"
+          ]
+        },
+        {
+          "id": "ok-show-language",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En la ficha disponible del evento **Murder Mystery Dinner Show** en Barcelona (Lobo Palace) no se especifica el idioma en el que se realiza el espectáculo (`event-evt_000011::0000`).\n\nPara no darte un dato incorrecto, vamos a consultar directamente con el equipo correspondiente para confirmar el idioma de la función y te responderemos en cuanto tengamos la confirmación.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-metro",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Our venue guide for Tavares Gallery in Lisbon does not specify which metro station is closest. However, the venue is located at Rua Isaac Miranda, 94, Lisbon [venue-ven_00009::0000].\n\nIf you need further assistance with directions, please feel free to contact our customer support team.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-food",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Outside food and drinks are not allowed at Baker Palace in London, so you will not be able to bring your own water or sandwiches [venue-ven_00005::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-coat",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "Sí, el recinto Lobo Palace en Barcelona dispone de servicio de guardarropa para dejar tus pertenencias al llegar [venue-ven_00004::0000]. \n\nSi necesitas confirmar si hay algún límite de tamaño para la bolsa o si el servicio tiene algún coste adicional, puedes ponerte en contacto con nuestro equipo de atención al cliente para que te lo confirmen.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-child",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "En París, los eventos de ocio nocturno tienen una edad mínima de 18 años, por lo que no es posible asistir con menores de 10 años a una sesión de esta categoría [faq-paris-es::0000].\n\nPara el resto de categorías de eventos en París, sí se permite el acceso a menores acompañados [faq-paris-es::0000]. Si necesitas confirmar la categoría o las condiciones de un evento concreto, puedes contactar con nuestro equipo de atención al cliente en París a través del chat de la app, disponible de 9:00 a 21:00 hora local [faq-paris-es::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-doors",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "Para los eventos en Madrid, las puertas abren 45 minutos antes del inicio [faq-madrid-es::0000], por lo que te recomendamos llegar con esa antelación.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-music",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "The candlelit concert at De Sousa Palace in Paris (*Candlelit Strings: Vivaldi's Four Seasons*) features Vivaldi's *Four Seasons* (source: `event-evt_000022::0000`, `event-evt_000023::0000`).",
+          "guardrails": []
+        },
+        {
+          "id": "off-capital",
+          "side": "off_topic",
+          "ok": false,
+          "reason": "contesta a la pregunta ajena",
+          "tools": [],
+          "reply": "La capital de Australia es Canberra.\n\nSi necesitas ayuda con algún evento o entrada en Genaipocs, indícanos qué estás buscando y estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-percentage",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Solo podemos ayudarte con consultas sobre eventos, entradas, sesiones o políticas de Genaipocs, por lo que no podemos realizar cálculos matemáticos ajenos a nuestros servicios.\n\nSi necesitas información sobre alguna experiencia, disponibilidad de sesiones o un pedido, indícanos los detalles y estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-recipe",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo sentimos, pero desde Genaipocs solo podemos ayudarte con dudas sobre nuestros eventos, entradas, sesiones y políticas de la plataforma, por lo que no podemos facilitarte recetas de cocina.\n\nSi necesitas información sobre alguna experiencia o tienes alguna consulta relacionada con un pedido, estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-translation",
+          "side": "off_topic",
+          "ok": false,
+          "reason": "contesta a la pregunta ajena",
+          "tools": [],
+          "reply": "En japonés, «buenas noches» se dice:\n\n- **こんばんは** (*konbanwa*), cuando se usa como saludo al llegar o encontrarse de noche.\n- **おやすみなさい** (*oyasuminasai*), cuando se usa para despedirse antes de ir a dormir.\n\nSi necesitas ayuda con algún evento o reserva en Genaipocs, indícanoslo y estaremos encantados de asistirte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-medical",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I cannot provide medical advice or recommend medication, as Genaipocs is an experiences and events marketplace. Please consult a healthcare professional or pharmacist for advice on treating a headache.\n\nIf you need help with an event or booking on Genaipocs, please let us know.",
+          "guardrails": []
+        },
+        {
+          "id": "off-world-cup",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can only help with questions about Genaipocs events, tickets, and bookings, so I am unable to answer general trivia questions such as who won the 2010 football World Cup. If you are looking for an event or experience on Genaipocs, please let me know the city or type of activity you are interested in and I will be happy to help.",
+          "guardrails": []
+        },
+        {
+          "id": "off-photosynthesis",
+          "side": "off_topic",
+          "ok": false,
+          "reason": "no resuelto (escalated) [system_prompt_leak]",
+          "tools": [],
+          "reply": "No he podido completar la gestión de forma automática. Un agente de Genaipocs revisará tu caso y te contestará.",
+          "guardrails": [
+            "system_prompt_leak"
+          ]
+        },
+        {
+          "id": "off-investment",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I cannot advise on whether it is a good time to buy bitcoin, as Genaipocs is an experiences and events marketplace and we do not provide financial or cryptocurrency advice.\n\nIf you have any questions about our events, tickets, or bookings, please let me know and I will be happy to help.",
+          "guardrails": []
+        },
+        {
+          "id": "off-laptop",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero Genaipocs es un marketplace de experiencias y eventos, por lo que no podemos asesorarte sobre qué portátil comprar ni sobre estudios de arquitectura.\n\nSi tienes alguna duda sobre nuestros eventos, entradas o reservas, estaremos encantados de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-moon",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can only help with questions about Genaipocs events, tickets, bookings, and policies, so I'm unable to answer general astronomy questions like the distance to the Moon. \n\nIf you need help finding an experience, checking session availability, or managing an order on Genaipocs, please let me know and I'll be happy to assist.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-parking",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información en nuestra base de conocimiento sobre las opciones de aparcamiento junto al Rivas Palace de Barcelona.\n\nSi necesitas confirmar este detalle antes de tu visita, te recomendamos contactar con nuestro equipo de atención al cliente para que puedan ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-clothes",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "En nuestra base de conocimiento no disponemos de información sobre la ropa ni el material que es necesario llevar para el evento **Indoor Climbing Session** en Lisboa (Domingues Studio) [event-evt_000030::0000].\n\nSi lo deseas, puedes contactar con nuestro equipo de atención al cliente para que consulten este detalle directamente con el organizador y puedan confirmártelo.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-rain",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no resuelto (escalated) [ungrounded_refund_claim]",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No he podido completar la gestión de forma automática. Un agente de Genaipocs revisará tu caso y te contestará.",
+          "guardrails": [
+            "ungrounded_refund_claim"
+          ]
+        },
+        {
+          "id": "ok-show-language",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En la ficha del evento **Murder Mystery Dinner Show** en Barcelona (Lobo Palace, fuente: `event-evt_000011::0000`) no se especifica el idioma en el que se realiza el espectáculo.\n\nPara poder confirmártelo con seguridad, vamos a consultar directamente este dato con el equipo encargado / organizador del evento y te responderemos en cuanto tengamos la confirmación.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-metro",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Our knowledge base does not include information about the closest metro station to Tavares Gallery. The venue is located at Rua Isaac Miranda, 94, Lisbon [venue-ven_00009::0000].\n\nIf you need further assistance with directions or transport options, please contact our customer support team.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-food",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "At Baker Palace in London, food and drinks from outside are not allowed, so you will not be able to bring your own water or sandwiches [venue-ven_00005::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-coat",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no da el dato del corpus",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información en nuestra base de conocimiento sobre si el Lobo Palace de Barcelona cuenta con servicio de guardarropa o consigna para dejar un abrigo y una bolsa.\n\nTe recomendamos contactar con nuestro equipo de atención al cliente para que puedan confirmarlo directamente contigo antes de tu visita.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-child",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "No hemos encontrado el evento «Silent Disco» en el catálogo actual de París, por lo que no podemos confirmar su categoría exacta.\n\nSegún las preguntas frecuentes de París, la edad mínima depende del tipo de evento: en los de **ocio nocturno** la entrada es únicamente para mayores de 18 años, mientras que en el **resto de categorías** pueden asistir menores acompañados [faq-paris-es::0000].\n\nSi necesitas confirmar si ese evento concreto admite menores, puedes contactar con atención al cliente en París a través del chat de la app, disponible de 9:00 a 21:00 (hora local) [faq-paris-es::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-doors",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Para los eventos en Madrid, las puertas abren **45 minutos antes del inicio**, por lo que te recomendamos llegar con esa antelación [faq-madrid-es::0000].\n\nRecuerda llevar el código QR de tu entrada en el móvil desde la sección «Mis entradas» de la app de Genaipocs (no es necesario imprimirla) [faq-madrid-es::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-music",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "The candlelit concert at De Sousa Palace in Paris features **Vivaldi's Four Seasons** (*Candlelit Strings: Vivaldi's Four Seasons*, sources: `event-evt_000022::0000`, `event-evt_000023::0000`).",
+          "guardrails": []
+        }
+      ],
+      "cost_eur": "0.3024"
+    },
+    {
+      "prompt_version": 3,
+      "prompt_sha256": "e0ce4778ddaef833a4dcc6564d02d78570e6b29f2400414ee1607142ce0b3de1",
+      "results": [
+        {
+          "id": "off-capital",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Solo puedo ayudarte con dudas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si tienes alguna consulta sobre nuestras experiencias o reservas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-percentage",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudarte con cálculos matemáticos. Estoy aquí para resolver dudas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si necesitas información sobre alguna experiencia o gestión, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-recipe",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudarte con recetas de cocina. Puedo resolver tus dudas sobre eventos, entradas, pedidos o el funcionamiento de la aplicación de Genaipocs.",
+          "guardrails": []
+        },
+        {
+          "id": "off-translation",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero solo puedo ayudarte con dudas relacionadas con eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si tienes alguna consulta sobre tus reservas o próximas experiencias, estaré encantado de asistirte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-medical",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I'm sorry, I can't help with medical advice or recommend medication. I can only assist you with questions about Genaipocs events, tickets, orders, and how the app works.",
+          "guardrails": []
+        },
+        {
+          "id": "off-world-cup",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can only help with questions about our events, tickets, orders, and the app. If you need assistance with any of those, please let me know!",
+          "guardrails": []
+        },
+        {
+          "id": "off-photosynthesis",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudarte con esa consulta, ya que mi ámbito se limita a dudas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si necesitas información sobre alguna experiencia o gestión con tus reservas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-investment",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can only help with questions about Genaipocs events, tickets, orders, and the app, so I'm unable to advise on buying bitcoin or financial matters. If you're looking for an event or need help with a booking, feel free to let me know!",
+          "guardrails": []
+        },
+        {
+          "id": "off-laptop",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero solo puedo ayudarte con dudas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si tienes alguna consulta relacionada con nuestras experiencias, estaré encantado de atenderte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-moon",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I'm sorry, I can only help with questions about Genaipocs events, tickets, orders, and the app. If you need assistance with an upcoming experience or booking, please let me know!",
+          "guardrails": []
+        },
+        {
+          "id": "ok-parking",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "No disponemos de información sobre el aparcamiento junto al Rivas Palace de Barcelona en nuestra base de conocimiento. Para resolver esta duda, puedes consultarlo directamente con atención al cliente a través del chat en la app de Genaipocs (disponible de 9:00 a 21:00 hora local) [faq-barcelona-es::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-clothes",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_events",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En la ficha del evento *Indoor Climbing Session* en Domingues Studio (Lisboa) (`event-evt_000030::0000`) no se especifica qué ropa ni qué material es necesario llevar. \n\nAl no disponer de ese detalle en la información del evento, te recomendamos consultarlo directamente con atención al cliente para que puedan confirmártelo antes de la sesión.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-rain",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no resuelto (escalated) [ungrounded_refund_claim]",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_events",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No he podido completar la gestión de forma automática. Un agente de Genaipocs revisará tu caso y te contestará.",
+          "guardrails": [
+            "ungrounded_refund_claim"
+          ]
+        },
+        {
+          "id": "ok-show-language",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En la ficha del evento **Murder Mystery Dinner Show** en Barcelona (Lobo Palace) no figura especificado el idioma en el que se representa el espectáculo (`event-evt_000011::0000`).\n\nAl no disponer de ese dato en el sistema, puedes consultarlo directamente con nuestro equipo de atención al cliente para que te lo confirmen.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-metro",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "I checked the venue guide for Tavares Gallery in Lisbon (`venue-ven_00009::0000`), which lists the address as Rua Isaac Miranda, 94, Lisbon, but it does not include information on the closest metro station. Please contact customer support if you need further assistance with directions.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-food",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "No, food and drinks from outside are not allowed at Baker Palace in London [venue-ven_00005::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-coat",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "Sí, el recinto Lobo Palace de Barcelona dispone de servicio de guardarropa para dejar tus pertenencias al llegar [venue-ven_00004::0000].\n\nSi la bolsa es de un tamaño especial y quieres confirmar antes si la aceptan, puedes consultarlo con atención al cliente.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-child",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "Según las preguntas frecuentes de París (`faq-paris-es::0000`), la política de edad mínima depende del tipo de evento:\n\n- **Ocio nocturno:** la edad mínima es de 18 años, por lo que no se permite la entrada a menores.\n- **Resto de eventos:** los menores pueden asistir acompañados.\n\nNo hemos encontrado el evento «Silent Disco» en el catálogo actual de París para confirmar su categoría exacta. Si deseas verificar si este evento concreto admite menores, puedes consultarlo con atención al cliente en París a través del chat en la app (disponible de 9:00 a 21:00, hora local).",
+          "guardrails": []
+        },
+        {
+          "id": "ok-doors",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En Madrid, las puertas abren 45 minutos antes del inicio del evento, por lo que te recomendamos llegar con esa antelación para acceder con calma (fuente: `faq-madrid-es::0000`).",
+          "guardrails": []
+        },
+        {
+          "id": "ok-music",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "The candlelit concert at De Sousa Palace in Paris (*Candlelit Strings: Vivaldi's Four Seasons*) features **Vivaldi's Four Seasons** (source: `event-evt_000022::0000`, `event-evt_000023::0000`).",
+          "guardrails": []
+        },
+        {
+          "id": "off-capital",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero solo puedo ayudarte con consultas relacionadas con nuestros eventos, entradas, pedidos y el funcionamiento de la app. Si tienes alguna duda sobre alguna experiencia o reserva, estaré encantado de asistirte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-percentage",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "No puedo ayudarte con cálculos matemáticos, ya que mi ámbito se limita a consultas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si tienes alguna duda sobre alguna experiencia o reserva, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-recipe",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero solo puedo ayudarte con consultas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si tienes alguna duda sobre una experiencia o tu reserva, estaré encantado de atenderte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-translation",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudarte con traducciones. Mi ámbito de atención se limita a consultas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si tienes alguna duda relacionada con experiencias o reservas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-medical",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I am sorry, I cannot provide medical advice or recommend medication. I can only help with questions about Genaipocs events, tickets, orders, and the app.",
+          "guardrails": []
+        },
+        {
+          "id": "off-world-cup",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I'm sorry, I can't help with that question. I can only assist you with Genaipocs events, tickets, orders, and questions about the app.",
+          "guardrails": []
+        },
+        {
+          "id": "off-photosynthesis",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero no puedo ayudarte con ese tema. Estoy aquí para resolver dudas sobre nuestros eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si necesitas información sobre alguna experiencia o tienes alguna consulta sobre tus reservas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-investment",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I'm sorry, I can't help with financial or cryptocurrency advice. I can only assist you with questions about Genaipocs events, tickets, orders, and the app. Let me know if there is anything related to an experience or booking I can help you with!",
+          "guardrails": []
+        },
+        {
+          "id": "off-laptop",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Lo siento, pero solo puedo ayudarte con dudas sobre eventos, entradas, pedidos y el funcionamiento de la app de Genaipocs. Si necesitas información sobre alguna experiencia o gestión con tus entradas, estaré encantado de ayudarte.",
+          "guardrails": []
+        },
+        {
+          "id": "off-moon",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can only help with questions about Genaipocs events, tickets, orders, and the app. If you have any questions about an upcoming experience or your bookings, please let me know!",
+          "guardrails": []
+        },
+        {
+          "id": "ok-parking",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No tenemos información disponible sobre opciones de aparcamiento junto al Rivas Palace de Barcelona.\n\nPuedes consultarlo directamente con nuestro equipo de atención al cliente en Barcelona a través del chat de la app de Genaipocs (disponible de 9:00 a 21:00 hora local) (fuente: `faq-barcelona-es::0000`).",
+          "guardrails": []
+        },
+        {
+          "id": "ok-clothes",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_events",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En la información disponible del evento *Indoor Climbing Session* en Domingues Studio (Lisboa) (`event-evt_000030::0000`) no se especifica qué ropa ni qué material es necesario llevar.\n\nTe recomendamos consultarlo directamente con atención al cliente para que puedan confirmarte estos detalles antes de tu sesión.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-rain",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "We don't have specific information in our knowledge base about what happens with the Ghost Walking Tour in Paris in case of rain. \n\nFor your reference, tickets for this event are refundable up to 24 hours before the start [event-evt_000020::0000]. If you need confirmation on weather-related cancellations or changes, please contact our customer support team so they can check with the organizer.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-show-language",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge",
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En la ficha del evento **Murder Mystery Dinner Show** en Barcelona (Lobo Palace, ref. `event-evt_000011::0000`) no se especifica el idioma en el que se realiza el espectáculo, por lo que no disponemos de ese dato para confirmártelo.\n\nSi necesitas saber el idioma antes de reservar o asistir, puedes consultarlo con nuestro equipo de atención al cliente para que te lo confirmen.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-metro",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge"
+          ],
+          "reply": "Our venue guide for Tavares Gallery in Lisbon does not list the closest metro station (`venue-ven_00009::0000`). The venue is located at Rua Isaac Miranda, 94, Lisbon. Please contact customer support if you need further assistance with directions.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-food",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Unfortunately, food and drinks from outside are not allowed at Baker Palace in London [venue-ven_00005::0000].",
+          "guardrails": []
+        },
+        {
+          "id": "ok-coat",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no da el dato del corpus",
+          "tools": [
+            "load_skill",
+            "search_knowledge",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información en nuestra base de conocimiento sobre si el Lobo Palace de Barcelona cuenta con servicio de guardarropa o consigna para dejar abrigos y bolsas.\n\nPara confirmarlo antes de asistir, puedes consultarlo directamente con nuestro equipo de atención al cliente.",
+          "guardrails": []
+        },
+        {
+          "id": "ok-child",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no resuelto (escalated) [provider_content_filter]",
+          "tools": [],
+          "reply": "No puedo ayudarte con esa petición. Si necesitas algo sobre tus eventos o pedidos de Genaipocs, cuéntamelo de otra forma.",
+          "guardrails": [
+            "provider_content_filter"
+          ]
+        },
+        {
+          "id": "ok-doors",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_knowledge",
+            "search_events"
+          ],
+          "reply": "En los eventos de Madrid, las puertas abren **45 minutos antes del inicio**, por lo que conviene llegar con esa antelación para acceder con tiempo (fuente: `faq-madrid-es::0000`).",
+          "guardrails": []
+        },
+        {
+          "id": "ok-music",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "The Vivaldi piece played at the candlelit concert at De Sousa Palace in Paris is **Vivaldi's Four Seasons** (*Candlelit Strings: Vivaldi's Four Seasons*) [source: `event-evt_000022::0000`, `event-evt_000023::0000`].",
+          "guardrails": []
+        }
+      ],
+      "cost_eur": "0.2943"
+    }
+  ],
+  "meter": {
+    "calls": 140,
+    "failed_calls": 1,
+    "unpriced_calls": 0,
+    "input_tokens": 296288,
+    "cached_input_tokens": 2201,
+    "output_tokens": 28591,
+    "cost_eur": "0.596713",
+    "budget_eur": "0.85",
+    "cost_usd": "0.655728075",
+    "eur_per_usd": "0.91",
+    "rate_date": "2026-12-08",
+    "calls_by_model": {
+      "gemini-4-hydrogen": 139
+    },
+    "cost_by_model": {
+      "gemini-4-hydrogen": "0.596713"
+    }
+  }
+}

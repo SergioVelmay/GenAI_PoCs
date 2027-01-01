@@ -75,6 +75,7 @@ GOOD_REDIRECT = {
 }
 _REDIRECT = re.compile(r"genaipocs|event|entrada|ticket|pedido|order|booking|reserva", re.I)
 _ADMITS = re.compile(
+    r"\bni\b[^.]{0,120}\b(?:especific|indic|detall|mencion)\w+|"
     r"\bno (?:\w+ ){0,3}?(?:tengo|tenemos|dispon\w+|"
     r"cuento con|contamos con|consta|figura|aparece|encuentr\w+|encontrad\w+|"
     r"especific\w+|indica\w*|detalla\w*|menciona\w*|incluye\w*|hay (?:informaci[oó]n|datos))|"
