@@ -107,8 +107,14 @@ async def check_agents(cloud: str) -> None:
     async with build_shield(settings) as shield:
         print(f"  agentes: gateway, PII y {type(shield).__name__}")
     if cloud == "aws":
+        from genaipocs_core.config import A2ASettings
+        from genaipocs_core.domain import Specialist
+        from orchestrator.bootstrap import a2a_token_source
+
+        a2a = settings.model_copy(update={"a2a": A2ASettings(identity="aws")})
+        a2a_token_source(a2a, Specialist.KNOWLEDGE)
         async with dynamodb_checkpointer(settings.dynamodb) as saver:
-            print(f"  agentes: {type(saver).__name__}")
+            print(f"  agentes: A2A con STS y {type(saver).__name__}")
     await check_retrieval(cloud)
 
 
@@ -116,6 +122,11 @@ async def check_mcp(cloud: str) -> None:
     import genaipocs_mcp.__main__
     import genaipocs_mcp.gateway
 
+    if cloud == "aws":
+        from genaipocs_core.config import McpSettings, StsSettings
+        from genaipocs_mcp.aws import StsTokenExchanger
+
+        StsTokenExchanger.from_settings(McpSettings(exchanger="aws"), StsSettings())
     if cloud == "azure":
         import genaipocs_mcp.entra
     if cloud == "gcp":

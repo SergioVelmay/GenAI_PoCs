@@ -11,7 +11,9 @@ from pathlib import Path
 import httpx
 
 from booking_agent.guardrails import build_budget, build_pii_detector, build_shield
+from genaipocs_core.adapters.aws_sts import web_identity_token_fetcher
 from genaipocs_core.adapters.gcp_auth import google_id_token
+from genaipocs_core.adapters.id_token_source import cached_token_source
 from genaipocs_core.adapters.llm_factory import build_gateway, build_tracer
 from genaipocs_core.adapters.memory import InMemoryCheckpointStore, InMemoryPreferenceStore
 from genaipocs_core.adapters.online_eval_factory import build_agent_evaluator
@@ -143,12 +145,15 @@ async def running_agent_evaluator(
 
 
 def a2a_token_source(settings: Settings, specialist: Specialist) -> TokenSource:
-    """Token del orquestador para un especialista: dev (emisor local) o gcp (ID token)."""
+    """Token del orquestador para un especialista: dev (emisor local), gcp o aws (STS)."""
     config = settings.a2a
     audience = config.audience(specialist.value)
     if config.identity == "gcp":
         gcp = settings.gcp
         return google_id_token_source(audience, lambda aud: google_id_token(gcp, aud))
+    if config.identity == "aws":
+        fetch = web_identity_token_fetcher(settings.sts)
+        return cached_token_source(audience, lambda aud: fetch(aud, {}))
     issuer = DevTokenIssuer.load_or_create(Path(config.dev_private_key_file), issuer=config.issuer)
     return dev_token_source(issuer, config, specialist.value)
 
@@ -158,7 +163,7 @@ async def open_remote_specialists(
     settings: Settings, specialists: Iterable[Specialist]
 ) -> AsyncIterator[dict[Specialist, SpecialistAgent]]:
     """Clientes A2A con el token de servicio del orquestador (emisor de desarrollo en local, ID
-    token de Google con `A2A__IDENTITY=gcp`)."""
+    token de Google con `A2A__IDENTITY=gcp`, JWT de STS con `A2A__IDENTITY=aws`)."""
     config = settings.a2a
     remotes: dict[Specialist, SpecialistAgent] = {}
     async with AsyncExitStack() as stack:
