@@ -437,3 +437,39 @@ variable "sweeper_lambda_zip" {
   type        = string
   default     = null
 }
+
+variable "services_enabled" {
+  description = "Fase 13.7: edge y retrieval en ECS Fargate detrás de un balanceador (services.tf). Cobra por hora: solo en sesiones efímeras."
+  type        = bool
+  default     = false
+}
+
+variable "services_client_cidr" {
+  description = "Fase 13.7: IP pública de quien prueba con /32, la única que llega al balanceador. Se calcula al hacer el plan; sensitive para que no salga en él."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "edge_image" {
+  description = "Fase 13.7: imagen aws- del edge en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "retrieval_image" {
+  description = "Fase 13.7: imagen aws- del retrieval en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "collector_image" {
+  description = "Fase 13.7: collector de OpenTelemetry (contrib) que va como sidecar, por digest. El mismo que en GCP (15.4)."
+  type        = string
+  default     = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.collector_image))
+    error_message = "collector_image debe ir fijada por digest."
+  }
+}

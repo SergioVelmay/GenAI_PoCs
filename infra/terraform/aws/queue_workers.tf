@@ -9,8 +9,8 @@
 
 locals {
   queue_workers = var.queue_workers_enabled ? 1 : 0
-  # La VPC por defecto la usan los workers y el clúster MSK del log (3.P7).
-  default_vpc = var.queue_workers_enabled || var.event_log_enabled || var.vector_db_enabled ? 1 : 0
+  # La VPC por defecto la usan los workers, el clúster MSK del log (3.P7) y los servicios (13.7).
+  default_vpc = var.queue_workers_enabled || var.event_log_enabled || var.vector_db_enabled || var.services_enabled ? 1 : 0
 }
 
 resource "aws_sqs_queue" "support_emails_dlq" {

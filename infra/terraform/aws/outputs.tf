@@ -186,3 +186,13 @@ output "checkpoints_table_name" {
   description = "Valor para DYNAMODB__TABLE_NAME (checkpointer de LangGraph, 13.4)."
   value       = aws_dynamodb_table.checkpoints.name
 }
+
+output "services" {
+  description = "Servicios en ECS Fargate (13.7): URL del balanceador y datos de Cognito para las pruebas (null si services_enabled = false)."
+  value = var.services_enabled ? {
+    cluster       = aws_ecs_cluster.services[0].name
+    urls          = { for service, config in local.services : service => "http://${aws_lb.services[0].dns_name}:${config.listener_port}" }
+    user_pool_id  = aws_cognito_user_pool.services[0].id
+    app_client_id = aws_cognito_user_pool_client.services[0].id
+  } : null
+}
