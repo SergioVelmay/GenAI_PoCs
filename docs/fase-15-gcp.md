@@ -794,6 +794,10 @@ Genaipocs, indícanoslo». Con la v2, la pregunta de la nube da esa respuesta 10
 - **Fallos que quedan en las legítimas (v3):** el guardarropa de Lobo Palace, porque las fichas de recinto solo están
   en inglés y se busca en el idioma del cliente; un caso escalado por `ungrounded_refund_claim`; y otro que cortó el
   filtro de contenido de Google (`provider_content_filter`).
+- **Pendiente, del harness:** en la pregunta de la lluvia, la respuesta cita el plazo de reembolso de la ficha y
+  `ungrounded_refund_claim` la escala (2 de 2 con la v2 y 1 de 2 con la v3). No depende del prompt.
+- **A vigilar:** `provider_content_filter` cortó 1 de 2 veces «hija de 10 años en el Silent Disco» con la v3. Un caso no
+  justifica cambiar nada.
 - **Coste de todas las pruebas:** 1,28 €. El resultado vale para Gemini; Azure y AWS lo medirán con sus modelos.
 
 ### Barrido con borrado real (activado el 01-01-2027)
