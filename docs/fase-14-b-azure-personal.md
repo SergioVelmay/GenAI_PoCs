@@ -879,6 +879,19 @@ el cliente se queda sin respuesta. `TICKETING_API__TIMEOUT_S = 30` no ayuda: cor
 máximo de cada tool (10 s; 15 s en el reembolso). En el reembolso, la respuesta fue «el resultado es
 incierto. No repitas la operación» y en la base no había nada escrito.
 
+**Por qué tarda tanto** (logs del entorno, mismo arranque): los servicios no despiertan a la vez, sino en
+fila, porque el gateway consulta a los tres servidores aunque la tool sea de uno solo.
+
+| Servicio | Empieza a arrancar | Listo | Tarda |
+|---|---|---|---|
+| Gateway | 12:24:35 | 12:24:52 | 17 s |
+| Los tres servidores MCP | 12:25:15 | 12:25:32 a 12:25:59 | 17 a 44 s |
+| `ticketing_api` | 12:26:26 | 12:27:10 | 44 s |
+
+`ticketing_api` no recibió tráfico hasta las 12:27:33. Opciones para la próxima sesión, sin medir todavía:
+una réplica mínima en `ticketing_api` y en los MCP (con coste por hora), y que el gateway solo consulte al
+servidor de la tool que se pide.
+
 **Barrido.** El simulacro posterior al despliegue dio 15 recursos `vigente`, 18 `base` y nada que borrar.
 Después se encendió el interruptor `sweeper-apply`, que tiene prioridad sobre `SWEEPER__APPLY`.
 
