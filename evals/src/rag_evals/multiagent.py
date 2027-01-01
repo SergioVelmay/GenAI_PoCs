@@ -66,6 +66,7 @@ from orchestrator.specialists import build_approval_service, build_specialists
 from orchestrator.supervisor import SupervisorGraph
 from orchestrator.testing import CUSTOMER, NOW, ORDER, LocalWorld, local_world
 from rag_evals.metering import CostMeter
+from rag_evals.pacing import EvenRateLimiter, add_pace_argument, paced_settings
 from rag_evals.retrieval_eval import REPORTS_DIR, llm_cloud
 
 DATASET_PATH = Path(__file__).resolve().parents[2] / "datasets" / "multiagent-v1.jsonl"
@@ -578,7 +579,9 @@ def report_dir(mode: str, out: Path, provider: LLMProvider | None = None) -> Pat
     return out / llm_cloud(provider)
 
 
-def gateway(budget: Decimal) -> tuple[LLMPort, CostMeter]:
+def gateway(
+    budget: Decimal, *, requests_per_minute: int | None = None
+) -> tuple[LLMPort, CostMeter]:
     from genaipocs_core.adapters.llm_factory import build_gateway, build_tracer
     from genaipocs_core.config import Settings
 
@@ -586,7 +589,11 @@ def gateway(budget: Decimal) -> tuple[LLMPort, CostMeter]:
     meter = CostMeter(
         budget_eur=budget, rate=settings.costs.exchange_rate(), forward_to=build_tracer(settings)
     )
-    return build_gateway(settings, tracer=meter), meter
+    if requests_per_minute is None:
+        return build_gateway(settings, tracer=meter), meter
+    limiter = EvenRateLimiter(requests_per_minute)
+    paced = paced_settings(settings, requests_per_minute)
+    return build_gateway(paced, tracer=meter, limiter=limiter), meter
 
 
 def main() -> None:
@@ -597,12 +604,17 @@ def main() -> None:
     parser.add_argument("--check", action="store_true", help="Sale con 1 si algo falla")
     parser.add_argument("--mode", choices=["scripted", "llm"], default="scripted")
     parser.add_argument("--budget-eur", type=Decimal)
+    add_pace_argument(parser)
     args = parser.parse_args()
     if args.mode == "llm" and args.budget_eur is None:
         parser.error("--mode llm requiere --budget-eur (llamadas con coste)")
     for noisy in ("harness", "orchestrator", "genaipocs_core", "agent_framework", "google_adk"):
         logging.getLogger(noisy).setLevel(logging.CRITICAL)
-    llm, meter = gateway(args.budget_eur) if args.mode == "llm" else (None, None)
+    llm, meter = (
+        gateway(args.budget_eur, requests_per_minute=args.requests_per_minute)
+        if args.mode == "llm"
+        else (None, None)
+    )
     engines: list[Engine] = args.engine or list(ENGINES)
     report = asyncio.run(run_suite(engines, args.dataset, llm=llm, meter=meter))
     md_path = write_report(report, report_dir(args.mode, args.out))

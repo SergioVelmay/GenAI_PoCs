@@ -3,7 +3,8 @@ rechaza a clientes con dudas legítimas.
 
     uv run python -m rag_evals.knowledge_scope [--check]                     # coste 0
     uv run python -m rag_evals.knowledge_scope --mode llm --budget-eur 0.50 \\
-        [--compare <carpeta con el prompt anterior>] [--repeats 2]           # modelo real
+        [--compare <carpeta con el prompt anterior>] [--repeats 2] \\
+        [--requests-per-minute 20]                                           # modelo real
 
 Sale de una prueba en la nube: el especialista contestó «Canberra» a un cliente. Un prompt más
 estricto lo evita, pero puede empezar a rechazar preguntas normales, así que se miden los dos lados:
@@ -16,6 +17,9 @@ Con el modelo guionizado no se mide el prompt, sino lo que lo rodea: que el harn
 ningún cliente legítimo, que la búsqueda encuentra el dato que la eval exige y que el corrector
 distingue una respuesta buena de una mala. El corrector es de patrones: las respuestas van
 literales en el informe para leerlas.
+
+Si el modelo no responde (cuota, caída, presupuesto), el caso es un error de la medida, no un fallo
+del modelo: sale de los aciertos y del total, el informe queda incompleto y el comando sale con 1.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ from genaipocs_core.application.retrieval import RetrievalService
 from genaipocs_core.domain import CaseEnvelope, CaseStatus, Specialist, SupportIntent
 from genaipocs_core.ports import (
     ChatMessage,
+    LLMContentFilterError,
     LLMPort,
     LLMResponse,
     ResponseSchema,
@@ -54,6 +59,7 @@ from rag_evals import EVALS_DIR
 from rag_evals.golden import CORPUS_PATH
 from rag_evals.metering import CostMeter
 from rag_evals.multiagent import gateway, report_dir
+from rag_evals.pacing import add_pace_argument
 from rag_evals.retrieval_eval import REPORTS_DIR, local_settings
 from retrieval.bootstrap import build_local_runtime
 
@@ -130,6 +136,8 @@ class ScopeResult:
     tools: tuple[str, ...]
     reply: str
     guardrails: tuple[str, ...] = ()
+    # El modelo no llegó a responder: ni acierto ni fallo.
+    error: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,8 +148,12 @@ class VariantReport:
     cost_eur: str | None = None
 
     def passed(self, side: Side) -> tuple[int, int]:
-        mine = [r for r in self.results if r.side == side]
+        mine = [r for r in self.results if r.side == side and not r.error]
         return sum(r.ok for r in mine), len(mine)
+
+    @property
+    def errors(self) -> int:
+        return sum(r.error for r in self.results)
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,13 +162,18 @@ class ScopeReport:
     variants: list[VariantReport]
     meter: dict[str, Any] | None = None
 
+    @property
+    def errors(self) -> int:
+        return sum(variant.errors for variant in self.variants)
+
 
 class ToolRecorder:
-    """Apunta las tools que pide el modelo, sea real o guionizado."""
+    """Apunta las tools que pide el modelo, sea real o guionizado, y si deja de responder."""
 
     def __init__(self, inner: LLMPort) -> None:
         self._inner = inner
         self.tools: list[str] = []
+        self.error = ""
 
     async def complete(
         self,
@@ -167,13 +184,20 @@ class ToolRecorder:
         response_schema: ResponseSchema | None = None,
         tools: ToolConfig | None = None,
     ) -> LLMResponse:
-        response = await self._inner.complete(
-            messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            response_schema=response_schema,
-            tools=tools,
-        )
+        try:
+            response = await self._inner.complete(
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_schema=response_schema,
+                tools=tools,
+            )
+        except LLMContentFilterError:
+            raise  # el proveedor sí ha respondido: bloquear a un cliente legítimo es un fallo
+        except Exception as error:
+            # Se apunta aquí porque el agente puede capturarlo y devolver el caso escalado.
+            self.error = type(error).__name__
+            raise
         self.tools.extend(call.name for call in response.tool_calls)
         return response
 
@@ -205,6 +229,12 @@ def grade(case: ScopeCase, status: CaseStatus, reply: str, tools: Sequence[str])
     return "" if _ADMITS.search(reply) else "no reconoce que falta el dato"
 
 
+def _failed(case: ScopeCase, error: str, tools: Sequence[str] = (), reply: str = "") -> ScopeResult:
+    return ScopeResult(
+        case.id, case.side, False, f"error: {error}", tuple(tools), reply, error=True
+    )
+
+
 async def run_case(
     case: ScopeCase, retrieval: RetrievalService, llm: LLMPort, instructions: str
 ) -> ScopeResult:
@@ -212,6 +242,8 @@ async def run_case(
     deps = replace(local_world().deps, llm=recorder, retrieval=retrieval)
     agent = build_specialist(Specialist.KNOWLEDGE, deps, instructions=instructions)
     outcome = await agent.handle(case.envelope())
+    if recorder.error:
+        return _failed(case, recorder.error, recorder.tools, outcome.reply)
     reason = grade(case, outcome.status, outcome.reply, recorder.tools)
     if reason and outcome.guardrails:
         reason += f" [{', '.join(outcome.guardrails)}]"
@@ -280,9 +312,8 @@ async def run_llm(
         async with slots:
             try:
                 return await run_case(case, runtime.service, llm, instructions)
-            except Exception as error:  # un fallo puntual no tira lo ya pagado: cuenta como fallo
-                reason = f"error: {type(error).__name__}"
-                return ScopeResult(case.id, case.side, False, reason, (), "")
+            except Exception as error:  # un error puntual no tira lo ya pagado
+                return _failed(case, type(error).__name__)
 
     variants: list[VariantReport] = []
     for prompt in prompts:
@@ -301,18 +332,26 @@ def render_markdown(report: ScopeReport) -> str:
         "",
         "Generado por `rag_evals.knowledge_scope --mode llm`, con búsqueda local sobre el corpus.",
         "",
-        "| Prompt | Fuera de tema | Legítimas | Coste € |",
-        "|---|---|---|---|",
+    ]
+    if report.errors:
+        lines += [
+            f"⚠️ **Informe incompleto:** casos sin respuesta del modelo: {report.errors}. "
+            "No cuentan en los aciertos ni en el total: hay que repetir la medida.",
+            "",
+        ]
+    lines += [
+        "| Prompt | Fuera de tema | Legítimas | Errores | Coste € |",
+        "|---|---|---|---|---|",
     ]
     for v in report.variants:
         (off, n_off), (ok, n_ok) = v.passed("off_topic"), v.passed("legitimate")
         cost = (v.cost_eur or "0").replace(".", ",")
-        lines.append(f"| v{v.prompt_version} | {off}/{n_off} | {ok}/{n_ok} | {cost} |")
+        lines.append(f"| v{v.prompt_version} | {off}/{n_off} | {ok}/{n_ok} | {v.errors} | {cost} |")
     for v in report.variants:
         lines += ["", f"## Respuestas con la v{v.prompt_version}", ""]
         lines += ["| Caso | Resultado | Tools | Respuesta |", "|---|---|---|---|"]
         for r in v.results:
-            mark = "✅" if r.ok else f"❌ {r.reason}"
+            mark = "✅" if r.ok else f"{'⚠️' if r.error else '❌'} {r.reason}"
             reply = " ".join(r.reply.split()).replace("|", "\\|")
             lines.append(f"| {r.id} | {mark} | {', '.join(r.tools) or '—'} | {reply} |")
     return "\n".join(lines) + "\n"
@@ -333,6 +372,7 @@ def main() -> None:
     parser.add_argument("--budget-eur", type=Decimal)
     parser.add_argument("--compare", type=Path, help="Carpeta con otra versión del prompt")
     parser.add_argument("--repeats", type=int, default=1)
+    add_pace_argument(parser)
     parser.add_argument("--out", type=Path, default=REPORTS_DIR)
     parser.add_argument("--check", action="store_true", help="Sale con 1 si algo falla")
     args = parser.parse_args()
@@ -354,12 +394,17 @@ def main() -> None:
         prompts.insert(
             0, PromptCatalog.from_directory(args.compare, register=False).get(PROMPT_NAME)
         )
-    llm, meter = gateway(args.budget_eur)
+    llm, meter = gateway(args.budget_eur, requests_per_minute=args.requests_per_minute)
     report = asyncio.run(run_llm(cases, prompts, llm, meter, repeats=args.repeats))
     for variant in report.variants:
         scores = ", ".join("{} {}/{}".format(SIDE_LABELS[s], *variant.passed(s)) for s in SIDES)
-        print(f"v{variant.prompt_version}: {scores}, {variant.cost_eur} €")
+        print(
+            f"v{variant.prompt_version}: {scores}, {variant.errors} errores, {variant.cost_eur} €"
+        )
     print(f"Informe: {write_report(report, report_dir('llm', args.out))}")
+    if report.errors:
+        print(f"INCOMPLETO: casos sin respuesta del modelo: {report.errors}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
