@@ -194,7 +194,7 @@ services:
   # Por defecto arranca con --host=localhost: escucha en el loopback del contenedor y el puerto
   # publicado no llega (comprobado en la 0.G3). Con --host-port=0.0.0.0 escucha en todas.
   pubsub:
-    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.1-emulators
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.2-emulators
     profiles: [pubsub]
     restart: unless-stopped
     command: >-
@@ -518,7 +518,7 @@ services:
       - "127.0.0.1:9095:9090"
 
   grafana:
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     profiles: [telemetry]
     restart: unless-stopped
     environment:
