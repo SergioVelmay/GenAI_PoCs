@@ -762,12 +762,29 @@ Lo que hemos aprendido:
 
 - ❌ **El agente se llamaba a sí mismo.** Sin `TICKETING_API__BASE_URL`, la dirección por defecto es
   `127.0.0.1:8000`: en Cloud Run, el propio contenedor, que respondía 401. El agente veía un fallo
-  interno, no «no disponible». Arreglado en `a2a.tf` y pendiente de aplicar. En local no se veía porque
-  ahí cada servicio usa un puerto distinto.
-- **El SDK de A2A llena las trazas:** unos 50 spans vacíos por caso frente a 8–13 útiles. Se apaga con
+  interno, no «no disponible». En local no se veía porque ahí cada servicio usa un puerto distinto.
+  - **El primer arreglo no funcionó:** la variable vacía cuenta como no definida
+    (`env_ignore_empty`) y el 401 seguía ahí. Lo mostró repetir el caso tras el `apply`, no el test del plan.
+  - **El segundo** apunta a `http://127.0.0.1:9`, que rechaza la conexión. En local, la tool responde «El
+    servicio de ticketing no está disponible ahora.». Pendiente de aplicar.
+- **El SDK de A2A llena las trazas:** unos 50 spans vacíos por caso; el mismo caso pasó de 63 a 14. Apagados el 01-01-2027 con
   `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false`, sin perder los de la aplicación (28 tests en verde).
 - ⚠️ **Responde fuera de tema.** El prompt no lo prohíbe y afecta a las tres nubes: por decidir si se
   acota en el prompt (versión nueva y evals) o con un guardrail.
+
+### Barrido con borrado real (activado el 01-01-2027)
+
+Decisión de Sergio para las tres nubes. Inventario antes de activarlo: 84 recursos `base`, ninguno
+efímero y 210 sin etiqueta, que no toca. Primera pasada, 11:36 UTC, literal del log:
+
+```text
+sweeper: {"apply": true, "apply_source": "env", "budget_exceeded": false, "spend_ratio": 0.0555, "reasons": {"base": 85}, "to_delete": [], "deleted": [], "refused": {}}
+```
+
+- Borra solo lo etiquetado `layer = ephemeral`: caducado, sin fecha o con el gasto al 90 % del presupuesto de la
+  fase. Su rol solo permite buscar y borrar los tipos conocidos.
+- ⚠️ Antes de desplegar algo efímero, poner `ephemeral_expires_on` con una hora UTC: sin fecha cae en
+  la siguiente pasada. Destruirlo a mano al terminar sigue siendo obligatorio.
 
 ### Qué queda encendido (27-12-2026, pausa)
 
