@@ -90,3 +90,30 @@ def test_empty_plan(summary: ModuleType) -> None:
     assert outputs["changes"] == "0"
     assert outputs["destroys"] == "0"
     assert "Sin cambios" in markdown
+
+
+def _member(email: str) -> dict[str, Any]:
+    address = f'google_service_account_iam_member.app_impersonation["user:{email}"]'
+    return {"resource_changes": [_change(address, "create")]}
+
+
+def test_emails_are_hidden_but_still_count_for_the_digest(summary: ModuleType) -> None:
+    """15.5: una clave de `for_each` puede ser un correo; cambiar de persona es otro plan."""
+    one, markdown = summary.summarize(summary.changed_resources(_member("ana@example.com")), "t")
+    other, _ = summary.summarize(summary.changed_resources(_member("eva@example.com")), "t")
+
+    assert "ana@example.com" not in markdown
+    assert 'app_impersonation["user:<correo>"]' in markdown
+    assert one["digest"] != other["digest"]
+
+
+def test_aws_output_is_unchanged_and_gcp_names_its_module(summary: ModuleType) -> None:
+    rows = summary.changed_resources(PLAN)
+    outputs, markdown = summary.summarize(rows, "PR #1")
+    gcp_outputs, gcp_markdown = summary.summarize(rows, "main", "infra/terraform/gcp")
+
+    assert markdown.startswith("### terraform plan de `infra/terraform/aws` (PR #1)\n")
+    # Huella de este plan con el script anterior a la 15.5.
+    assert outputs["digest"] == "d9ac1aba32430819a45f98c14401d8269a72b0b22325df2afcb073f457c13321"
+    assert gcp_markdown.startswith("### terraform plan de `infra/terraform/gcp` (main)\n")
+    assert gcp_outputs == outputs
