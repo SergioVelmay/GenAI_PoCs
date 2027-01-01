@@ -392,6 +392,18 @@ jobs:
             done
           done
 
+      # Las mismas dependencias que el Dockerfile, sin los SDK de las otras nubes: un import cruzado
+      # falla aquí y no al arrancar el contenedor desplegado (13.7).
+      - name: Arranque con solo el SDK de cada nube (sin red ni credenciales)
+        run: |
+          set -euo pipefail
+          for svc in edge-api retrieval mcp-servers orchestrator ticketing-api; do
+            for cloud in azure aws gcp; do
+              uv run --isolated --no-dev --no-editable --package "$svc" --extra "$cloud" \
+                python scripts/check_cloud_variant.py "$svc" "$cloud"
+            done
+          done
+
   terraform:
     runs-on: ubuntu-26.04
     strategy:
