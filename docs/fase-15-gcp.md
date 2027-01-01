@@ -774,6 +774,21 @@ Lo que hemos aprendido:
 - ⚠️ **Responde fuera de tema.** El prompt no lo prohíbe y afecta a las tres nubes: por decidir si se
   acota en el prompt (versión nueva y evals) o con un guardrail.
 
+### Respuestas fuera de tema (medido el 01-01-2027, PR #83)
+
+Con `gemini-4-hydrogen`, 20 preguntas × 2 y búsqueda local sobre el corpus; 0,60 € en total.
+
+| Prompt | Fuera de tema | Legítimas | Coste € |
+|---|---|---|---|
+| v2 (desplegado) | ✅ 20/20 | ⚠️ 17/20 | 0,30 |
+| v3, primer borrador | ❌ 17/20 | ⚠️ 17/20 | 0,30 |
+
+- **El fallo de «Canberra» es intermitente:** 1 de 1 en la nube y 0 de 20 aquí, con la v2 en los dos casos.
+- **El borrador de la v3 empeoraba:** no contestaba a lo ajeno, pero 3 respuestas copiaban 8 palabras seguidas
+  del prompt y el harness escaló el caso por `system_prompt_leak`. Regla reescrita, sin medir todavía.
+- **Las fichas de recinto solo están en inglés** y la skill pide buscar en el idioma del cliente: el
+  guardarropa de Lobo Palace no apareció en ninguno de los 4 intentos. Pendiente, es código común.
+
 ### Barrido con borrado real (activado el 01-01-2027)
 
 Decisión de Sergio para las tres nubes. Inventario antes de activarlo: 84 recursos `base`, ninguno
