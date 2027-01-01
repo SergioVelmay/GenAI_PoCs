@@ -21,7 +21,8 @@ from genaipocs_core.adapters.azure_search import (
     odata_filter,
     to_document,
 )
-from genaipocs_core.adapters.cloud_embeddings import AzureOpenAIEmbedding, BedrockTitanEmbedding
+from genaipocs_core.adapters.bedrock_embeddings import BedrockTitanEmbedding
+from genaipocs_core.adapters.cloud_embeddings import AzureOpenAIEmbedding
 from genaipocs_core.adapters.s3_vectors import S3VectorsRetrieval, S3VectorStore, s3_filter
 from genaipocs_core.application.retrieval import RetrievalUnavailableError
 from genaipocs_core.domain.retrieval import AccessScope
