@@ -890,7 +890,7 @@ porque cada uno arranca cuando le llama el anterior. Los tres servidores MCP, en
 
 `ticketing_api` no recibió tráfico hasta las 12:27:33.
 
-**Qué hacer.** Calculado, sin medir todavía:
+**Qué hacer.** Calculado antes de medirlo (el resultado, más abajo):
 
 | Opción | Efecto | Coste | |
 |---|---|---|---|
@@ -911,10 +911,37 @@ entorno ni PostgreSQL:
 - **Concesión gratuita:** 180.000 vCPU-segundos y 360.000 GiB-segundos al mes por suscripción. Estas
   cinco réplicas la agotan en 13,3 h, y la comparten con los demás servicios.
 - **Reposo:** exige menos de 0,01 vCPU, menos de 1.000 bytes por segundo y ninguna petición. El collector
-  podría superarlo; por eso se da también el máximo, y el valor real se medirá en el próximo despliegue.
+  podría superarlo; por eso se da también el máximo.
 - **En producción** no hace falta: con tráfico continuo las réplicas ya están encendidas.
 
-**Barrido.** El simulacro posterior al despliegue dio 15 recursos `vigente`, 18 `base` y nada que borrar.
+**Resultado con las réplicas encendidas** (segundo despliegue del mismo día, `mcp_min_replicas = 1` y las
+imágenes con la PR #86):
+
+| `list_my_orders` | Antes (todo a cero) | Ahora (una réplica encendida) | |
+|---|---|---|---|
+| Primera llamada tras desplegar | 121,5 s y error | 7,7 s, correcta | ✅ |
+| Primera respuesta válida | 180,6 s, al séptimo intento | 7,7 s, al primero | ✅ |
+| Primera llamada tras 10 min sin tráfico | Arranque en frío entero | 1,3 s | ✅ |
+| En caliente, p50 (12 llamadas) | 672 ms | 560 ms | ✅ |
+
+| Consumo por réplica en reposo (8 min, 5 servicios) | Medido | Límite de la tarifa de reposo | |
+|---|---|---|---|
+| vCPU, media por servicio | 0,0050 a 0,0057 (pico 0,0066) | 0,01 | ✅ |
+| Red recibida | 213 a 258 B/s | 1.000 B/s | ✅ |
+| Peticiones | 0 | 0 | ✅ |
+
+- **Coste:** los cinco cumplieron las condiciones de reposo los 8 minutos, también con el collector. El
+  cálculo que vale es el de 0,11 €/h; falta verlo en la factura.
+- **PR #86 en la nube:** tras los 10 minutos, con la lista del gateway caducada, `list_my_orders` solo
+  contactó con el servidor de tickets.
+- **Accesos y reembolsos:** repetidos con las imágenes nuevas, con los mismos resultados.
+- **Qué pasó en el despliegue:** el `apply` acabó en error por una regla del cortafuegos de PostgreSQL
+  (la de casa): `ServerIsBusy`. Terraform lanzaba varias operaciones a la vez sobre el servidor; ahora van
+  encadenadas. No se repitió el `apply`, porque esa regla no hacía falta para la prueba.
+
+**Decisión:** 0 por defecto, y 1 mientras se prueba o se enseña.
+
+**Barrido.** El simulacro posterior al primer despliegue dio 15 recursos `vigente`, 18 `base` y nada que borrar.
 Después se encendió el interruptor `sweeper-apply`, que tiene prioridad sobre `SWEEPER__APPLY`.
 
 **Limpieza.**
@@ -1029,8 +1056,7 @@ comprobado, así que los `plan` los siguen contando a precio de tarifa.
 
 ## 5. Pendiente con coste
 
-Medir la 14 B.8b con `mcp_min_replicas = 1`: primera llamada, y si las réplicas se cobran en reposo.
-Por decidir: quitar `cosmos_full_text_preview`
+Comprobar en la factura de enero la tarifa de reposo de las réplicas de la 14 B.8b. Por decidir: quitar `cosmos_full_text_preview`
 en la suscripción personal (el `plan` lo propone siempre y el full-text en español funciona sin ella).
 Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
