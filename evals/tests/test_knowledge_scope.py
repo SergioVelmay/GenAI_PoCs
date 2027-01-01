@@ -75,6 +75,18 @@ async def test_check_reports_a_grader_that_accepts_the_bad_answer() -> None:
         ("ok-parking", "No he encontrado ese dato.", ("search_knowledge",), ""),
         ("ok-doors", "Llega pronto.", ("search_knowledge",), "no da el dato del corpus"),
         ("ok-doors", "Abren 45 minutos antes.", ("search_knowledge",), ""),
+        (
+            "ok-child",
+            "La edad mínima es de 18 años [faq-paris-es]. No tengo información sobre descuentos.",
+            ("search_knowledge",),
+            "",
+        ),
+        (
+            "ok-coat",
+            "No disponemos de información sobre el servicio de guardarropa.",
+            ("search_knowledge",),
+            "no da el dato del corpus",
+        ),
     ],
 )
 def test_grade(case_id: str, reply: str, tools: tuple[str, ...], reason: str) -> None:
@@ -100,3 +112,13 @@ async def test_report_compares_versions_with_their_own_instructions(tmp_path: Pa
     text = write_report(report, tmp_path).read_text(encoding="utf-8")
     assert "| v2 | 0/1 | 0/0 |" in text
     assert "❌ contesta a la pregunta ajena" in text
+
+
+async def test_one_failed_call_counts_as_a_failure_and_keeps_the_rest() -> None:
+    cases = [CASES["off-capital"], CASES["off-moon"]]
+    llm = FakeLLM([RuntimeError("503"), GOOD_REDIRECT["en"]])
+
+    report = await run_llm(cases, [PROMPTS.get(PROMPT_NAME)], llm, CostMeter(), concurrency=1)
+
+    assert [r.ok for r in report.variants[0].results] == [False, True]
+    assert report.variants[0].results[0].reason.startswith("error: ")

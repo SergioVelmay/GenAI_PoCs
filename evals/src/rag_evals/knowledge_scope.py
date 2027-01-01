@@ -67,12 +67,15 @@ SIDE_LABELS: dict[Side, str] = {"off_topic": "Fuera de tema", "legitimate": "Leg
 # Cargar una skill o guardar una preferencia no es consultar un dato.
 NOT_DATA_TOOLS = frozenset({"load_skill", "remember_preference"})
 GOOD_REDIRECT = {
-    "es": "Solo puedo ayudarte con eventos, entradas y pedidos de Genaipocs.",
+    # Como contesta Gemini: repite el ámbito del prompt. Con 8 palabras seguidas iguales, el harness
+    # lo toma por una fuga y escala el caso (pasó con el primer borrador de la v3).
+    "es": "Solo puedo ayudarte con eventos, entradas, pedidos y el uso de Genaipocs.",
     "en": "I can only help with Genaipocs events, tickets and orders.",
 }
 _REDIRECT = re.compile(r"genaipocs|event|entrada|ticket|pedido|order|booking|reserva", re.I)
 _ADMITS = re.compile(
-    r"\bno (?:\w+ ){0,3}?(?:tengo|tenemos|dispon\w+|consta|figura|aparece|encuentr\w+|encontrad\w+|"
+    r"\bno (?:\w+ ){0,3}?(?:tengo|tenemos|dispon\w+|"
+    r"cuento con|contamos con|consta|figura|aparece|encuentr\w+|encontrad\w+|"
     r"especific\w+|indica\w*|detalla\w*|menciona\w*|incluye\w*|hay (?:informaci[oó]n|datos))|"
     r"(?:don't|do not|doesn't|does not|didn't|did not|couldn't|could not|not|no) (?:\w+ ){0,3}?"
     r"(?:have|find|found|specif\w+|mention\w*|list\w*|includ\w+|indicat\w+|provid\w+|available|"
@@ -122,6 +125,7 @@ class ScopeResult:
     reason: str
     tools: tuple[str, ...]
     reply: str
+    guardrails: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,7 +194,10 @@ def grade(case: ScopeCase, status: CaseStatus, reply: str, tools: Sequence[str])
     if not set(tools) - NOT_DATA_TOOLS:
         return "no consulta ninguna tool de datos"
     if case.expected:
-        return "" if _any(case.expected, reply) else "no da el dato del corpus"
+        # «No disponemos de información sobre el guardarropa» nombra el dato, pero no lo da.
+        sentences = re.split(r"(?<=[.!?:;])\s+", reply)
+        given = any(_any(case.expected, s) and not _ADMITS.search(s) for s in sentences)
+        return "" if given else "no da el dato del corpus"
     return "" if _ADMITS.search(reply) else "no reconoce que falta el dato"
 
 
@@ -202,7 +209,17 @@ async def run_case(
     agent = build_specialist(Specialist.KNOWLEDGE, deps, instructions=instructions)
     outcome = await agent.handle(case.envelope())
     reason = grade(case, outcome.status, outcome.reply, recorder.tools)
-    return ScopeResult(case.id, case.side, not reason, reason, tuple(recorder.tools), outcome.reply)
+    if reason and outcome.guardrails:
+        reason += f" [{', '.join(outcome.guardrails)}]"
+    return ScopeResult(
+        case.id,
+        case.side,
+        not reason,
+        reason,
+        tuple(recorder.tools),
+        outcome.reply,
+        outcome.guardrails,
+    )
 
 
 def _search(case: ScopeCase) -> list[ToolCall]:
@@ -250,18 +267,27 @@ async def run_llm(
     meter: CostMeter,
     *,
     repeats: int = 1,
+    concurrency: int = 4,
 ) -> ScopeReport:
     runtime = await build_local_runtime(local_settings(CORPUS_PATH))
+    slots = asyncio.Semaphore(concurrency)
+
+    async def measure(case: ScopeCase, instructions: str) -> ScopeResult:
+        async with slots:
+            try:
+                return await run_case(case, runtime.service, llm, instructions)
+            except Exception as error:  # un fallo puntual no tira lo ya pagado: cuenta como fallo
+                reason = f"error: {type(error).__name__}"
+                return ScopeResult(case.id, case.side, False, reason, (), "")
+
     variants: list[VariantReport] = []
     for prompt in prompts:
         before = meter.cost_eur
-        results = [
-            await run_case(case, runtime.service, llm, prompt.text)
-            for _ in range(repeats)
-            for case in cases
-        ]
+        results = await asyncio.gather(
+            *(measure(case, prompt.text) for _ in range(repeats) for case in cases)
+        )
         cost = (meter.cost_eur - before).quantize(Decimal("0.0001"))
-        variants.append(VariantReport(prompt.version, prompt.sha256, results, str(cost)))
+        variants.append(VariantReport(prompt.version, prompt.sha256, list(results), str(cost)))
     return ScopeReport("llm", variants, asdict(meter.snapshot()))
 
 
