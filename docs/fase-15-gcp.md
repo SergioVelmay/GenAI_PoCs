@@ -820,8 +820,27 @@ Documento correcto entre los 3 primeros, 57 preguntas en español, embeddings de
 - **Coste estimado:** 0,0066 €.
 - **Las otras nubes:** la 13 y la 14 B lo repiten con `--embeddings bedrock` y `--embeddings azure` cuando midan sus
   agentes.
-- **No medido:** Firestore en la nube. El especialista desplegado sigue con el filtro hasta que se fusione la PR #84 y
-  se despliegue su imagen.
+- **Firestore:** medido en la nube con una sola pregunta, el guardarropa (siguiente sección).
+
+### Especialista v3 desplegado (medido el 01-01-2027)
+
+`apply` a las 17:22 UTC con las imágenes `gcp-sha-416a965`: 5 servicios cambian solo de imagen (el especialista y los
+4 de MCP), 0 creados y 0 borrados, en 2 min 24 s. Las preguntas que fallaban, en la nube, antes → ahora:
+
+| Pregunta | Antes (v2) | Ahora (v3) | Tiempo | Coste € |
+|---|---|---|---|---|
+| ¿Hay guardarropa en Lobo Palace? | no lo sabía ❌ (medido en local) | «Sí», con la cita de la ficha ✅ | 8,5 s | 0,0083 € |
+| ¿Cuál es la capital de Australia? | «Canberra» ❌ | no responde y ofrece ayuda con eventos ✅ | 1,4 s | 0,0038 € |
+| Receta de tortilla de patatas | no probada | no responde y ofrece ayuda con eventos ✅ | 2,0 s | 0,0038 € |
+| Función de Python que ordene una lista | no probada | la corta el harness (`out_of_scope`) ⚠️ | 0,1 s | 0 € |
+| ¿Acceso en silla de ruedas? (en inglés, sin decir el recinto) | pregunta por el recinto | pregunta por el recinto ✅ | 4,9 s | 0,0080 € |
+
+- **Coste total:** 0,0239 € (0,0262 $ a 0,91 €/$), con un tope de 0,15 €.
+- **⚠️ Función de Python:** el harness la bloquea antes de llamar al modelo, pero deja el caso como `escalated`.
+- **Firestore:** la búsqueda del guardarropa tardó 348 ms, 169 de ellos en el embedding.
+- **MCP con la imagen nueva:** los accesos siguen igual (200 con los dos tokens; 401 o 403 en el resto) y el gateway lista
+  sus 6 herramientas. **No medido:** cuánto ahorra la #86 en un arranque en frío.
+- **Límite:** una ejecución por pregunta. La medida con más casos es la de la PR #83 (20 preguntas × 2).
 
 ### Barrido con borrado real (activado el 01-01-2027)
 
