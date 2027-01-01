@@ -11,6 +11,10 @@ daba "Unknown tool", como si no existiera. Aquí se corrigen las dos cosas:
 - `AvailabilityMiddleware` responde con el mismo error tipado que los servidores: `unavailable`,
   reintentable solo en lecturas (una escritura cortada a medias pudo llegar a hacerse).
 
+Además, llamar a una tool solo contacta con su servidor (14 B.8b). FastMCP la busca en todos los
+proveedores, así que con la caché vacía una consulta de pedidos despertaba también a catálogo y a
+reembolsos, pedía un token para cada uno y esperaba al más lento. La política ya dice de quién es.
+
 La lista incompleta no lleva aviso para el cliente: `on_list_tools` solo devuelve las tools, y
 añadir `_meta` a la respuesta obligaría a tocar el interior de FastMCP.
 """
@@ -30,6 +34,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers.proxy import ProxyProvider
 from fastmcp.tools.base import Tool as MCPTool
 from fastmcp.tools.base import ToolResult
+from fastmcp.utilities.versions import VersionSpec
 from mcp.shared.exceptions import MCPError
 
 from genaipocs_core.application.tools import ToolError, ToolExecutor
@@ -68,11 +73,19 @@ def _report(server: str, operation: str, error: BaseException) -> None:
 
 
 class MonitoredProxy(ProxyProvider):
-    """`ProxyProvider` que avisa cuando su servidor no se puede listar."""
+    """`ProxyProvider` que avisa cuando su servidor no se puede listar y que no lo contacta por
+    una tool que la política asigna a otro."""
 
-    def __init__(self, server: str, client_factory: Any) -> None:
+    def __init__(self, server: str, client_factory: Any, policies: PolicySet | None = None) -> None:
         super().__init__(client_factory)
         self._server = server
+        tools = policies.tools.values() if policies is not None else ()
+        self._foreign_tools = frozenset(p.tool for p in tools if p.server != server)
+
+    async def _get_tool(self, name: str, version: VersionSpec | None = None) -> MCPTool | None:
+        if name in self._foreign_tools:
+            return None
+        return await super()._get_tool(name, version)
 
     async def _list_tools(self) -> Sequence[MCPTool]:
         try:
