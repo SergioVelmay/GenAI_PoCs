@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import pytest
 from google.genai import errors, types
 
+from genaipocs_core.adapters import gemini_embeddings
 from genaipocs_core.adapters.gemini_embeddings import (
     DOCUMENT_TASK,
     QUERY_TASK,
     GeminiEmbedding,
     normalize,
 )
+from genaipocs_core.config import GcpSettings, GeminiSettings
 from genaipocs_core.ports import LLMError, LLMRateLimitError
 
 
@@ -80,3 +83,25 @@ async def test_quota_errors_are_typed_for_the_gateway() -> None:
 def test_normalize_leaves_a_zero_vector_alone() -> None:
     assert normalize([0.0, 0.0]) == [0.0, 0.0]
     assert normalize([3.0, 4.0]) == [0.6, 0.8]
+
+
+@pytest.mark.parametrize(
+    ("embedding_location", "expected"), [("", "eu"), ("europe-west4", "europe-west4")]
+)
+def test_embeddings_can_live_in_another_location_than_the_chat(
+    monkeypatch: pytest.MonkeyPatch, embedding_location: str, expected: str
+) -> None:
+    """`eu` sirve Gemini 4 pero no `gemini-embedding-001` (15.4)."""
+    seen: list[str] = []
+
+    def client(_: GcpSettings, gemini: GeminiSettings) -> SimpleNamespace:
+        seen.append(gemini.location)
+        return SimpleNamespace(aio=SimpleNamespace(models=FakeModels()))
+
+    monkeypatch.setattr(gemini_embeddings, "gemini_client", client)
+    settings = GeminiSettings(location="eu", embedding_location=embedding_location)
+
+    GeminiEmbedding.from_settings(GcpSettings(project="genaipocs-dev"), settings)
+
+    assert seen == [expected]
+    assert settings.location == "eu"  # El chat no se mueve.

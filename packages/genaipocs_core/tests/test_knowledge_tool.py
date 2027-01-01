@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+
+import pytest
 
 from genaipocs_core.adapters.local_retrieval import LocalRetrieval
 from genaipocs_core.adapters.memory import HashingEmbedding
-from genaipocs_core.application.retrieval import RetrievalService
+from genaipocs_core.application.retrieval import RetrievalService, RetrievalUnavailableError
 from genaipocs_core.application.tools import ToolContext, ToolExecutor, ToolRegistry
 from genaipocs_core.application.tools.knowledge import build_knowledge_tools
+from genaipocs_core.domain.retrieval import AccessScope
 from genaipocs_core.ports import ToolCall, VectorRecord
+from genaipocs_core.ports.retrieval import SearchMode
+from genaipocs_core.ports.vector_store import MetadataValue, SearchResult
 
 DOCS = [
     ("policy-candlelit-es", "public", "policy", "Reembolsos: hasta 48 horas antes del inicio."),
@@ -15,7 +21,7 @@ DOCS = [
 ]
 
 
-async def _registry() -> ToolRegistry:
+async def _records() -> tuple[list[VectorRecord], HashingEmbedding]:
     embeddings = HashingEmbedding(64)
     vectors = await embeddings.embed_texts([text for *_, text in DOCS])
     records = [
@@ -33,6 +39,11 @@ async def _registry() -> ToolRegistry:
         )
         for (doc_id, acl, doc_type, text), vector in zip(DOCS, vectors, strict=True)
     ]
+    return records, embeddings
+
+
+async def _registry() -> ToolRegistry:
+    records, embeddings = await _records()
     service = RetrievalService(LocalRetrieval(records, embeddings=embeddings))
     return ToolRegistry(build_knowledge_tools(service))
 
@@ -59,3 +70,37 @@ async def test_knowledge_tool_rejects_acl_as_an_argument() -> None:
     )
 
     assert execution.error == "invalid_arguments"
+
+
+class VectorOnlyRetrieval(LocalRetrieval):
+    """Como Firestore y S3 Vectors: sin búsqueda de texto."""
+
+    async def search(
+        self,
+        query: str,
+        *,
+        mode: SearchMode,
+        top_k: int,
+        filters: Mapping[str, MetadataValue],
+        scope: AccessScope,
+    ) -> list[SearchResult]:
+        if mode != "vector":
+            raise RetrievalUnavailableError("Solo el modo vector")
+        return await super().search(query, mode=mode, top_k=top_k, filters=filters, scope=scope)
+
+
+async def test_knowledge_tool_works_on_a_vector_only_backend() -> None:
+    records, embeddings = await _records()
+    service = RetrievalService(VectorOnlyRetrieval(records, embeddings=embeddings))
+    call = ToolCall("a", "search_knowledge", '{"query": "reembolsos 48 horas"}')
+    context = ToolContext(customer_id="cus_1")
+
+    vector = ToolExecutor(ToolRegistry(build_knowledge_tools(service, strategy="vector")))
+    execution = await vector.execute(call, context)
+    hits = json.loads(execution.output)["items"]
+    assert [h["document_id"] for h in hits] == ["policy-candlelit-es"]
+
+    # Con la híbrida de siempre, la búsqueda falla: es lo que evita `agent_strategy`.
+    [tool] = build_knowledge_tools(service)
+    with pytest.raises(RetrievalUnavailableError):
+        await tool.handler(tool.args_model(query="reembolsos 48 horas"), context)

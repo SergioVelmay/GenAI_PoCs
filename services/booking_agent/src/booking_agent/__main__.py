@@ -82,7 +82,8 @@ async def main() -> None:
     budget = build_budget(settings)
     tracers = [tracer, ledger, *([budget] if budget is not None else [])]
     llm = build_gateway(settings, tracer=CompositeTracer(tracers))
-    knowledge = await build_runtime(RetrievalSettings(), settings)
+    retrieval = RetrievalSettings()
+    knowledge = await build_runtime(retrieval, settings)
     context = ToolContext(customer_id=args.customer)
     try:
         clients = mcp_clients(settings, args.customer, gateway=args.gateway)
@@ -97,6 +98,7 @@ async def main() -> None:
                 ticketing_tools=ticketing,
                 retrieval=knowledge.service,
                 preferences=memory.preferences,
+                knowledge_strategy=retrieval.agent_strategy,
             )
             approvals = InMemoryApprovalStore()
             reviewer = ApprovalService(approvals, spec.tools)

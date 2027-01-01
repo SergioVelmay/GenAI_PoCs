@@ -3,23 +3,37 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from booking_agent.flavors import FLAVORS, MANAGED_FLAVORS
+from booking_agent.spec import AgentSpec, build_booking_spec
 from genaipocs_core.application.agent_judge import AgentJudgeSample
 from genaipocs_core.application.agent_online_eval import AgentOnlineEvaluator
 from genaipocs_core.application.agents.runtime import AgentTurn
 from genaipocs_core.application.orchestration import InvalidHandoffError, render_handoff
-from genaipocs_core.application.tools import FALLBACK_ANSWER, build_ticketing_tools
+from genaipocs_core.application.retrieval import RetrievalService
+from genaipocs_core.application.tools import (
+    FALLBACK_ANSWER,
+    ToolContext,
+    ToolExecutor,
+    build_ticketing_tools,
+)
+from genaipocs_core.config import Settings
 from genaipocs_core.domain import CaseEnvelope, CaseStatus, Specialist, SupportIntent
 from genaipocs_core.domain.agent_eval import AgentJudgement, Resolution
+from genaipocs_core.domain.retrieval import AccessScope
 from genaipocs_core.ports import ToolCall
 from genaipocs_core.ports.approvals import ApprovalStatus
+from genaipocs_core.ports.retrieval import RetrievalStrategy, SearchMode
+from genaipocs_core.ports.vector_store import MetadataValue, SearchResult, VectorRecord
 from harness import APPROVAL_REQUIRED
 from harness.rules.case_reply import SEND_CASE_REPLY
+from orchestrator import bootstrap
 from orchestrator.specialists import (
     build_approval_service,
     build_knowledge_spec,
@@ -122,6 +136,84 @@ def test_each_container_builds_only_what_its_specialist_needs() -> None:
     assert build_specialist(Specialist.CREATIVE, deps).specialist is Specialist.CREATIVE
     with pytest.raises(ValueError, match="conocimiento"):
         build_specialist(Specialist.REFUNDS, deps)
+
+
+# --- Backends sin búsqueda de texto (15.4) ------------------------------------------------
+
+
+class ModeRecorder:
+    """`RetrievalPort` que apunta con qué modo le buscan."""
+
+    def __init__(self) -> None:
+        self.modes: list[SearchMode] = []
+
+    async def search(
+        self,
+        query: str,
+        *,
+        mode: SearchMode,
+        top_k: int,
+        filters: Mapping[str, MetadataValue],
+        scope: AccessScope,
+    ) -> list[SearchResult]:
+        self.modes.append(mode)
+        return []
+
+    async def get(self, record_id: str, *, scope: AccessScope) -> VectorRecord | None:
+        return None
+
+
+@pytest.mark.parametrize("strategy", ["hybrid", "vector"])
+@pytest.mark.parametrize("agent", ["refunds", "knowledge", "booking"])
+async def test_every_agent_searches_with_the_configured_strategy(
+    agent: str, strategy: RetrievalStrategy
+) -> None:
+    world, port = _world([]), ModeRecorder()
+    tools = build_ticketing_tools(world.deps.ticketing)
+    service = RetrievalService(port)
+    spec: AgentSpec
+    if agent == "refunds":
+        spec = build_refunds_spec(
+            ticketing_tools=tools, retrieval=service, knowledge_strategy=strategy
+        )
+    else:
+        build = build_knowledge_spec if agent == "knowledge" else build_booking_spec
+        spec = build(
+            ticketing_tools=tools,
+            retrieval=service,
+            preferences=world.deps.preferences,
+            knowledge_strategy=strategy,
+        )
+
+    await ToolExecutor(spec.tools).execute(
+        ToolCall("a", "search_knowledge", '{"query": "reembolsos"}'),
+        ToolContext(customer_id="cus_1"),
+    )
+
+    assert port.modes == [strategy]
+
+
+@pytest.mark.parametrize(
+    ("backend", "embeddings", "expected"),
+    [("local", "hashing", "hybrid"), ("gcp_firestore", "gcp", "vector")],
+)
+async def test_the_container_takes_the_strategy_from_its_backend(
+    monkeypatch: pytest.MonkeyPatch, backend: str, embeddings: str, expected: str
+) -> None:
+    async def runtime(*_: object) -> SimpleNamespace:
+        async def aclose() -> None: ...
+
+        return SimpleNamespace(service=RetrievalService(ModeRecorder()), aclose=aclose)
+
+    monkeypatch.setenv("RETRIEVAL__BACKEND", backend)
+    monkeypatch.setenv("RETRIEVAL__EMBEDDINGS", embeddings)
+    monkeypatch.setattr(bootstrap, "build_runtime", runtime)
+    monkeypatch.setattr(bootstrap, "build_gateway", lambda *_, **__: _world([]).llm)
+
+    async with bootstrap.open_specialist_deps(
+        Settings(_env_file=None), knowledge=True, name="test"
+    ) as (deps, _):
+        assert deps.knowledge_strategy == expected
 
 
 # --- Reembolsos (agente con tools) ---------------------------------------------------------

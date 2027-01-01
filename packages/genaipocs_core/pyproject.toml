@@ -20,6 +20,8 @@ postgres = [
     "sqlalchemy[asyncio]>=2.0.36",
 ]
 azure = [
+    # Transporte de los clientes `aio` de azure-core: no lo declaran como dependencia.
+    "aiohttp>=3.10",
     "azure-ai-documentintelligence>=1.0.2",
     "azure-ai-projects>=2.4,<2.5",
     "azure-appconfiguration-provider>=2.0",
@@ -36,6 +38,8 @@ aws = [
 # El módulo generativo de `vertexai` se retiró el 24-06-2026: Gemini se habla con `google-genai`
 # y `google-cloud-aiplatform` queda para RAG Engine, Agent Runtime, evaluación y experimentos.
 gcp = [
+    # `adapters/gemini.py` lo importa para reconocer los fallos de red del SDK.
+    "aiohttp>=3.10",
     "google-cloud-aiplatform>=2.7",
     "google-cloud-discoveryengine>=0.20",
     "google-cloud-dlp>=3.40",

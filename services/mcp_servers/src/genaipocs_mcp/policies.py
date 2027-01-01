@@ -91,6 +91,8 @@ class ToolPolicy:
     tool: str
     scopes: tuple[str, ...]
     rules: tuple[ArgumentRule, ...] = ()
+    # Anotación `readOnlyHint` del contrato; sin ella se asume escritura.
+    read_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,11 +125,11 @@ class PolicySet:
         return sorted((p for p in self.tools.values() if p.server == server), key=lambda p: p.tool)
 
 
-def _contract_schemas(server: str, contracts_dir: Path) -> dict[str, dict[str, Any]]:
+def _contract_tools(server: str, contracts_dir: Path) -> dict[str, dict[str, Any]]:
     contract: dict[str, Any] = json.loads(
         (contracts_dir / f"{server}.json").read_text(encoding="utf-8")
     )
-    return {tool["name"]: tool["inputSchema"] for tool in contract["tools"]}
+    return {tool["name"]: tool for tool in contract["tools"]}
 
 
 def _argument_type(schema: Mapping[str, Any]) -> set[str]:
@@ -143,13 +145,13 @@ def load_policies(path: Path = POLICY_FILE, contracts_dir: Path = CONTRACTS_DIR)
     for server, server_tools in data["servers"].items():
         if server not in _SCOPES:
             raise ValueError(f"Servidor desconocido en la política: {server}")
-        schemas = _contract_schemas(server, contracts_dir)
+        contract = _contract_tools(server, contracts_dir)
         for tool, spec in server_tools.items():
-            if tool not in schemas:
+            if tool not in contract:
                 raise ValueError(f"{server}.{tool} no está en el contrato del servidor")
             if tool in tools:
                 raise ValueError(f"Tool repetida en la política: {tool}")
-            properties = schemas[tool].get("properties", {})
+            properties = contract[tool]["inputSchema"].get("properties", {})
             rules = []
             for argument, rule in sorted(spec.get("arguments", {}).items()):
                 if argument not in properties or not _NAME.fullmatch(argument):
@@ -161,7 +163,13 @@ def load_policies(path: Path = POLICY_FILE, contracts_dir: Path = CONTRACTS_DIR)
                     rules.append(ArgumentRule(argument, non_empty=True))
                 else:
                     raise ValueError(f"Regla no admitida para {tool}.{argument}: {rule}")
-            tools[tool] = ToolPolicy(server, tool, tuple(_SCOPES[server]), tuple(rules))
+            tools[tool] = ToolPolicy(
+                server,
+                tool,
+                tuple(_SCOPES[server]),
+                tuple(rules),
+                read_only=bool(contract[tool].get("annotations", {}).get("readOnlyHint")),
+            )
     return PolicySet(tools)
 
 

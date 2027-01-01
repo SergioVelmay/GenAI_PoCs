@@ -2475,6 +2475,7 @@ aws = [
     { name = "boto3" },
 ]
 azure = [
+    { name = "aiohttp" },
     { name = "azure-ai-documentintelligence" },
     { name = "azure-ai-projects" },
     { name = "azure-appconfiguration-provider" },
@@ -2489,6 +2490,7 @@ gateway = [
     { name = "litellm" },
 ]
 gcp = [
+    { name = "aiohttp" },
     { name = "google-cloud-aiplatform" },
     { name = "google-cloud-discoveryengine" },
     { name = "google-cloud-dlp" },
@@ -2542,6 +2544,8 @@ tools = [
 [package.metadata]
 requires-dist = [
     { name = "aio-pika", marker = "extra == 'rabbitmq'", specifier = ">=9.5" },
+    { name = "aiohttp", marker = "extra == 'azure'", specifier = ">=3.10" },
+    { name = "aiohttp", marker = "extra == 'gcp'", specifier = ">=3.10" },
     { name = "alembic", marker = "extra == 'postgres'", specifier = ">=1.14" },
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.30" },
     { name = "aws-msk-iam-sasl-signer-python", marker = "extra == 'kafka'", specifier = ">=1.0" },

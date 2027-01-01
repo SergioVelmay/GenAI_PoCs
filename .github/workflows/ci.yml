@@ -224,6 +224,41 @@ jobs:
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8101/health && exit 0; sleep 1; done
           docker logs mcp; exit 1
 
+      # La base no lleva los SDK de nube, así que no ve si a una variante le falta una dependencia
+      # (14 B.8b: `azure.identity.aio` necesita aiohttp y no lo declara). El gateway crea sus
+      # credenciales al arrancar; con valores ficticios no llama a ninguna nube.
+      - name: Smoke test del gateway en las variantes de Azure y GCP (health y 401 sin token)
+        run: |
+          set -euo pipefail
+          echo '{"type":"authorized_user","client_id":"x","client_secret":"x","refresh_token":"x"}' \
+            > /tmp/adc.json
+          chmod 644 /tmp/adc.json
+          azure=(-e MCP__EXCHANGER=entra -e MCP__ENTRA__CLIENT_ID=ficticio
+            -e MCP__ENTRA__TENANT_ID=00000000-0000-0000-0000-000000000000
+            -e MCP__ENTRA__MANAGED_IDENTITY_CLIENT_ID=ficticio)
+          gcp=(-e MCP__EXCHANGER=gcp -e MCP__SIGNER_SERVICE_ACCOUNT=ficticia@example.com
+            -e GCP__PROJECT=ficticio -e TELEMETRY__LOG_FORMAT=gcp
+            -v /tmp/adc.json:/tmp/adc.json:ro -e GOOGLE_APPLICATION_CREDENTIALS=/tmp/adc.json)
+          for cloud in azure gcp; do
+            docker build -f services/mcp_servers/Dockerfile --build-arg CLOUD="$cloud" \
+              -t "genaipocs-mcp:$cloud" .
+            declare -n extra="$cloud"
+            docker run -d --name "gateway-$cloud" -p 127.0.0.1:8100:8100 \
+              -e ENVIRONMENT=dev -e MCP__AUTH=jwt -e MCP__ISSUER=https://idp.example.com \
+              -e MCP__JWKS_URI=https://idp.example.com/jwks "${extra[@]}" \
+              "genaipocs-mcp:$cloud" gateway
+            ok=""
+            for i in $(seq 1 30); do
+              curl -fsS http://127.0.0.1:8100/health && ok=1 && break; sleep 1
+            done
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8100/mcp || true)
+            if [ -z "$ok" ] || [ "$code" != 401 ]; then
+              echo "::error::gateway[$cloud]: health=${ok:-no}, /mcp sin token=$code (esperado 401)"
+              docker logs "gateway-$cloud"; exit 1
+            fi
+            docker rm -f "gateway-$cloud" > /dev/null
+          done
+
   agents-image:
     # Especialistas A2A (fase 9.5): la imagen construye, arranca y exige token. Sin LLM ni coste.
     runs-on: ubuntu-26.04

@@ -134,6 +134,10 @@ class GeminiSettings(BaseModel):
     # defecto desde la S.6 (RGPD cap. V); `global` sirve todos los modelos y es el más barato.
     # Gemini 4 no se sirve en regiones sueltas como europe-west4.
     location: str = "eu"
+    # Ubicación de los embeddings (15.4); vacía = `location`. Hace falta con el chat en `eu`: la
+    # multirregión no sirve `gemini-embedding-001` (404 NOT_FOUND, medido el 26-12-2026). Que
+    # siga en la UE (europe-west4 lo está) por la residencia de datos.
+    embedding_location: str = ""
     # Solo para la Gemini Developer API (enterprise=false); con Agent Platform se deja vacío.
     api_key: SecretStr | None = None
     # Modelo potente (por defecto) y modelo barato para el model routing (verificado 14-11-2026).
@@ -765,9 +769,25 @@ class McpEntraSettings(BaseModel):
 
     tenant_id: str = ""
     client_id: str = ""
-    # Solo para la prueba de extremo a extremo desde local (secreto de horas). En Container Apps,
-    # credencial federada con la identidad gestionada (14 B).
+    # Solo para la prueba de extremo a extremo desde local (secreto de horas).
     client_secret: SecretStr = SecretStr("")
+    # En Container Apps (14 B.8b), sin secreto: client ID de la identidad gestionada **asignada por
+    # el usuario** cuyo token hace de aserción del gateway (credencial federada de su App
+    # Registration). Entra no admite ahí la identidad asignada por el sistema.
+    managed_identity_client_id: str = ""
+
+    @model_validator(mode="after")
+    def _one_client_credential(self) -> Self:
+        if self.client_secret.get_secret_value() and self.managed_identity_client_id:
+            raise ValueError(
+                "MCP__ENTRA__CLIENT_SECRET y MCP__ENTRA__MANAGED_IDENTITY_CLIENT_ID son "
+                "excluyentes."
+            )
+        return self
+
+
+# Claim del usuario en Entra ID (S.6, parte 5): identifica al usuario, no al cliente.
+ENTRA_USER_CLAIM = "oid"
 
 
 class McpSettings(BaseModel):
@@ -815,6 +835,19 @@ class McpSettings(BaseModel):
 
     def audience(self, server: str) -> str:
         return self.audience_template.format(server=server)
+
+    @model_validator(mode="after")
+    def _oid_needs_identity_links(self) -> Self:
+        # El `oid` de Entra nunca es un `customer_id`: sin vínculos, el servidor pediría los datos
+        # del `oid` como si fuera un cliente (medido en la 14 B.7: la API respondía 422). `sub` no
+        # se comprueba: en local, Cognito y GCP es el cliente.
+        claims = {self.customer_claim, self.gateway_customer_claim}
+        if self.auth == "jwt" and ENTRA_USER_CLAIM in claims and not self.identity_links:
+            raise ValueError(
+                f"MCP__CUSTOMER_CLAIM={ENTRA_USER_CLAIM} necesita MCP__IDENTITY_LINKS con el "
+                'cliente de cada usuario (\'{"<oid>": "cus_1"}\'): el oid de Entra no es cliente.'
+            )
+        return self
 
     @property
     def gateway_customer_claim(self) -> str:
@@ -1099,6 +1132,9 @@ class Settings(BaseSettings):
         # `CLAVE=` vacía en .env equivale a no definirla (se usa el valor por defecto).
         env_ignore_empty=True,
         extra="ignore",
+        # Un error de arranque va a los logs, y Pydantic imprime la entrada sin validar: un secreto
+        # saldría en claro, antes de ser `SecretStr`.
+        hide_input_in_errors=True,
     )
 
     environment: Literal["local", "dev", "pro"] = "local"

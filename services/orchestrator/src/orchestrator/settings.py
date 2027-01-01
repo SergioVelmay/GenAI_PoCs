@@ -15,6 +15,8 @@ class OrchestratorSettings(BaseSettings):
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
+        # Un error de arranque va a los logs y no debe mostrar valores (hay un secreto).
+        hide_input_in_errors=True,
     )
 
     # rabbitmq en local; sqs (ElasticMQ/AWS), servicebus (emulador/Azure) y pubsub
