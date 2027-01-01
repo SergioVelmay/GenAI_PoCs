@@ -68,8 +68,8 @@
     },
     "knowledge-specialist": {
       "package": "orchestrator",
-      "version": 2,
-      "sha256": "df1e4faaa7a3183a1ec31f281fb4b974b60166e2603f26513af7cda474ddf9fe",
+      "version": 3,
+      "sha256": "e0ce4778ddaef833a4dcc6564d02d78570e6b29f2400414ee1607142ce0b3de1",
       "fragment": false
     },
     "llm-router": {
