@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from booking_agent.flavors import create_agent
 from booking_agent.guardrails import guarded_agent, guarded_executor
@@ -117,8 +117,14 @@ def pii_redactor(detector: PiiDetector | None) -> Redactor:
     return redact
 
 
-def build_specialist(specialist: Specialist, deps: SpecialistDeps) -> SpecialistAgent:
-    """Un solo especialista: cada contenedor A2A construye (y carga) solo lo que necesita."""
+def build_specialist(
+    specialist: Specialist, deps: SpecialistDeps, *, instructions: str | None = None
+) -> SpecialistAgent:
+    """Un solo especialista: cada contenedor A2A construye (y carga) solo lo que necesita.
+
+    `instructions` sustituye al prompt versionado de un especialista con tools: solo para comparar
+    versiones en las evals.
+    """
     if specialist is Specialist.CREATIVE:
         return CreativeSpecialist(
             deps.llm,
@@ -145,6 +151,8 @@ def build_specialist(specialist: Specialist, deps: SpecialistDeps) -> Specialist
             skills=deps.skills,
             knowledge_strategy=deps.knowledge_strategy,
         )
+    if instructions is not None:
+        spec = replace(spec, instructions=instructions)
     return AgentSpecialist(specialist, _agent_factory(spec, deps))
 
 
