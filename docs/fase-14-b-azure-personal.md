@@ -41,7 +41,8 @@ datos llegan con 8–24 h de retraso):
 | 20-12-2026 (parcial) | 0,0004 € | Storage y Key Vault; Cosmos DB, Log Analytics, Functions y App Configuration a 0 € |
 
 Esperado: < 0,02 €/día con todo lo de la capa base, < 0,60 € al mes frente al presupuesto de 1 €.
-Cosmos DB a 0 € confirma que la capa gratuita se aplica. Falta el día completo (pendiente, abajo).
+Cosmos DB a 0 € confirma que la capa gratuita se aplica. Con días completos:
+[coste real de diciembre](#coste-real-de-diciembre-medido-el-01-01-2027).
 
 **Aviso para la 14 A (carpeta principal).** Al fusionar, `versions.tf` trae `backend "azurerm"
 {}`. Antes de cualquier `terraform` del workspace `creditos` en la carpeta principal hay que crear
@@ -667,8 +668,8 @@ diagnostic setting, a los pocos minutos: logs de consola de los 4 contenedores (
 edge) y eventos del sistema (descarga de la imagen, sondas, escalado).
 
 **Grupo de infraestructura del entorno** (`rg-genaipocs-dev-cae`): un balanceador Standard
-(`capp-svc-lb`) y una IP pública Standard (`capp-svc-lb-ip`). Su coste real, en Cost Management a
-las 24 h.
+(`capp-svc-lb`) y una IP pública Standard (`capp-svc-lb-ip`). Su coste, en el
+[coste real de diciembre](#coste-real-de-diciembre-medido-el-01-01-2027).
 
 **Qué pasó con `identity_id`:** el test nuevo comparte el entorno con los workers de la 10.6 y
 el `plan` falló con `expected template.0.custom_scale_rule.0.identity_id to be one of ["System"],
@@ -820,6 +821,29 @@ instancia se asigna a su backend por la diferencia con el cliente, casi constant
 
 Cosmos conserva su corpus. Volver a levantar la 14 B.8a exige reindexar PostgreSQL y AI Search.
 
+### Coste real de diciembre (medido el 01-01-2027)
+
+Cost Management, suscripción personal, del 19 al 31-12-2026, en euros (moneda de facturación):
+
+| Periodo | Qué había | Coste € |
+|---|---|---|
+| 20 al 25-12 | Capa base | 0,001–0,005 al día |
+| 26-12 | Capa base y las sesiones de la 14 B.5 a la 14 B.8a | 0,526 |
+| 27 al 31-12 | Capa base, sin ninguna sesión | 0,003–0,004 al día ✅ |
+| **Total** | | **0,563** |
+
+| Servicio | Coste € del 26-12 | |
+|---|---|---|
+| AI Search Basic (14 B.8a) | 0,460 | ⚠️ 87 % del día |
+| Red: IPs y private endpoints | 0,054 | ✅ |
+| Modelos de Foundry | 0,007 | ✅ |
+| Storage | 0,005 | ✅ |
+| DNS privado | 0,001 | ✅ |
+
+La capa base sale a unos 0,12 € al mes, frente al tope de 1 €. PostgreSQL B1ms, Container Apps y el
+balanceador no aparecen en el gasto: lo más probable es que entren en capas gratuitas, pero no está
+comprobado, así que los `plan` los siguen contando a precio de tarifa.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
@@ -897,14 +921,9 @@ Cosmos conserva su corpus. Volver a levantar la 14 B.8a exige reindexar PostgreS
 
 ## 5. Pendiente con coste
 
-Coste real de la capa base en Cost Management a las 24 h (esperado: < 0,01 €/día; desde la 14 B.2,
-con el barrido, App Configuration, Key Vault y la observabilidad, < 0,02 €/día). En la 14 A no se
-vieron descontados los 5 GB gratis de Log Analytics: si aparece ingesta facturada, se baja el tope.
-Desde la 14 B.4, Cosmos DB: si aparece throughput facturado, la capa gratuita no se está aplicando.
-Por decidir: quitar `cosmos_full_text_preview` en la suscripción personal (el `plan` lo propone
-siempre y el full-text en español funciona sin ella). De la 14 B.5: el coste real del
-balanceador y la IP del entorno (Cost Management, día completo) y destruir la capa efímera al
-cerrar la sesión (`container_apps_enabled = false`). Lo que necesite
+Desplegar la 14 B.8b y destruirla al cerrar la sesión. Por decidir: quitar `cosmos_full_text_preview`
+en la suscripción personal (el `plan` lo propone siempre y el full-text en español funciona sin ella).
+Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).
 
 ## 6. Preguntas y respuestas
