@@ -475,7 +475,7 @@ jobs:
       SQS__ENDPOINT_URL: http://127.0.0.1:9324
       PUBSUB__EMULATOR_HOST: 127.0.0.1:8085
       # Misma imagen que el perfil `pubsub` de docker-compose.yml.
-      PUBSUB_IMAGE: gcr.io/google.com/cloudsdktool/google-cloud-cli:593.0.0-emulators
+      PUBSUB_IMAGE: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.2-emulators
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
