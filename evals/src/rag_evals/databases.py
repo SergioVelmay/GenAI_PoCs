@@ -18,9 +18,8 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from genaipocs_core.adapters.memory import HashingEmbedding
 from genaipocs_core.ports.retrieval import RetrievalPort
-from genaipocs_core.ports.vector_store import VectorRecord
+from genaipocs_core.ports.vector_store import EmbeddingPort, VectorRecord
 
 type DatabaseEngine = Literal["pgvector", "cosmos"]
 COSMOS_EMULATOR = "http://127.0.0.1:8081/"
@@ -29,7 +28,7 @@ LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 
 @asynccontextmanager
 async def database_backend(
-    engine: DatabaseEngine, records: Sequence[VectorRecord], embeddings: HashingEmbedding
+    engine: DatabaseEngine, records: Sequence[VectorRecord], embeddings: EmbeddingPort
 ) -> AsyncIterator[RetrievalPort]:
     """Indexa `records` en un índice temporal del motor y lo borra al salir."""
     if engine == "pgvector":
@@ -42,7 +41,7 @@ async def database_backend(
 
 @asynccontextmanager
 async def _pgvector(
-    records: Sequence[VectorRecord], embeddings: HashingEmbedding
+    records: Sequence[VectorRecord], embeddings: EmbeddingPort
 ) -> AsyncIterator[RetrievalPort]:
     from sqlalchemy import delete
 
@@ -74,7 +73,7 @@ async def _pgvector(
 
 @asynccontextmanager
 async def _cosmos(
-    records: Sequence[VectorRecord], embeddings: HashingEmbedding
+    records: Sequence[VectorRecord], embeddings: EmbeddingPort
 ) -> AsyncIterator[RetrievalPort]:
     from azure.cosmos import PartitionKey
     from azure.cosmos.aio import CosmosClient

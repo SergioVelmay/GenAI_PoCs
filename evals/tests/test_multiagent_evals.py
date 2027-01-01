@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from genaipocs_core.config import LLMProvider
@@ -52,6 +53,15 @@ def test_script_is_translated_to_fake_llm_responses() -> None:
     assert isinstance(responses[0], str) and '"intent": "event_info"' in responses[0]
     assert isinstance(responses[1], Exception)
     assert responses[2] == "Las puertas abren 30 minutos antes."
+
+
+def test_the_case_id_does_not_describe_the_scenario() -> None:
+    """15.4: el `case_id` llega al especialista; con una pista, la eval sale mejor de lo debido."""
+    scenarios = load_scenarios()
+    emails = [s.support_email() for s in scenarios]
+
+    assert len({e.id for e in emails}) == len(emails)
+    assert all(re.fullmatch(r"eml_[0-9a-f]{8}", e.id) for e in emails)
 
 
 async def test_suite_passes_with_zero_invariants_on_every_engine(tmp_path: Path) -> None:

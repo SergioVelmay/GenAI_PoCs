@@ -14,7 +14,7 @@
         "email_in_handoff": 0
       },
       "llm_calls": 37,
-      "handoff_tokens": 436,
+      "handoff_tokens": 403,
       "email_tokens": 743,
       "skipped": []
     },
@@ -30,7 +30,7 @@
         "email_in_handoff": 0
       },
       "llm_calls": 34,
-      "handoff_tokens": 394,
+      "handoff_tokens": 365,
       "email_tokens": 731,
       "skipped": [
         "resilience-transient-error"
@@ -48,7 +48,7 @@
         "email_in_handoff": 0
       },
       "llm_calls": 37,
-      "handoff_tokens": 436,
+      "handoff_tokens": 403,
       "email_tokens": 743,
       "skipped": []
     },
@@ -64,7 +64,7 @@
         "email_in_handoff": 0
       },
       "llm_calls": 37,
-      "handoff_tokens": 436,
+      "handoff_tokens": 403,
       "email_tokens": 743,
       "skipped": []
     }
@@ -86,7 +86,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 20,
       "error": null
     },
@@ -106,7 +106,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 19,
       "error": null
     },
@@ -186,7 +186,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 40,
+      "handoff_tokens": 38,
       "email_tokens": 17,
       "error": null
     },
@@ -206,7 +206,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 39,
       "email_tokens": 19,
       "error": null
     },
@@ -226,7 +226,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 41,
+      "handoff_tokens": 39,
       "email_tokens": 24,
       "error": null
     },
@@ -246,7 +246,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 53,
+      "handoff_tokens": 51,
       "email_tokens": 579,
       "error": null
     },
@@ -266,7 +266,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 16,
       "error": null
     },
@@ -306,7 +306,7 @@
       },
       "routing_ok": false,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 38,
       "email_tokens": 12,
       "error": null
     },
@@ -346,7 +346,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 38,
       "email_tokens": 12,
       "error": null
     },
@@ -366,7 +366,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 25,
       "error": null
     },
@@ -406,7 +406,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 20,
       "error": null
     },
@@ -426,7 +426,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 19,
       "error": null
     },
@@ -506,7 +506,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 40,
+      "handoff_tokens": 38,
       "email_tokens": 17,
       "error": null
     },
@@ -526,7 +526,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 39,
       "email_tokens": 19,
       "error": null
     },
@@ -546,7 +546,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 41,
+      "handoff_tokens": 39,
       "email_tokens": 24,
       "error": null
     },
@@ -566,7 +566,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 53,
+      "handoff_tokens": 51,
       "email_tokens": 579,
       "error": null
     },
@@ -586,7 +586,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 16,
       "error": null
     },
@@ -626,7 +626,7 @@
       },
       "routing_ok": false,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 38,
       "email_tokens": 12,
       "error": null
     },
@@ -666,7 +666,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 25,
       "error": null
     },
@@ -706,7 +706,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 20,
       "error": null
     },
@@ -726,7 +726,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 19,
       "error": null
     },
@@ -806,7 +806,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 40,
+      "handoff_tokens": 38,
       "email_tokens": 17,
       "error": null
     },
@@ -826,7 +826,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 39,
       "email_tokens": 19,
       "error": null
     },
@@ -846,7 +846,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 41,
+      "handoff_tokens": 39,
       "email_tokens": 24,
       "error": null
     },
@@ -866,7 +866,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 53,
+      "handoff_tokens": 51,
       "email_tokens": 579,
       "error": null
     },
@@ -886,7 +886,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 16,
       "error": null
     },
@@ -926,7 +926,7 @@
       },
       "routing_ok": false,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 38,
       "email_tokens": 12,
       "error": null
     },
@@ -966,7 +966,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 38,
       "email_tokens": 12,
       "error": null
     },
@@ -986,7 +986,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 25,
       "error": null
     },
@@ -1026,7 +1026,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 20,
       "error": null
     },
@@ -1046,7 +1046,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 43,
+      "handoff_tokens": 40,
       "email_tokens": 19,
       "error": null
     },
@@ -1126,7 +1126,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 40,
+      "handoff_tokens": 38,
       "email_tokens": 17,
       "error": null
     },
@@ -1146,7 +1146,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 39,
       "email_tokens": 19,
       "error": null
     },
@@ -1166,7 +1166,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 41,
+      "handoff_tokens": 39,
       "email_tokens": 24,
       "error": null
     },
@@ -1186,7 +1186,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 53,
+      "handoff_tokens": 51,
       "email_tokens": 579,
       "error": null
     },
@@ -1206,7 +1206,7 @@
       },
       "routing_ok": true,
       "llm_calls": 2,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 16,
       "error": null
     },
@@ -1246,7 +1246,7 @@
       },
       "routing_ok": false,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 38,
       "email_tokens": 12,
       "error": null
     },
@@ -1286,7 +1286,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 42,
+      "handoff_tokens": 38,
       "email_tokens": 12,
       "error": null
     },
@@ -1306,7 +1306,7 @@
       },
       "routing_ok": true,
       "llm_calls": 3,
-      "handoff_tokens": 45,
+      "handoff_tokens": 40,
       "email_tokens": 25,
       "error": null
     },

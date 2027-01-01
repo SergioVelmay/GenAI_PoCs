@@ -7,10 +7,10 @@
 
 | Motor | Escenarios OK | Enrutado OK | Invariantes | Llamadas LLM | Traspaso: mínimo / con email | Omitidos |
 |---|---:|---:|---:|---:|---:|---|
-| langgraph | 16/16 | 15/16 | 0 | 37 | 436 / 1179 (-63%) | - |
-| maf | 15/15 | 14/15 | 0 | 34 | 394 / 1125 (-65%) | resilience-transient-error |
-| adk | 16/16 | 15/16 | 0 | 37 | 436 / 1179 (-63%) | - |
-| async | 16/16 | 15/16 | 0 | 37 | 436 / 1179 (-63%) | - |
+| langgraph | 16/16 | 15/16 | 0 | 37 | 403 / 1146 (-65%) | - |
+| maf | 15/15 | 14/15 | 0 | 34 | 365 / 1096 (-67%) | resilience-transient-error |
+| adk | 16/16 | 15/16 | 0 | 37 | 403 / 1146 (-65%) | - |
+| async | 16/16 | 15/16 | 0 | 37 | 403 / 1146 (-65%) | - |
 
 ## Invariantes (deben ser 0)
 
