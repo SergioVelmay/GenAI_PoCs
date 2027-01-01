@@ -10,7 +10,7 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 | 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
 | 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
 | 15.3 | `2e6e232`, `66d27fc` (PR #57) | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
-| 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
+| 15.4 | de `3ae02e6` a `f593f5f` (PR #57, #61, #83, #84) | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo: retrieval, edge, 4 de MCP y el especialista de conocimiento; Pub/Sub real comprobado |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
 | 15.6+ | | Capa efímera por sesiones: AlloyDB/Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
 
