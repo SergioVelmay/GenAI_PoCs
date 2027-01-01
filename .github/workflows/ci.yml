@@ -388,6 +388,18 @@ jobs:
             done
           done
 
+      # Las mismas dependencias que el Dockerfile, sin los SDK de las otras nubes: un import cruzado
+      # falla aquí y no al arrancar el contenedor desplegado (13.7).
+      - name: Arranque con solo el SDK de cada nube (sin red ni credenciales)
+        run: |
+          set -euo pipefail
+          for svc in edge-api retrieval mcp-servers orchestrator ticketing-api; do
+            for cloud in azure aws gcp; do
+              uv run --isolated --no-dev --no-editable --package "$svc" --extra "$cloud" \
+                python scripts/check_cloud_variant.py "$svc" "$cloud"
+            done
+          done
+
   terraform:
     runs-on: ubuntu-26.04
     strategy:
@@ -475,7 +487,7 @@ jobs:
       SQS__ENDPOINT_URL: http://127.0.0.1:9324
       PUBSUB__EMULATOR_HOST: 127.0.0.1:8085
       # Misma imagen que el perfil `pubsub` de docker-compose.yml.
-      PUBSUB_IMAGE: gcr.io/google.com/cloudsdktool/google-cloud-cli:593.0.0-emulators
+      PUBSUB_IMAGE: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.2-emulators
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

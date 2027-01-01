@@ -1,24 +1,20 @@
-"""Embeddings en la nube: Azure OpenAI (text-embedding-3-small) y Bedrock (Titan Text v2).
+"""Embeddings de Azure OpenAI (text-embedding-3-small).
 
-Ambos se piden a 1024 dimensiones: la misma tabla/índice sirve para las dos nubes y se pueden
-comparar sin reindexar el esquema. Los vectores llegan normalizados (similitud coseno).
+A 1024 dimensiones, como Titan (`bedrock_embeddings.py`) y Gemini (`gemini_embeddings.py`): la misma
+tabla/índice sirve para las tres nubes. Cada nube, en su módulo: este importa `openai`, que solo
+lleva la imagen de Azure.
 """
 
 from __future__ import annotations
 
-import asyncio
-import json
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
 import openai
 from openai import AsyncOpenAI
 
 from genaipocs_core.adapters.azure_openai import create_client, to_llm_error
-from genaipocs_core.config import AzureOpenAISettings, BedrockSettings
-
-if TYPE_CHECKING:
-    from mypy_boto3_bedrock_runtime import BedrockRuntimeClient
+from genaipocs_core.config import AzureOpenAISettings
 
 DIMENSIONS = 1024
 
@@ -57,50 +53,3 @@ class AzureOpenAIEmbedding:
 
     async def embed_query(self, text: str) -> list[float]:
         return (await self.embed_texts([text]))[0]
-
-
-class BedrockTitanEmbedding:
-    """Titan v2 no admite lotes en InvokeModel: una llamada por texto, en paralelo acotado."""
-
-    def __init__(
-        self,
-        client: BedrockRuntimeClient,
-        model_id: str,
-        dimensions: int = DIMENSIONS,
-        *,
-        concurrency: int = 8,
-    ) -> None:
-        self._client = client
-        self._model_id = model_id
-        self._dimensions = dimensions
-        self._semaphore = asyncio.Semaphore(concurrency)
-
-    @classmethod
-    def from_settings(cls, settings: BedrockSettings, dimensions: int = DIMENSIONS) -> Self:
-        import boto3
-
-        session = boto3.Session(profile_name=settings.profile or None, region_name=settings.region)
-        return cls(session.client("bedrock-runtime"), settings.embedding_model_id, dimensions)
-
-    @property
-    def dimensions(self) -> int:
-        return self._dimensions
-
-    async def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
-        return list(await asyncio.gather(*(self._embed(text) for text in texts)))
-
-    async def embed_query(self, text: str) -> list[float]:
-        return await self._embed(text)
-
-    async def _embed(self, text: str) -> list[float]:
-        body = json.dumps({"inputText": text, "dimensions": self._dimensions, "normalize": True})
-        async with self._semaphore:
-            response = await asyncio.to_thread(
-                self._client.invoke_model,
-                modelId=self._model_id,
-                body=body,
-                contentType="application/json",
-                accept="application/json",
-            )
-        payload = json.loads(response["body"].read())
-        return [float(v) for v in payload["embedding"]]

@@ -30,6 +30,7 @@ updates:
       - /services/retrieval
       - /services/mcp_servers
       - /services/orchestrator
+      - /services/ticketing_api
       - /loadtests
       - /infra/local/aws-emulator
     schedule:
