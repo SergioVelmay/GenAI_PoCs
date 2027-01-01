@@ -466,8 +466,8 @@ Cloud Run. Es el límite apuntado arriba: entre peticiones, ni el SDK ni el coll
 vaciar sus lotes. Se vuelve a mirar cuando la instancia se apague (sale lo pendiente) antes de
 decidir entre `cpu_idle = false` (facturación por instancia) y exportar al final de cada petición.
 
-La latencia con dos ACL desde la región se mide con los agentes: la API HTTP del retrieval solo
-busca con alcance público.
+La latencia con dos ACL se midió el 01-01-2027 con un trabajo puntual de Cloud Run (siguiente sección): ni los agentes
+ni la API HTTP del retrieval buscan con otro alcance que el público.
 
 **Trazas al apagarse la instancia:** la instancia se apagó a las 17:34 UTC y seguía sin haber
 trazas de la aplicación de esas 11 peticiones (0 de 11; solo los spans del front). Con `cpu_idle`
@@ -843,6 +843,30 @@ Documento correcto entre los 3 primeros, 57 preguntas en español, embeddings de
 - **MCP con la imagen nueva:** los accesos siguen igual (200 con los dos tokens; 401 o 403 en el resto) y el gateway lista
   sus 6 herramientas. **No medido:** cuánto ahorra la #86 en un arranque en frío.
 - **Límite:** una ejecución por pregunta. La medida con más casos es la de la PR #83 (20 preguntas × 2).
+
+### Latencia con dos ACL desde la región (medido el 01-01-2027)
+
+Trabajo puntual de Cloud Run en `europe-west4` (1 vCPU, imagen del retrieval desplegado), creado, ejecutado una vez y
+borrado. Usa el adaptador real (`FirestoreRetrieval`) con vectores ya guardados como consulta: mide solo Firestore, sin
+Gemini. Los tres alcances se intercalan y rotan el orden.
+
+| Alcance | Conexión reutilizada (n = 40) | Conexión nueva cada vez (n = 20) |
+|---|---|---|
+| `public` | p50 19 ms · p95 26 ms · máx. 40 ms | p50 32 ms · p95 95 ms · máx. 1 894 ms |
+| `internal` | p50 18 ms · p95 26 ms · máx. 31 ms | p50 31 ms · p95 626 ms · máx. 794 ms |
+| `public` + `internal` (2 en paralelo) | p50 23 ms · p95 65 ms · máx. 85 ms | p50 39 ms · p95 101 ms · máx. 340 ms |
+
+| Firestore con dos ACL | Desde el portátil (15.3) | Desde la región | |
+|---|---|---|---|
+| p50 | 1 146 ms | 23 ms | ✅ |
+| Máx. | 4 868 ms | 85 ms | ✅ |
+
+- **Decisión:** se queda una consulta por ACL. La segunda añade 4 ms de mediana (47 ms en el p95 de la diferencia).
+- **Los picos no son de la segunda ACL:** al abrir conexión también aparecen con una sola (1 894 ms y 794 ms). La 15.3 se
+  los atribuía a la segunda consulta; con 20 muestras, el máximo es una anécdota y no una tasa.
+- **Conexión nueva:** es el caso de poco tráfico, porque `httpx` cierra las conexiones tras 5 s sin uso.
+- **Coste:** 0 € previsto (39 s con el arranque y unas 1 400 lecturas de las 50 000 gratuitas al día).
+- **Límite:** 131 chunks y solo 2 documentos internos, que salieron en 4 de 40 consultas.
 
 ### Barrido con borrado real (activado el 01-01-2027)
 
