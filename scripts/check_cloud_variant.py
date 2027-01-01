@@ -116,6 +116,8 @@ async def check_mcp(cloud: str) -> None:
     import genaipocs_mcp.__main__
     import genaipocs_mcp.gateway
 
+    if cloud == "azure":
+        import genaipocs_mcp.entra
     if cloud == "gcp":
         import genaipocs_mcp.gcp  # noqa: F401
 
