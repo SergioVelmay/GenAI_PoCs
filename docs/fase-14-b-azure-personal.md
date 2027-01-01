@@ -895,6 +895,18 @@ servidor de la tool que se pide.
 **Barrido.** El simulacro posterior al despliegue dio 15 recursos `vigente`, 18 `base` y nada que borrar.
 Después se encendió el interruptor `sweeper-apply`, que tiene prioridad sobre `SWEEPER__APPLY`.
 
+**Limpieza.**
+
+| Comprobación | Resultado | |
+|---|---|---|
+| `apply` de la limpieza | 2.072 s (el entorno, 22 min 34 s): `0 added, 3 changed, 42 destroyed` | ✅ |
+| Recursos efímeros, IPs públicas y balanceadores | 0 | ✅ |
+| Grupo que crea Azure para el entorno | Ya no existe | ✅ |
+| Barrido con el borrado activo (14:00 a 17:00, hora local) | 4 ejecuciones, nada borrado; capa base intacta (18) | ✅ |
+| `plan` posterior | 0 nuevos, 2 cambios en sitio que se repiten siempre, 0 destruidos | ⚠️ |
+
+El coste real de la sesión se consultará cuando Cost Management lo publique.
+
 ### Coste real de diciembre (medido el 01-01-2027)
 
 Cost Management, suscripción personal, del 19 al 31-12-2026, en euros (moneda de facturación):
