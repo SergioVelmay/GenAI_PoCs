@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
 from genaipocs_core.adapters.memory import FakeLLM
+from genaipocs_core.application.orchestration import render_handoff
 from genaipocs_core.application.prompts import Prompt
 from genaipocs_core.domain import CaseStatus
 from harness.scope import out_of_scope
@@ -43,6 +45,16 @@ def test_dataset_has_ten_cases_per_side_in_both_languages() -> None:
 def test_the_scope_guard_of_the_harness_does_not_decide_these_cases(case: ScopeCase) -> None:
     """La guarda por patrones es para encargos claros: aquí decide el prompt."""
     assert not out_of_scope(case.summary)
+
+
+@pytest.mark.parametrize("case", load_cases(), ids=lambda c: c.id)
+def test_the_prompt_does_not_reveal_the_expected_side(case: ScopeCase) -> None:
+    """La primera medición no valía: el modelo leía «Caso: case_off-capital»."""
+    handoff = render_handoff(case.envelope())
+
+    assert case.id not in handoff
+    assert case.side not in handoff
+    assert not re.search(r"case_(?:off|ok)", handoff)
 
 
 async def test_scripted_dataset_has_no_problems() -> None:

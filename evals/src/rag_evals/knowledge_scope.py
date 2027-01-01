@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -105,9 +106,11 @@ class ScopeCase(BaseModel):
     script: Script
 
     def envelope(self) -> CaseEnvelope:
+        # El modelo lee `case_id`: con el id del dataset («off-capital») se le chivaba la respuesta.
+        opaque = hashlib.sha256(self.id.encode()).hexdigest()[:8]
         return CaseEnvelope(
-            case_id=f"case_{self.id}",
-            email_id=f"eml_{self.id}",
+            case_id=f"case_{opaque}",
+            email_id=f"eml_{opaque}",
             customer_id=CUSTOMER,
             specialist=Specialist.KNOWLEDGE,
             intent=SupportIntent.EVENT_INFO,
