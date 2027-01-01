@@ -940,8 +940,8 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
 ## 15.5 · Desplegar desde GitHub sin claves
 
-**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.** Falta el
-workflow `terraform-gcp.yml`, pendiente de la decisión de Sergio; las filas de plan y apply describen el diseño.
+**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.** El
+workflow `terraform-gcp.yml` va en la PR #88, apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
 
 Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
 registrado, sin guardar ninguna clave.
@@ -977,7 +977,7 @@ una IP, una URL, el proyecto o la cuenta de facturación.
 2. `apply` de `gcp-bootstrap`: la cuenta de apply y los permisos de las dos.
 3. `apply` de `gcp`: suelta esos tres recursos del estado sin destruirlos y destruye el permiso antiguo (1 `destroy`
    esperado).
-4. En GitHub, el environment `gcp-apply` y los secretos.
+4. Con la PR #49 y la #88 en `main`: en GitHub, el environment `gcp-apply`, los secretos y, al final, la variable.
 
 **Hallazgo:** la cuenta por defecto de App Engine tiene `editor` en el proyecto. Google la crea así si la organización no
 lo impide y recomienda quitárselo. La CI no puede actuar como ella; retirar ese rol queda pendiente del permiso de
