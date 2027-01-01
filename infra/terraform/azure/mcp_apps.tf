@@ -53,6 +53,7 @@ locals {
   internal_service = merge(local.public_service, {
     external     = false
     models       = false
+    knowledge    = false
     min_replicas = var.mcp_min_replicas
     max_replicas = 1
   })

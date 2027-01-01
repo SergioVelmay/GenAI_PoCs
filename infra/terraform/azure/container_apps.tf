@@ -17,8 +17,8 @@
 
 locals {
   container_apps_on = var.container_apps_enabled
-  # El entorno y la red los usan también los workers de colas (queue_workers.tf).
-  apps_env = local.container_apps_on || var.queue_workers_enabled ? 1 : 0
+  # El entorno y la red los usan también los agentes (queue_workers.tf).
+  apps_env = local.container_apps_on ? 1 : 0
 
   apps_subnet_cidr = cidrsubnet(var.container_apps_vnet_cidr, 27 - tonumber(split("/", var.container_apps_vnet_cidr)[1]), 0)
 
@@ -35,40 +35,51 @@ locals {
     TELEMETRY__EXPORTER   = local.collector_on ? "otlp" : "none"
   }
 
-  # Solo los servicios con `models`: Azure OpenAI y Cosmos DB con la identidad gestionada.
-  models_env = local.container_apps_on ? merge(
-    {
-      LLM_PROVIDER                        = "azure"
-      AZURE_OPENAI__ENDPOINT              = "https://${local.foundry_subdomain}.openai.azure.com/"
-      AZURE_OPENAI__CHAT_DEPLOYMENT       = var.foundry_models.chat.name
-      AZURE_OPENAI__CHEAP_CHAT_DEPLOYMENT = var.foundry_models.cheap_chat.name
-      AZURE_OPENAI__EMBEDDING_DEPLOYMENT  = var.foundry_models.embedding.name
-      AZURE_OPENAI__JUDGE_DEPLOYMENT      = var.foundry_models.judge.name
-      RETRIEVAL__BACKEND                  = "cosmos"
-      RETRIEVAL__EMBEDDINGS               = "azure"
-      COSMOS__ENDPOINT                    = try(azurerm_cosmosdb_account.knowledge[0].endpoint, "")
-      COSMOS__DATABASE                    = try(azurerm_cosmosdb_sql_database.genaipocs[0].name, "")
-      COSMOS__CONTAINER                   = try(azapi_resource.cosmos_container[0].name, "")
-    },
-  ) : {}
+  # Solo los servicios con `models`: Azure OpenAI con la identidad gestionada.
+  llm_env = local.container_apps_on ? {
+    LLM_PROVIDER                        = "azure"
+    AZURE_OPENAI__ENDPOINT              = "https://${local.foundry_subdomain}.openai.azure.com/"
+    AZURE_OPENAI__CHAT_DEPLOYMENT       = var.foundry_models.chat.name
+    AZURE_OPENAI__CHEAP_CHAT_DEPLOYMENT = var.foundry_models.cheap_chat.name
+    AZURE_OPENAI__EMBEDDING_DEPLOYMENT  = var.foundry_models.embedding.name
+    AZURE_OPENAI__JUDGE_DEPLOYMENT      = var.foundry_models.judge.name
+  } : {}
+
+  # Solo los servicios con `knowledge`: la base de conocimiento en Cosmos DB.
+  knowledge_env = local.container_apps_on ? {
+    RETRIEVAL__BACKEND    = "cosmos"
+    RETRIEVAL__EMBEDDINGS = "azure"
+    COSMOS__ENDPOINT      = try(azurerm_cosmosdb_account.knowledge[0].endpoint, "")
+    COSMOS__DATABASE      = try(azurerm_cosmosdb_sql_database.genaipocs[0].name, "")
+    COSMOS__CONTAINER     = try(azapi_resource.cosmos_container[0].name, "")
+  } : {}
 
   # Un servicio público normal: puerto 8000, con modelos y Cosmos, y escala a cero.
   # - external: false = solo desde dentro del entorno (sin restricción de IP: no es alcanzable).
-  # - models: roles de Foundry y de datos de Cosmos, y sus variables. Sin él, mínimo privilegio.
+  # - models: rol de Foundry y sus variables; knowledge: lo mismo con los datos de Cosmos. Sin
+  #   ellos, mínimo privilegio.
+  # - queues: colas de Service Bus que consume. Con ellas es un worker: sin ingress ni sondas HTTP, y
+  #   escala por mensajes y no por peticiones.
   # - secrets: variable → valor, como secreto de Container Apps y no en claro en la revisión.
   # - identity_ids: identidades asignadas por el usuario, además de la del sistema.
+  # - startup_failures: sondas de arranque fallidas (una cada 3 s) antes de reiniciar el contenedor.
   public_service = {
-    port         = 8000
-    external     = true
-    models       = true
-    min_replicas = 0
-    max_replicas = var.container_apps_max_replicas
-    secrets      = {}
-    identity_ids = []
+    startup_failures = 10
+    port             = 8000
+    external         = true
+    models           = true
+    knowledge        = true
+    queues           = []
+    command          = null
+    min_replicas     = 0
+    max_replicas     = var.container_apps_max_replicas
+    secrets          = {}
+    identity_ids     = []
   }
 
   # Más rtvpg y rtvsrch (14 B.8a, private_data.tf) con PostgreSQL y AI Search encendidos, y
-  # ticketing_api, los servidores MCP y su gateway (14 B.8b, mcp_apps.tf).
+  # ticketing_api, los servidores MCP y su gateway (14 B.8b, mcp_apps.tf), y los agentes
+  # (queue_workers.tf).
   container_apps = merge(local.container_apps_on ? {
     edge_api = merge(local.public_service, {
       short = "edge"
@@ -93,7 +104,7 @@ locals {
       args  = []
       env   = {}
     })
-  } : {}, local.private_retrieval_apps, local.mcp_apps)
+  } : {}, local.private_retrieval_apps, local.mcp_apps, local.agent_apps)
 }
 
 resource "azurerm_virtual_network" "apps" {
@@ -199,23 +210,26 @@ resource "azurerm_container_app" "service" {
     }
   }
 
-  ingress {
-    external_enabled           = each.value.external
-    target_port                = each.value.port
-    transport                  = "auto"
-    allow_insecure_connections = false
+  dynamic "ingress" {
+    for_each = length(each.value.queues) == 0 ? [1] : []
+    content {
+      external_enabled           = each.value.external
+      target_port                = each.value.port
+      transport                  = "auto"
+      allow_insecure_connections = false
 
-    traffic_weight {
-      latest_revision = true
-      percentage      = 100
-    }
+      traffic_weight {
+        latest_revision = true
+        percentage      = 100
+      }
 
-    dynamic "ip_security_restriction" {
-      for_each = each.value.external ? local.ingress_cidrs : {}
-      content {
-        name             = ip_security_restriction.key
-        action           = "Allow"
-        ip_address_range = ip_security_restriction.value
+      dynamic "ip_security_restriction" {
+        for_each = each.value.external ? local.ingress_cidrs : {}
+        content {
+          name             = ip_security_restriction.key
+          action           = "Allow"
+          ip_address_range = ip_security_restriction.value
+        }
       }
     }
   }
@@ -224,20 +238,48 @@ resource "azurerm_container_app" "service" {
     min_replicas = each.value.min_replicas
     max_replicas = each.value.max_replicas
 
-    http_scale_rule {
-      name                = "http-concurrency"
-      concurrent_requests = "10"
+    polling_interval_in_seconds = length(each.value.queues) > 0 ? 15 : null
+    cooldown_period_in_seconds  = length(each.value.queues) > 0 ? 120 : null
+
+    dynamic "http_scale_rule" {
+      for_each = length(each.value.queues) == 0 ? [1] : []
+      content {
+        name                = "http-concurrency"
+        concurrent_requests = "10"
+      }
+    }
+
+    # Sin connection strings (local_auth desactivado): KEDA lee la cola con la identidad.
+    dynamic "custom_scale_rule" {
+      for_each = each.value.queues
+      content {
+        name             = replace(custom_scale_rule.value, "/[._]/", "-")
+        custom_rule_type = "azure-servicebus"
+        metadata = {
+          queueName              = custom_scale_rule.value
+          namespace              = azurerm_servicebus_namespace.main.name
+          messageCount           = tostring(var.queue_worker_messages_per_replica)
+          activationMessageCount = "0"
+        }
+        identity_id = "System" # azurerm 5.x: con mayúscula (en 4.x, "system").
+      }
     }
 
     container {
-      name   = replace(each.key, "_", "-")
-      image  = each.value.image
-      cpu    = each.value.cpu
-      memory = "${each.value.cpu * 2}Gi"
-      args   = length(each.value.args) > 0 ? each.value.args : null
+      name    = replace(each.key, "_", "-")
+      image   = each.value.image
+      cpu     = each.value.cpu
+      memory  = "${each.value.cpu * 2}Gi"
+      command = each.value.command
+      args    = length(each.value.args) > 0 ? each.value.args : null
 
       dynamic "env" {
-        for_each = merge(local.base_env, each.value.models ? local.models_env : {}, each.value.env)
+        for_each = merge(
+          local.base_env,
+          each.value.models ? local.llm_env : {},
+          each.value.knowledge ? local.knowledge_env : {},
+          each.value.env,
+        )
         content {
           name  = env.key
           value = env.value
@@ -252,18 +294,24 @@ resource "azurerm_container_app" "service" {
         }
       }
 
-      startup_probe {
-        transport               = "HTTP"
-        path                    = "/health"
-        port                    = each.value.port
-        interval_seconds        = 3
-        failure_count_threshold = 10
+      dynamic "startup_probe" {
+        for_each = length(each.value.queues) == 0 ? [1] : []
+        content {
+          transport               = "HTTP"
+          path                    = "/health"
+          port                    = each.value.port
+          interval_seconds        = 3
+          failure_count_threshold = each.value.startup_failures
+        }
       }
 
-      readiness_probe {
-        transport = "HTTP"
-        path      = each.key == "edge_api" ? "/ready" : "/health"
-        port      = each.value.port
+      dynamic "readiness_probe" {
+        for_each = length(each.value.queues) == 0 ? [1] : []
+        content {
+          transport = "HTTP"
+          path      = each.key == "edge_api" ? "/ready" : "/health"
+          port      = each.value.port
+        }
       }
     }
 

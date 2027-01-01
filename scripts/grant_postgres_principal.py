@@ -17,6 +17,9 @@ Idempotente: no recrea un rol que existe y los GRANT se repiten sin efecto. Perf
 - `ticketing` (14 B.8b): solo las tablas de ticketing_api. Lee catálogo, clientes (la compra
   comprueba que existe) y pedidos, inserta pedidos y reembolsos, y de las filas que ya existen
   solo cambia el estado del pedido y el aforo de la sesión. Sin borrar y sin el resto de tablas.
+- `triage`, `cases` y `specialist` (agentes de la 14 B): el worker de triaje crea y cambia casos, y
+  publica el outbox; el de casos, además, decide las aprobaciones; los especialistas A2A solo piden
+  aprobaciones y no pueden decidirlas. Ninguno ve clientes ni pedidos: eso va por ticketing_api.
 """
 
 from __future__ import annotations
@@ -45,8 +48,16 @@ PROFILE_PREFIX = ".azure-genaipocs"
 MASK = "<object-id>"
 
 type AzCli = Callable[[Sequence[str]], str]
-type Profile = Literal["read", "ticketing"]
+type Profile = Literal["read", "ticketing", "triage", "cases", "specialist"]
 PROFILES: tuple[Profile, ...] = get_args(Profile.__value__)
+# Casos y su outbox en la misma transacción (`postgres/cases.py`), y el relay
+# (`postgres/outbox.py`).
+CASE_GRANTS = (
+    "SELECT, INSERT ON support_cases, outbox_events",
+    "UPDATE (email_id, customer_id, specialist, status, envelope, outcome, approval_id, guardrails,"
+    " updated_at) ON support_cases",
+    "UPDATE (available_at, attempts, published_at, last_error) ON outbox_events",
+)
 # Lo que hacen los repositorios de `adapters/postgres/repositories.py`. `FOR UPDATE` en `orders`
 # necesita `UPDATE` en alguna columna: basta con la del estado.
 TABLE_GRANTS: Mapping[Profile, tuple[str, ...]] = {
@@ -57,6 +68,14 @@ TABLE_GRANTS: Mapping[Profile, tuple[str, ...]] = {
         "UPDATE (status) ON orders",
         "UPDATE (available) ON sessions",
     ),
+    "triage": CASE_GRANTS,
+    # Una decisión no cambia lo que se aprobó: ni la tool ni sus argumentos.
+    "cases": (
+        *CASE_GRANTS,
+        "SELECT ON approval_requests",
+        "UPDATE (status, reviewer, note, decided_at, result) ON approval_requests",
+    ),
+    "specialist": ("SELECT, INSERT ON approval_requests",),
 }
 
 

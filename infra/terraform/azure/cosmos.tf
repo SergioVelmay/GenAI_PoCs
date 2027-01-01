@@ -34,7 +34,7 @@ locals {
     { deployer = data.azurerm_client_config.current.object_id },
     { for index, principal in var.cosmos_data_principal_ids : "principal-${index}" => principal },
     # 14 B.5: identidades de los servicios en Container Apps (container_apps.tf).
-    { for name, app in azurerm_container_app.service : "app-${name}" => app.identity[0].principal_id if local.container_apps[name].models },
+    { for name, app in azurerm_container_app.service : "app-${name}" => app.identity[0].principal_id if local.container_apps[name].knowledge },
   ) : {}
 }
 

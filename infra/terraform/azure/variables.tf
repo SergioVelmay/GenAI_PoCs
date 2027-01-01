@@ -390,9 +390,25 @@ variable "event_log_enabled" {
 }
 
 variable "queue_workers_enabled" {
-  description = "Fase 10.6: workers de casos en Container Apps con autoescalado KEDA por la cola support.emails."
+  description = "Agentes en Container Apps (10.6 y 14 B): workers de triaje y de casos con autoescalado KEDA por cola, y los tres especialistas A2A. Exige container_apps_enabled, vector_db_enabled, mcp_apps_enabled (ticketing_api) y a2a_identity_enabled. Cada caso llama al modelo (coste)."
   type        = bool
   default     = false
+}
+
+variable "a2a_identity_enabled" {
+  description = "Identidad asignada por el usuario del orquestador (sin coste, capa base): con ella pide los tokens de los especialistas A2A. Su object ID va a a2a_orchestrator_principal_id de azure-identity."
+  type        = bool
+  default     = false
+}
+
+variable "agents_conversation_budget_eur" {
+  description = "GUARDRAILS__CONVERSATION_BUDGET_EUR de los agentes desplegados: tope de euros por caso (LLM06)."
+  type        = number
+  default     = 0.05
+  validation {
+    condition     = var.agents_conversation_budget_eur > 0
+    error_message = "Un tope mayor que 0."
+  }
 }
 
 variable "orchestrator_queues_enabled" {
@@ -408,13 +424,13 @@ variable "queue_worker_image" {
 }
 
 variable "queue_worker_max_replicas" {
-  description = "Techo de réplicas: el que permite la cuota TPM del modelo (scripts/capacity_plan.py)."
+  description = "Techo de réplicas de cada worker: el que permiten la cuota TPM del modelo (scripts/capacity_plan.py) y las 50 conexiones de un PostgreSQL B1ms."
   type        = number
-  default     = 4
+  default     = 2
 }
 
 variable "queue_worker_messages_per_replica" {
-  description = "messageCount de KEDA: mensajes en cola por réplica antes de añadir otra."
+  description = "messageCount de KEDA: mensajes en cada cola por réplica antes de añadir otra."
   type        = number
   default     = 8
 }

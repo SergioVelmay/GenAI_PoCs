@@ -44,3 +44,14 @@ variable "case_reviewer_object_ids" {
   type        = list(string)
   default     = []
 }
+
+variable "a2a_orchestrator_principal_id" {
+  description = "Object ID de la identidad gestionada del orquestador (output a2a_identity_principal_id del módulo azure): la única con el rol cases:handle de los especialistas A2A. Vacío = sin asignar."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.a2a_orchestrator_principal_id == "" || can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", var.a2a_orchestrator_principal_id))
+    error_message = "Un object ID (GUID en minúsculas), no el client ID ni el nombre."
+  }
+}

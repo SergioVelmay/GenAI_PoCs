@@ -445,6 +445,63 @@ uv run python scripts/grant_postgres_principal.py --app <ca-tkt-...> --resource-
   --profile ticketing --apply
 ```
 
+### 14 B.6b · Agentes con colas y A2A (código, sin desplegar)
+
+Lo que quedó de la 14 B.6: los workers del flujo asíncrono con KEDA y los especialistas como
+servicios A2A con Entra ID. Preparado el 01-01-2027 con su Terraform y sus tests; **nada creado en
+Azure**.
+
+```mermaid
+flowchart LR
+    E[support.emails] -->|KEDA| T[ca-triage<br/>triaje + relay]
+    T --> DB[(PostgreSQL<br/>casos y outbox)]
+    T -->|relay| Q[case.triaged.*]
+    Q -->|KEDA| C[ca-cases<br/>orquestador + relay]
+    C -->|A2A, token de Entra| R[ca-a2aref<br/>reembolsos]
+    C -->|A2A, token de Entra| V[ca-a2acre<br/>creativo]
+    C -->|A2A, token de Entra| K[ca-a2akno<br/>conocimiento]
+    R & V & K --> M[Foundry]
+    R & K --> CO[(Cosmos DB)]
+    R & V & K -->|ingress interna| TK[ticketing_api]
+    C --> DB
+    C -->|relay| O[case.outcomes]
+```
+
+| Pieza | Decisión | Por qué |
+|---|---|---|
+| Workers | Dos: triaje y casos | Con A2A, el de casos solo reenvía y espera; uno por especialista serían dos aplicaciones más sin nada que hacer |
+| Escalado | Una regla de KEDA por cola; de 0 a 2 réplicas | Sin mensajes no hay réplicas. El máximo lo ponen la cuota del modelo y las 50 conexiones de un PostgreSQL B1ms |
+| Relay del outbox | En los dos workers | Con el relay solo en el triaje, sus réplicas bajarían a cero y los resultados esperarían al siguiente email |
+| Especialistas | Ingress interna, escala a cero | Solo los llama el orquestador, desde el mismo entorno |
+| Identidad del orquestador | Asignada por el usuario, capa base (0 €) | El rol de Entra se asigna una vez; con la del sistema, cada sesión traería otra identidad |
+
+**Quién puede hacer qué** (un test de Terraform o de PostgreSQL comprueba cada fila):
+
+| Aplicación | Modelo | Cosmos DB | PostgreSQL | Service Bus |
+|---|---|---|---|---|
+| `ca-triage` | ✅ | ❌ | Casos y outbox | `support.emails`, y publicar |
+| `ca-cases` | ❌ | ❌ | Casos, outbox y **decidir** aprobaciones | `case.triaged.*`, y publicar |
+| `ca-a2aref`, `ca-a2akno` | ✅ | ✅ lectura | **Pedir** aprobaciones | ❌ |
+| `ca-a2acre` | ✅ | ❌ | **Pedir** aprobaciones | ❌ |
+
+Un especialista que se saliera de su papel no puede aprobar su propia petición: el `UPDATE` lo
+rechaza el servidor de PostgreSQL, no el código.
+
+**A2A con Entra ID** (`A2A__IDENTITY=azure`, PR #89; aplicaciones y rol en
+`infra/terraform/azure-identity/a2a.tf`): una audiencia por especialista, el app role
+`cases:handle`, que solo admite aplicaciones, y el object ID del orquestador en la lista. Sin el rol,
+Entra no emite ni el token.
+
+**Orden del despliegue:** 1) identidad del orquestador (`a2a_identity_enabled`, 0 €); 2) app role en
+`azure-identity`, **antes del primer token**: Azure guarda en caché los de las identidades
+gestionadas y uno sin el rol seguiría dando `403`; 3) el resto con `queue_workers_enabled`; 4)
+migraciones, datos y los perfiles `triage`, `cases` y `specialist` de
+`scripts/grant_postgres_principal.py`.
+
+⚠️ **Por comprobar en la nube:** los claims de un token real, los rechazos (sin rol, otra identidad,
+otra audiencia), el arranque en frío de la cadena (worker → especialista → `ticketing_api`) y el
+coste por caso.
+
 ## 2. Resultados
 
 ### 14 B.1 (medido el 19-12-2026)
@@ -1056,8 +1113,14 @@ comprobado, así que los `plan` los siguen contando a precio de tarifa.
   capacidad para B1ms. Límite: la latencia medida incluye la distancia entre regiones; en producción,
   app y base van en la misma.
 
+- **Agentes: un interruptor para workers y especialistas (14 B.6b):** `queue_workers_enabled` los
+  enciende juntos y exige `ticketing_api` y PostgreSQL. Límite: `mcp_apps_enabled` trae también los
+  servidores MCP y su gateway, que los agentes no usan; con cero réplicas no cuestan.
+
 ## 5. Pendiente con coste
 
+Desplegar y medir los agentes de la 14 B.6b, con las evals que llaman al modelo
+(`rag_evals.knowledge_scope` y `rag_evals.language_preference`, con su tope en euros).
 Comprobar en la factura de enero la tarifa de reposo de las réplicas de la 14 B.8b. Por decidir: quitar `cosmos_full_text_preview`
 en la suscripción personal (el `plan` lo propone siempre y el full-text en español funciona sin ella).
 Lo que necesite

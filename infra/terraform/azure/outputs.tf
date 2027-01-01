@@ -162,9 +162,10 @@ output "app_config_keys" {
 # ---------- 14 B.5: servicios en Container Apps (null si container_apps_enabled = false) ----------
 
 output "container_apps" {
-  description = "URL HTTPS de cada servicio en Container Apps."
+  description = "URL HTTPS de cada servicio en Container Apps (los workers de colas no tienen)."
   value = var.container_apps_enabled ? {
     for name, app in azurerm_container_app.service : name => "https://${app.ingress[0].fqdn}"
+    if length(local.container_apps[name].queues) == 0
   } : null
 }
 
@@ -173,6 +174,12 @@ output "container_apps" {
 output "mcp_gateway_url" {
   description = "Endpoint MCP del gateway (MCP__GATEWAY_URL)."
   value       = var.container_apps_enabled && var.mcp_apps_enabled ? "https://${azurerm_container_app.service["mcp_gateway"].ingress[0].fqdn}/mcp" : null
+}
+
+output "a2a_identity_principal_id" {
+  description = "Object ID de la identidad del orquestador: a2a_orchestrator_principal_id del módulo azure-identity."
+  value       = one(azurerm_user_assigned_identity.orchestrator[*].principal_id)
+  sensitive   = true
 }
 
 output "mcp_gateway_identity_principal_id" {

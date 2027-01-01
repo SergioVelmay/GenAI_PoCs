@@ -65,9 +65,12 @@ event_log_enabled = false
 # Fase 6.4: APIM como MCP gateway (~50 $/mes). Requiere los servidores MCP en HTTPS (fase 14).
 apim_enabled = false
 
-# Fase 10.6: workers de casos en Container Apps con KEDA (0 réplicas sin mensajes). Requiere la
-# imagen del orquestador en un registro (fase 14).
+# 10.6 y 14 B: workers de triaje y de casos con KEDA (0 réplicas sin mensajes) y especialistas A2A.
+# Exige container_apps_enabled, vector_db_enabled, mcp_apps_enabled y la identidad del orquestador,
+# que es gratis y se queda: su object ID (output a2a_identity_principal_id) va a azure-identity.
+a2a_identity_enabled  = false
 queue_workers_enabled = false
+# agents_conversation_budget_eur = 0.05 # Tope de euros por caso.
 # queue_worker_image  = "ghcr.io/<owner>/genaipocs-agents@sha256:<digest>"
 
 # 14 B.5: edge_api y retrieval en Container Apps (escala a cero) en una VNet con service endpoint

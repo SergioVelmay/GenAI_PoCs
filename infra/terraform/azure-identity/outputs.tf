@@ -43,3 +43,8 @@ output "gateway_app_id_uri" {
   description = "MCP__GATEWAY_AUTH__AUDIENCE: audiencia del token de entrada del gateway."
   value       = local.gateway_app_id_uri
 }
+
+output "a2a_audience_template" {
+  description = "A2A__AUDIENCE_TEMPLATE: App ID URI de cada especialista, con el tenant."
+  value       = "${local.a2a_uri_prefix}/{specialist}"
+}

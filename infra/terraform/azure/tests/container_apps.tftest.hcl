@@ -178,7 +178,7 @@ run "container_apps_need_cosmos_and_foundry" {
   expect_failures = [azurerm_container_app.service]
 }
 
-run "queue_workers_share_the_environment" {
+run "queue_workers_need_the_services_and_their_data" {
   command = plan
 
   variables {
@@ -186,8 +186,5 @@ run "queue_workers_share_the_environment" {
     queue_worker_image    = "ghcr.io/genaipocs/genaipocs-agents@sha256:3333333333333333333333333333333333333333333333333333333333333333"
   }
 
-  assert {
-    condition     = length(azurerm_container_app_environment.main) == 1 && length(azurerm_container_app.service) == 0 && azurerm_container_app.triage_worker[0].workload_profile_name == "Consumption"
-    error_message = "Los workers usan el mismo entorno (y su VNet) sin los servicios."
-  }
+  expect_failures = [terraform_data.agents_requirements]
 }
