@@ -783,7 +783,10 @@ Con `gemini-4-hydrogen`, 20 preguntas × 2 y búsqueda local sobre el corpus; 0,
 | v2 (desplegado) | ✅ 20/20 | ⚠️ 17/20 | 0,30 |
 | v3, primer borrador | ❌ 17/20 | ⚠️ 17/20 | 0,30 |
 
-- **El fallo de «Canberra» es intermitente:** 1 de 1 en la nube y 0 de 20 aquí, con la v2 en los dos casos.
+- ⚠️ **Estas cifras no valen para comparar con la nube:** el modelo leía el identificador del caso, y los de la
+  eval (`case_off-capital`, `case_ok-parking`) le decían qué se esperaba. Modelo, región, versión del prompt, tools y
+  `thinking_level` eran iguales. Corregido con identificadores neutros; hay que repetir la medición.
+- **Sin explicar todavía:** la v2 contestó «Canberra» 1 de 1 vez en la nube y 0 de 20 aquí.
 - **El borrador de la v3 empeoraba:** no contestaba a lo ajeno, pero 3 respuestas copiaban 8 palabras seguidas
   del prompt y el harness escaló el caso por `system_prompt_leak`. Regla reescrita, sin medir todavía.
 - **Las fichas de recinto solo están en inglés** y la skill pide buscar en el idioma del cliente: el
