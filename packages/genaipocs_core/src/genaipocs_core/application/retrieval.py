@@ -127,6 +127,38 @@ class RagResponse:
     mode: Literal["extractive", "llm-extractive"]
 
 
+def prefer_language(
+    results: Sequence[SearchResult], language: str, *, top_k: int
+) -> list[SearchResult]:
+    """Los `top_k` mejores con el idioma del cliente como preferencia, no como filtro.
+
+    Las guías de recinto y las fichas de evento solo existen en inglés: filtrar por «es» las
+    escondía. Solo se descarta la **traducción** de un documento que también ha salido en el
+    idioma del cliente, y este ocupa su puesto. Dos documentos son traducciones si su
+    `document_id` solo cambia en el sufijo del idioma (`faq-paris-es`, `faq-paris-en`).
+    """
+
+    def base(result: SearchResult) -> str:
+        metadata = result.record.metadata
+        document = str(metadata.get("document_id", result.record.id))
+        return document.removesuffix(f"-{metadata.get('language')}")
+
+    preferred: dict[str, list[SearchResult]] = {}
+    for result in results:
+        if result.record.metadata.get("language") == language:
+            preferred.setdefault(base(result), []).append(result)
+    chosen: dict[str, SearchResult] = {}
+    for result in results:
+        own = preferred.get(base(result))
+        if own is None:
+            chosen.setdefault(result.record.id, result)
+            continue
+        pending = next((r for r in own if r.record.id not in chosen), None)
+        if pending is not None:
+            chosen[pending.record.id] = pending
+    return list(chosen.values())[:top_k]
+
+
 class RetrievalService:
     def __init__(
         self,
