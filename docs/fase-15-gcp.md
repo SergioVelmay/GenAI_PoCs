@@ -765,8 +765,10 @@ Lo que hemos aprendido:
   interno, no «no disponible». En local no se veía porque ahí cada servicio usa un puerto distinto.
   - **El primer arreglo no funcionó:** la variable vacía cuenta como no definida
     (`env_ignore_empty`) y el 401 seguía ahí. Lo mostró repetir el caso tras el `apply`, no el test del plan.
-  - **El segundo** apunta a `http://127.0.0.1:9`, que rechaza la conexión. En local, la tool responde «El
-    servicio de ticketing no está disponible ahora.». Pendiente de aplicar.
+  - **El segundo** apunta a `http://127.0.0.1:9`, que rechaza la conexión. Aplicado el 01-01-2027 a
+    las 11:56 UTC y comprobado en la nube: `list_my_orders` da `unavailable` en 17 ms (antes, un 401 del
+    propio contenedor como `internal_error`), sin errores en el log. El agente avisa al cliente de que no puede
+    consultar sus pedidos y le pide el recinto (7,2 s, 0,0123 €).
 - **El SDK de A2A llena las trazas:** unos 50 spans vacíos por caso; el mismo caso pasó de 63 a 14. Apagados el 01-01-2027 con
   `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false`, sin perder los de la aplicación (28 tests en verde).
 - ⚠️ **Responde fuera de tema.** El prompt no lo prohíbe y afecta a las tres nubes: por decidir si se
