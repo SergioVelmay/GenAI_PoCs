@@ -34,6 +34,11 @@ data/benchmarks/
 # Valores personales (suscripción, email): se versiona solo la plantilla.
 *.tfvars
 !*.tfvars.example
+# Fase 15.5: lo desplegado en la capa base de GCP (interruptores e imágenes), sin datos personales:
+# lo comparten la CI y el portátil, y un test comprueba que no lleva ninguno.
+!infra/terraform/gcp/deployed.tfvars
+# Credenciales temporales que escribe google-github-actions/auth en la CI.
+gha-creds-*.json
 # Backend remoto (fase 13.1): nombre del bucket del estado; se versiona solo la plantilla.
 *.tfbackend
 !*.tfbackend.example
