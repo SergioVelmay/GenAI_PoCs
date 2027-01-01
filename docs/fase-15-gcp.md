@@ -938,6 +938,46 @@ sweeper: {"apply": true, "apply_source": "env", "budget_exceeded": false, "spend
 En la pausa no arrancó ningún servicio salvo el barrido. **Para la próxima:** el gasto leído al cerrar una
 sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
+## 15.5 · Desplegar desde GitHub sin claves
+
+**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.**
+
+Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
+registrado, sin guardar ninguna clave.
+
+| | AWS (13.2) | GCP (15.5) |
+|---|---|---|
+| Identidad de la CI | `aws-bootstrap` | `gcp-bootstrap` |
+| Credenciales en una PR | Rol de solo lectura | Ninguna: la federación solo acepta tokens de `main` |
+| Plan | En la PR y en `main` | En `main`, con una cuenta de solo lectura |
+| Apply | Environment `aws-apply`, con aprobación | Environment `gcp-apply`, con aprobación |
+| Permisos del apply | `AdministratorAccess` con cuatro `Deny` | Un rol por servicio de la capa base, sin `owner` ni `editor` |
+
+**Dos puertas.** El proveedor solo acepta tokens de este repositorio (por IDs numéricos) y de `main`. Después, cada
+cuenta solo acepta su `sub`: la de plan, el de la rama `main`; la de apply, el del environment `gcp-apply`. Antes, un
+único permiso valía para todo el repositorio.
+
+**Lo que la CI no puede hacer, a propósito:** crear o modificar cuentas de servicio, conceder roles en el proyecto y
+editar roles propios. Con cualquiera de las tres podría darse más permisos. Las condiciones de IAM no sirven para
+acotarlo, porque las cuentas de servicio no exponen `resource.name`. Esos cambios los aplica Sergio en local.
+
+**Lo desplegado, en el repositorio.** `infra/terraform/gcp/deployed.tfvars` lleva los interruptores y las imágenes por
+digest. Lo usan la CI y el portátil (`terraform plan -var-file=deployed.tfvars`), y un test falla si aparece un correo,
+una IP, una URL, el proyecto o la cuenta de facturación.
+
+**Orden para activarlo** (cada paso con permiso de Sergio):
+
+1. En `gcp-bootstrap`, `terraform import` del pool, el proveedor y la cuenta de plan, que existen desde la 15.1. Un pool
+   borrado bloquea su ID 30 días: se importan, no se recrean.
+2. `apply` de `gcp-bootstrap`: la cuenta de apply y los permisos de las dos.
+3. `apply` de `gcp`: suelta esos tres recursos del estado sin destruirlos y destruye el permiso antiguo (1 `destroy`
+   esperado).
+4. En GitHub, el environment `gcp-apply` y los secretos.
+
+**Hallazgo:** la cuenta por defecto de App Engine tiene `editor` en el proyecto. Google la crea así si la organización no
+lo impide y recomienda quitárselo. La CI no puede actuar como ella; retirar ese rol queda pendiente del permiso de
+Sergio.
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |

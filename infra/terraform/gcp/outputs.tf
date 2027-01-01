@@ -7,16 +7,6 @@ output "app_service_account" {
   value       = google_service_account.app.email
 }
 
-output "ci_service_account" {
-  description = "service_account de google-github-actions/auth (fase 15)."
-  value       = var.ci_federation_enabled ? google_service_account.ci[0].email : null
-}
-
-output "ci_workload_identity_provider" {
-  description = "workload_identity_provider de google-github-actions/auth (fase 15)."
-  value       = var.ci_federation_enabled ? google_iam_workload_identity_pool_provider.github[0].name : null
-}
-
 output "budget_alerts_topic" {
   description = "Tema de los avisos de los presupuestos (15.1): lo lee el barrido (15.2)."
   value       = google_pubsub_topic.budget_alerts.id

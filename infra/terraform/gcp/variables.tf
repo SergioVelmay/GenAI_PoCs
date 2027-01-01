@@ -527,38 +527,8 @@ variable "developer_members" {
   }
 }
 
-variable "ci_federation_enabled" {
-  description = "Workload Identity Federation para GitHub Actions (gratis). La CI la usará en la fase 15."
-  type        = bool
-  default     = true
-}
-
-variable "github_repository" {
-  description = "owner/repo que puede federarse."
-  type        = string
-  default     = "SergioVelmay/GenAI_PoCs"
-}
-
 # Los nombres se pueden renombrar o volver a registrar; los IDs numéricos, no. La condición del
 # proveedor usa los IDs para que un repositorio homónimo creado tras un renombrado no herede acceso.
-variable "github_repository_id" {
-  description = "gh api repos/<owner>/<repo> --jq .id"
-  type        = string
-  default     = "1405357932"
-}
-
-variable "github_owner_id" {
-  description = "gh api repos/<owner>/<repo> --jq .owner.id"
-  type        = string
-  default     = "42042494"
-}
-
-variable "ci_allowed_refs" {
-  description = "Refs de Git cuyos workflows pueden obtener credenciales de GCP. Las PR no: código sin revisar."
-  type        = list(string)
-  default     = ["refs/heads/main"]
-}
-
 # ---------- Estado compartido del edge (memorystore.tf, 10.G2) ----------
 
 variable "memorystore_enabled" {
