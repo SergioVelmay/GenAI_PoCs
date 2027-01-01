@@ -10,7 +10,12 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 | 14 B.1 | `6206d01` | `azurerm` 5.x, estado remoto en Blob Storage, capa base con dos presupuestos (1 € de la capa base y 10 € de la fase) y MFA obligatoria en la suscripción |
 | 14 B.2 | `35bdb35` | Red de seguridad en la nube: barrido en Functions Flex (simulacro), App Configuration Free + Key Vault, Log Analytics y App Insights con tope de 0,1 GB/día, y alertas de log detrás de su propio interruptor |
 | 14 B.3 y 14 B.4 | `2af5ed5` | Imágenes de GHCR comprobadas (plataformas y firma); Foundry por token, Content Safety, Language y Document Intelligence F0, y Cosmos DB en la capa gratuita con 1000 RU/s en el contenedor |
-| 14 B.5 | `a22348e` y (este commit) | `edge_api` y `retrieval` en Container Apps (escala a cero) en una VNet con service endpoint a Cosmos, collector sidecar con identidad gestionada, `/ask` y `/ask/stream` medidos; corregidos la IP del cliente (rango de Envoy) y los logs del entorno (Azure Monitor). Corpus indexado en Cosmos |
+| 14 B.5 | `a22348e` y `bdfa4cf` | `edge_api` y `retrieval` en Container Apps (escala a cero) en una VNet con service endpoint a Cosmos, collector sidecar con identidad gestionada, `/ask` y `/ask/stream` medidos; corregidos la IP del cliente (rango de Envoy) y los logs del entorno (Azure Monitor). Corpus indexado en Cosmos |
+| 14 B.6 | `7038e9e` y `d43b229` | Paquetes reproducibles de las Functions y espera humana en Durable Functions, medida de punta a punta |
+| 14 B.7 | `7514f53`, `6c1efe8` y `eadc953` | Aplicaciones de Entra ID, OBO real y Entra delante de la espera humana |
+| 14 B.8a | `0aba9be`, `3ba7397` y `ce68b44` | Retrieval contra PostgreSQL (DiskANN) y AI Search por private endpoints, con el golden contra lo desplegado |
+| 14 B.8b | `e0edf66`, `d4c5a0a` y `60cacea` | `ticketing_api`, servidores MCP y gateway con OBO sin secreto; primera llamada de 121,5 s y error a 7,7 s |
+| 14 B.6b | `82beb5c` | Agentes con colas y A2A, solo código: workers con KEDA, tres especialistas internos con Entra ID y permisos por papel. Sin desplegar |
 
 ## Parte sin coste (PR #42)
 
@@ -930,6 +935,9 @@ por tres servicios encadenados (gateway, servidor MCP y `ticketing_api`):
 | Reintentos 2 a 6 | ~10,5 s cada uno, el mismo error | ❌ |
 | Reintento 7 | 6,6 s, 6 pedidos, a los 180,6 s de empezar | ✅ |
 | Siguientes, en caliente | 0,7 s | ✅ |
+
+Son dos medidas de la misma prueba: **121,5 s** es lo que duró la primera llamada, que acabó en error;
+**180,6 s** (181 s), lo que esperó el cliente desde el principio hasta la primera respuesta válida.
 
 **Qué pasó.** El error dice «Sin respuesta en 10 s. Puedes reintentar una vez», y con un solo reintento
 el cliente se queda sin respuesta. `TICKETING_API__TIMEOUT_S = 30` no ayuda: corta antes el tiempo
