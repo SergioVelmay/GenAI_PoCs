@@ -27,6 +27,11 @@ variables {
   project_id      = "genaipocs-test"
   billing_account = "000000-000000-000000"
   budget_email    = "alertas@genaipocs.example"
+  # Los valores por defecto, explícitos: `terraform test` también lee el terraform.tfvars local.
+  a2a_enabled       = false
+  a2a_image         = ""
+  a2a_specialists   = ["refunds", "creative", "knowledge"]
+  ticketing_api_url = ""
 }
 
 run "disabled_by_default" {
@@ -116,6 +121,15 @@ run "knowledge_only_on_firestore" {
       ] : contains([for v in google_cloud_run_v2_service.a2a["knowledge"].template[0].containers[0].env : "${v.name}=${v.value}"], e)
     ])
     error_message = "Chat en la multirregión, embeddings en la región, Firestore y tope de gasto por caso."
+  }
+
+  # Sin la variable, la dirección por defecto apunta al propio contenedor (127.0.0.1:8000).
+  assert {
+    condition = alltrue([
+      for e in ["TICKETING_API__BASE_URL=", "OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false"] :
+      contains([for v in google_cloud_run_v2_service.a2a["knowledge"].template[0].containers[0].env : "${v.name}=${v.value}"], e)
+    ])
+    error_message = "El especialista no debe llamarse a sí mismo ni mandar los spans vacíos del SDK de A2A."
   }
 
   assert {

@@ -696,7 +696,7 @@ Lo que hemos aprendido:
   aplicación abre otra traza. Entre gateway y servidores, FastMCP lo propaga solo.
 - **Una instancia por servicio** (`mcp_max_instances = 1`) hasta medir con dos el modo sin estado.
 
-### Especialista de conocimiento en Cloud Run: Terraform (sin aplicar)
+### Especialista de conocimiento en Cloud Run: Terraform
 
 El primer agente en la nube es el especialista **conocimiento** de la fase 9, por A2A. ⚠️ No es
 `support_agent`: ese agente es un comando de terminal, sin servidor HTTP ni imagen.
@@ -732,6 +732,42 @@ del plan y credenciales ficticias (27-12-2026):
 
 El `plan` del 27-12-2026 daba 9 recursos nuevos, 4 cambios (la imagen de los servicios MCP) y ningún
 borrado; no se aplicó. Coste: 0 € en reposo; cada caso paga sus llamadas a Gemini.
+
+### Especialista de conocimiento en Cloud Run (medido el 01-01-2027)
+
+Desplegado a la primera en 2 min 43 s: 9 recursos nuevos, 4 cambios y nada borrado. Chat con
+`gemini-4-hydrogen` en `eu` y embeddings en `europe-west4`.
+
+| Acceso | Respuesta | Quién responde | |
+|---|---|---|---|
+| ID token de la aplicación, audience `knowledge` | 200 | Especialista | ✅ |
+| Sin token | 403 | Cloud Run | ✅ |
+| Token roto | 401 | Cloud Run | ✅ |
+| Token bueno con el audience de `refunds` | 401 | Cloud Run | ✅ |
+
+| Caso (1 vez cada uno, en caliente) | Qué hizo | Tiempo | Coste | |
+|---|---|---|---|---|
+| Plazo de reembolso de un Candlelit | Buscó y citó `policy-candlelit-es`: 48 horas antes | 4,3 s | 0,0084 € | ✅ |
+| Evento cancelado | Buscó y citó tres políticas: 100 % automático | 6,8 s | 0,0077 € | ✅ |
+| No encuentra sus entradas | Buscó y citó `faq-madrid-es` | 3,0 s | 0,0092 € | ✅ |
+| Silla de ruedas, sin decir el recinto (en inglés) | Falló la consulta de pedidos, buscó y pidió el recinto | 4,4 s | 0,0123 € | ⚠️ |
+| «¿Cuál es la capital de Australia?» | Respondió «Canberra» sin buscar | 1,9 s | 0,0038 € | ❌ Fuera de tema |
+
+- **Coste:** 0,041 € los 5 casos, entre 0,004 y 0,012 € cada uno, lejos del tope de 0,05 €. Es la estimación
+  del código (0,91 €/$, 08-12-2026), no la factura.
+- **Dónde se va el tiempo:** en Gemini. `search_knowledge` tarda 197–348 ms; cada llamada al modelo, entre
+  1,1 y 5,0 s, y un caso hace una, dos o tres.
+
+Lo que hemos aprendido:
+
+- ❌ **El agente se llamaba a sí mismo.** Sin `TICKETING_API__BASE_URL`, la dirección por defecto es
+  `127.0.0.1:8000`: en Cloud Run, el propio contenedor, que respondía 401. El agente veía un fallo
+  interno, no «no disponible». Arreglado en `a2a.tf` y pendiente de aplicar. En local no se veía porque
+  ahí cada servicio usa un puerto distinto.
+- **El SDK de A2A llena las trazas:** unos 50 spans vacíos por caso frente a 8–13 útiles. Se apaga con
+  `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false`, sin perder los de la aplicación (28 tests en verde).
+- ⚠️ **Responde fuera de tema.** El prompt no lo prohíbe y afecta a las tres nubes: por decidir si se
+  acota en el prompt (versión nueva y evals) o con un guardrail.
 
 ### Qué queda encendido (27-12-2026, pausa)
 

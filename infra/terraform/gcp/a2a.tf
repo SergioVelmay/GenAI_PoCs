@@ -138,6 +138,11 @@ resource "google_cloud_run_v2_service" "a2a" {
             A2A__IDENTITY                       = "gcp"
             A2A__ALLOWED_CALLERS                = jsonencode([google_service_account.app.email])
             GUARDRAILS__CONVERSATION_BUDGET_EUR = tostring(var.a2a_conversation_budget_eur)
+            # Sin ella, la dirección por defecto (127.0.0.1:8000) es este mismo contenedor: el
+            # agente se llamaba a sí mismo y recibía un 401 (medido el 01-01-2027).
+            TICKETING_API__BASE_URL = var.ticketing_api_url
+            # El SDK de A2A añade unos 50 spans vacíos por caso; los de la aplicación no cambian.
+            OTEL_INSTRUMENTATION_A2A_SDK_ENABLED = "false"
           }
         )
         content {
