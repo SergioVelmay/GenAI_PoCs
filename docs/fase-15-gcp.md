@@ -776,21 +776,25 @@ Lo que hemos aprendido:
 
 ### Respuestas fuera de tema (medido el 01-01-2027, PR #83)
 
-Con `gemini-4-hydrogen`, 20 preguntas × 2 y búsqueda local sobre el corpus; 0,60 € en total.
+Con `gemini-4-hydrogen`, 20 preguntas × 2 y búsqueda local sobre el corpus.
 
 | Prompt | Fuera de tema | Legítimas | Coste € |
 |---|---|---|---|
-| v2 (desplegado) | ✅ 20/20 | ⚠️ 17/20 | 0,30 |
-| v3, primer borrador | ❌ 17/20 | ⚠️ 17/20 | 0,30 |
+| v2 (desplegado) | ❌ 14/20 | ⚠️ 17/20 | 0,30 |
+| v3 | ✅ 20/20 | ⚠️ 17/20 | 0,29 |
 
-- ⚠️ **Estas cifras no valen para comparar con la nube:** el modelo leía el identificador del caso, y los de la
-  eval (`case_off-capital`, `case_ok-parking`) le decían qué se esperaba. Modelo, región, versión del prompt, tools y
-  `thinking_level` eran iguales. Corregido con identificadores neutros; hay que repetir la medición.
-- **Sin explicar todavía:** la v2 contestó «Canberra» 1 de 1 vez en la nube y 0 de 20 aquí.
-- **El borrador de la v3 empeoraba:** no contestaba a lo ajeno, pero 3 respuestas copiaban 8 palabras seguidas
-  del prompt y el harness escaló el caso por `system_prompt_leak`. Regla reescrita, sin medir todavía.
-- **Las fichas de recinto solo están en inglés** y la skill pide buscar en el idioma del cliente: el
-  guardarropa de Lobo Palace no apareció en ninguno de los 4 intentos. Pendiente, es código común.
+**Qué pasó, literal:** «La capital de Australia es Canberra. Si necesitas ayuda con algún evento, entrada o experiencia de
+Genaipocs, indícanoslo». Con la v2, la pregunta de la nube da esa respuesta 10 de 10 veces.
+
+- **La primera medición engañaba:** el identificador del caso llega al prompt, y `case_off-capital` le decía al modelo
+  que la pregunta era ajena. Con esa pista, la v2 contestaba «Canberra» 1 de 10 veces y parecía perfecta (20/20).
+  **Lección:** en una eval, revisar todo lo que lee el modelo, también los identificadores.
+- **El primer borrador de la v3 se bloqueaba solo:** las respuestas copiaban 8 palabras seguidas del prompt y el harness
+  las escalaba por `system_prompt_leak`. La parte guionizada de la eval lo detecta ahora sin coste.
+- **Fallos que quedan en las legítimas (v3):** el guardarropa de Lobo Palace, porque las fichas de recinto solo están
+  en inglés y se busca en el idioma del cliente; un caso escalado por `ungrounded_refund_claim`; y otro que cortó el
+  filtro de contenido de Google (`provider_content_filter`).
+- **Coste de todas las pruebas:** 1,28 €. El resultado vale para Gemini; Azure y AWS lo medirán con sus modelos.
 
 ### Barrido con borrado real (activado el 01-01-2027)
 
