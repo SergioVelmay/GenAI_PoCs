@@ -8,7 +8,7 @@ budget_email = "<tu-correo>"      # recibe las alertas de los presupuestos (50, 
 # 13.3: red de seguridad de costes (Lambda cada hora). Antes del apply:
 #   uv run python services/cloud_sweeper/build_lambda.py
 sweeper_enabled = true
-# sweeper_apply = true   # false (por defecto) = simulacro: solo deja en el log lo que borraría
+# sweeper_apply = false  # true (por defecto, desde la 13.7) = borra; false = simulacro, solo lo deja en el log
 
 # Caducidad de la capa efímera de la sesión (sin ella, el barrido la trata como caducada):
 # ephemeral_expires_on = "2026-12-21T20:00:00Z"

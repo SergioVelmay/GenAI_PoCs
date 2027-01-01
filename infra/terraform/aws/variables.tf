@@ -410,9 +410,9 @@ variable "sweeper_enabled" {
 }
 
 variable "sweeper_apply" {
-  description = "false = simulacro (solo deja en el log lo que borraría); true = borra."
+  description = "true = borra lo efímero caducado (desde la 13.7); false = simulacro (solo deja en el log lo que borraría)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "sweeper_budget_kill_ratio" {

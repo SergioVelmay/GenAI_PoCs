@@ -715,6 +715,99 @@ una copia exportada: la primera evaluación falló así. Con un perfil `credenti
 `aws configure export-credentials`, boto3 las renueva solo. Terraform tuvo el mismo fallo al esperar
 el borrado; se resuelve comprobando la cuenta y repitiendo el `plan`.
 
+### 13.7 · Edge y retrieval en ECS Fargate (medido el 01-01-2027)
+
+Primera parte de la 13.7: la puerta pública (`edge_api`) y `retrieval` sobre S3 Vectors, con las
+imágenes ARM64 de GHCR por digest (`aws-sha-228008e`), un balanceador abierto solo a la IP de quien
+prueba y usuarios de prueba en Cognito. Terraform: `services.tf`, apagado por defecto
+(`services_enabled = false`).
+
+**Antes de desplegar (sin coste):**
+
+| Comprobación | Resultado |
+|---|---|
+| Firma de las imágenes de edge y retrieval con cosign | ✅ Válida en las dos |
+| Arranque en local de la imagen de edge de `dc9c381` con S3 Vectors y Titan | ❌ `ModuleNotFoundError: No module named 'openai'` |
+| Lo mismo con `228008e` (arreglo de la PR #82) | ✅ `/health` 200; 236 MiB edge y 186 MiB retrieval |
+| 5 servicios × 3 nubes con solo el SDK de cada nube (`check_cloud_variant.py`, ya en la CI) | ✅ 15 de 15 |
+
+El fallo estaba en la imagen, no en Terraform: desplegada, la tarea se habría parado al arrancar.
+
+**Despliegue y borrado:**
+
+| Paso | Resultado | Tiempo |
+|---|---|---:|
+| Crear | ✅ 22 nuevos, 1 cambio (el barrido pasa a borrar), 0 borrados | 4 min 19 s |
+| De ello, el balanceador | — | 2 min 24 s |
+| Borrar | ✅ 22 borrados, con usuarios y logs | 3 min 54 s |
+| Restos (clústeres, balanceadores, IP elásticas, interfaces de red, Cognito, logs) | ✅ 0 | — |
+
+**Calidad: el mismo golden contra el servicio desplegado** (144 consultas, estrategia `vector`):
+
+| Métrica | En local (13.4) | Desplegado |
+|---|---:|---:|
+| hit@1 | 0,991 | 0,991 |
+| hit@5 | 1,000 | 1,000 |
+| nDCG@5 | 0,980 | 0,980 |
+| Fugas de permisos | 0 | ✅ 0 |
+
+**Acceso:**
+
+| Caso | Resultado |
+|---|---|
+| Anónimo, plan `public` y plan `internal` | ✅ 200, con límites de 5, 20 y 120 |
+| Token roto | ✅ 401 |
+| *Access token* de Cognito (no lleva `aud`) | ✅ 401: solo vale el *ID token* |
+| `X-Forwarded-For` falsificada, dos IP distintas | ✅ El contador sigue bajando (4 → 3 → 2) |
+| Dos clientes reales con IP distintas | ⚠️ Sin probar |
+
+La prueba de la IP falsificada demuestra que inventarse la cabecera no da cuota extra. **No
+demuestra que edge vea la IP del cliente**: si viera la del balanceador, el contador bajaría igual y
+todos los anónimos compartirían cuota. Se comprueba en la segunda parte, con `client.address` en las
+trazas.
+
+**Latencia desde un portátil en España** (incluye la red hasta Estocolmo):
+
+| Llamada | p50 | p95 | n |
+|---|---:|---:|---:|
+| edge `/health` | 115 ms | 217 ms | 20 |
+| edge `/ask` (extractivo, sin LLM) | 333 ms | 445 ms | 15 |
+| retrieval, búsqueda vectorial | 292 ms | 386 ms | 15 |
+
+**Qué pasa si se para la única tarea de edge** (`aws ecs stop-task`):
+
+| Momento | Qué pasó |
+|---:|---|
+| 0 s | Se pide la parada; la tarea sigue respondiendo |
+| ~28 s | ECS la retira del balanceador y lanza la sustituta |
+| 29 s | ❌ Empiezan los 503 |
+| ~57 s | La sustituta entra en el balanceador (10,5 s de descarga de la imagen) |
+| 59 s | ✅ Vuelve a responder: **30 s sin servicio**, 38 peticiones fallidas |
+
+La tarea parada terminó con código 0. Con dos tareas, la otra debería seguir atendiendo (sin
+probar). Para la parte pública de Genaipocs, el mínimo son dos tareas en dos zonas.
+
+**Consumo y coste:**
+
+| Concepto | edge | retrieval |
+|---|---:|---:|
+| CPU máxima (de 0,5 vCPU) | 44 % | 28 % |
+| Memoria máxima (de 2 GB) | ⚠️ 7 % | ⚠️ 5 % |
+
+| Coste (precios de la API, 01-01-2027; 0,91 €/$) | Importe |
+|---|---:|
+| Encendido: 2 tareas, balanceador y 4 IP públicas | ~0,09 €/h |
+| Sesión de unos 12 minutos (estimado, sin leer aún en la factura) | ~0,03 € |
+| Golden de 144 consultas (embeddings, cota superior) | 0,00005 € |
+
+Sobra memoria: en la segunda parte, 1 GB por tarea.
+
+**Barrido en modo real:** `SWEEPER__APPLY` ya es `true`. Con los servicios ya borrados, la Lambda
+clasificó 15 recursos como base y 6 como vigentes, y no borró nada. Los 6 eran el clúster, los
+servicios y las tareas recién destruidos: el índice de etiquetas de AWS los sigue devolviendo un
+tiempo. Por eso «vigente» en el inventario no demuestra que algo siga encendido; se confirma con la
+API del servicio.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
 | Pieza | Azure (14 A / 14 B) | AWS (13) | GCP (15) |
@@ -768,14 +861,19 @@ el borrado; se resuelve comprobando la cuenta y repitiendo el `plan`.
 - **Aurora exprés por CloudFormation dentro de Terraform (13.6):** la alternativa era un script
   aparte o pasar al plan Paid, que pierde el freno de gasto. Límite: pasarela pública sin filtro por
   IP; solo para sesiones cortas con datos sintéticos.
-- **Simulacro por defecto:** `sweeper_apply = false` hasta que haya algo efímero que probar.
+- **Borrado real por defecto desde la 13.7:** `sweeper_apply = true` (decisión de Sergio, 01-01-2027, en
+  las tres nubes). Hasta entonces, simulacro. Lo efímero lleva `expires_on` con hora y zona, y se sigue
+  destruyendo a mano al terminar: el barrido es la red de seguridad, no el procedimiento.
 
 ## 5. Pendientes
 
 - `parent-child` en PostgreSQL: traer los padres en una sola consulta (código común, PR aparte) y
   evaluarla entera; latencia de Aurora desde dentro de AWS (13.7).
 - Coste de la capa base en Cost Explorer por servicio, un día sin nada efímero encendido.
-- Barrido con `sweeper_apply = true`: probar un borrado real con el primer recurso efímero.
+- Barrido: ya borra de verdad (13.7), pero aún no ha tenido nada caducado que borrar. Falta ver un
+  borrado real.
+- 13.7, segunda parte: que edge vea la IP del cliente y no la del balanceador (`client.address`), y
+  recuperación con dos tareas.
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
 - Lo que necesite nube y no quepa en el tope de la sesión, en
@@ -793,7 +891,7 @@ el plan de `terraform-aws.yml` sobre `main` no tiene cambios pendientes.
 | Presupuesto `monthly` en bruto, 32 € (35,16 $) | Aplicado; avisos por correo y por SNS al barrido |
 | SQS con DLQ, S3 Vectors, Knowledge Base y políticas IAM (desde la fase 3) | Aplicado, sin tráfico |
 | Workflow `terraform-aws.yml`: plan en las PR y apply aprobado | Plan probado en la PR #40; el apply se prueba ya en `main` |
-| Barrido: Lambda, Scheduler cada hora, tema SNS y roles | Aplicado, en simulacro (`sweeper_apply = false`) |
+| Barrido: Lambda, Scheduler cada hora, tema SNS y roles | Aplicado; en simulacro hasta la 13.7, borra desde el 01-01-2027 |
 | Aurora, MSK, ECS, EKS, AgentCore y el resto de lo que cobra por existir | En el código, apagado (`*_enabled = false`); Aurora y MSK ya con etiquetas efímeras |
 
 **Medido:** los resultados de la 13.1, la 13.2 y la 13.3 (sección 2): bootstrap, presupuesto, OIDC
