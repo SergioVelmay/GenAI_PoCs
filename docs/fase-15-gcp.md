@@ -800,6 +800,26 @@ Genaipocs, indícanoslo». Con la v2, la pregunta de la nube da esa respuesta 10
   justifica cambiar nada.
 - **Coste de todas las pruebas:** 1,28 €. El resultado vale para Gemini; Azure y AWS lo medirán con sus modelos.
 
+### Idioma de las fichas (medido el 01-01-2027, PR #84)
+
+**Qué pasó:** «¿Hay guardarropa en Lobo Palace?» no encontraba la ficha del recinto, que lo dice. 80 de los 116
+documentos del corpus de las evals (guías de recinto y fichas de evento) solo están en inglés, y `search_knowledge`
+filtraba por el idioma del cliente. Ahora el idioma es una **preferencia**: se busca sin ese filtro y solo se descarta
+la traducción de un documento que también ha salido en el idioma del cliente. La ACL no cambia.
+
+Documento correcto entre los 3 primeros, 57 preguntas en español, embeddings de Google, antes → ahora:
+
+| Motor y búsqueda | Solo en inglés | Políticas y FAQ | Con filtros |
+|---|---|---|---|
+| Local, vectorial e híbrida | 0/19 → 19/19 ✅ | 30/30 = | 7/8 = |
+| pgvector, vectorial e híbrida | 0/19 → 19/19 ✅ | 30/30 = | 7/8 = |
+| pgvector, solo palabras | 0/19 → 16/19 ✅ | 30/30 → 28/30 ❌ | 7/8 = |
+
+- **Lo que empeora:** dos preguntas de Los Ángeles solo por palabras, un modo que los agentes no usan.
+- **Coste estimado:** 0,0066 €.
+- **No medido:** Firestore en la nube. El especialista desplegado sigue con el filtro hasta que se fusione la PR #84 y
+  se despliegue su imagen.
+
 ### Barrido con borrado real (activado el 01-01-2027)
 
 Decisión de Sergio para las tres nubes. Inventario antes de activarlo: 84 recursos `base`, ninguno
