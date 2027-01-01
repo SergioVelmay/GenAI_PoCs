@@ -90,7 +90,7 @@ mcp_gateway_identity_enabled = false
 mcp_apps_enabled             = false
 # mcp_gateway_client_id = "<output gateway_client_id de azure-identity>"
 # mcp_demo_customer_id  = "cus_0000001" # Cliente de quien despliega (vínculo de su oid).
-# mcp_min_replicas      = 1             # 0 = escala a cero; 1 mientras se mide.
+# mcp_min_replicas      = 1             # 0 = escala a cero; 1 = sin arranque en frío (0,11 €/h en reposo; ~13 h gratis al mes).
 
 # 14 A.7: solo las colas del flujo asíncrono (support.emails, case.triaged.*, case.outcomes), para
 # ejecutar los workers desde el portátil con Entra ID (por operación, ~0 € en reposo).

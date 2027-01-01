@@ -495,7 +495,7 @@ variable "mcp_demo_customer_id" {
 }
 
 variable "mcp_min_replicas" {
-  description = "Réplicas mínimas de ticketing_api y los MCP: 0 (escala a cero) o 1 (sin arranque en frío en cadena mientras se mide)."
+  description = "Réplicas mínimas de ticketing_api, los MCP y su gateway: 0 (escala a cero; primera respuesta a los 181 s, medido el 01-01-2027) o 1 (sin arranque en frío en cadena). Con 1, las cinco réplicas cuestan 0,11 €/h en reposo y 0,37 €/h como máximo, tras ~13 h gratis al mes."
   type        = number
   default     = 0
   validation {

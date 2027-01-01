@@ -879,8 +879,8 @@ el cliente se queda sin respuesta. `TICKETING_API__TIMEOUT_S = 30` no ayuda: cor
 máximo de cada tool (10 s; 15 s en el reembolso). En el reembolso, la respuesta fue «el resultado es
 incierto. No repitas la operación» y en la base no había nada escrito.
 
-**Por qué tarda tanto** (logs del entorno, mismo arranque): los servicios no despiertan a la vez, sino en
-fila, porque el gateway consulta a los tres servidores aunque la tool sea de uno solo.
+**Por qué tarda tanto** (logs del entorno, mismo arranque): los tres eslabones de la cadena despiertan en fila,
+porque cada uno arranca cuando le llama el anterior. Los tres servidores MCP, en cambio, lo hacen a la vez.
 
 | Servicio | Empieza a arrancar | Listo | Tarda |
 |---|---|---|---|
@@ -888,9 +888,31 @@ fila, porque el gateway consulta a los tres servidores aunque la tool sea de uno
 | Los tres servidores MCP | 12:25:15 | 12:25:32 a 12:25:59 | 17 a 44 s |
 | `ticketing_api` | 12:26:26 | 12:27:10 | 44 s |
 
-`ticketing_api` no recibió tráfico hasta las 12:27:33. Opciones para la próxima sesión, sin medir todavía:
-una réplica mínima en `ticketing_api` y en los MCP (con coste por hora), y que el gateway solo consulte al
-servidor de la tool que se pide.
+`ticketing_api` no recibió tráfico hasta las 12:27:33.
+
+**Qué hacer.** Calculado, sin medir todavía:
+
+| Opción | Efecto | Coste | |
+|---|---|---|---|
+| El gateway solo contacta con el servidor de la tool (PR #86) | ~5 s menos de 181 s: el de tickets ya era casi el último | 0 € | ⚠️ |
+| `mcp_min_replicas = 1`: gateway, MCP y `ticketing_api` siempre encendidos | Sin arranque en frío en la cadena | Tabla siguiente | ✅ |
+
+Coste de las cinco réplicas (3,75 vCPU y 7,5 GiB en total, con el collector de cada una), sin contar el
+entorno ni PostgreSQL:
+
+| Uso | En reposo | Siempre activas (máximo) |
+|---|---|---|
+| Por hora | 0,11 € | 0,37 € |
+| Sesión de 3 h, con la concesión gratuita sin gastar | 0 € | 0 € |
+| Mes completo encendidas | ~79 € | ~264 € |
+
+- **Precios** de la API pública de Azure, `swedencentral`, el 01-01-2027: 0,000003 $ por vCPU-segundo en
+  reposo y 0,000024 $ activa; 0,000003 $ por GiB-segundo en los dos casos. Cambio: 0,91 €/$ (08-12-2026).
+- **Concesión gratuita:** 180.000 vCPU-segundos y 360.000 GiB-segundos al mes por suscripción. Estas
+  cinco réplicas la agotan en 13,3 h, y la comparten con los demás servicios.
+- **Reposo:** exige menos de 0,01 vCPU, menos de 1.000 bytes por segundo y ninguna petición. El collector
+  podría superarlo; por eso se da también el máximo, y el valor real se medirá en el próximo despliegue.
+- **En producción** no hace falta: con tráfico continuo las réplicas ya están encendidas.
 
 **Barrido.** El simulacro posterior al despliegue dio 15 recursos `vigente`, 18 `base` y nada que borrar.
 Después se encendió el interruptor `sweeper-apply`, que tiene prioridad sobre `SWEEPER__APPLY`.
@@ -1007,7 +1029,8 @@ comprobado, así que los `plan` los siguen contando a precio de tarifa.
 
 ## 5. Pendiente con coste
 
-Desplegar la 14 B.8b y destruirla al cerrar la sesión. Por decidir: quitar `cosmos_full_text_preview`
+Medir la 14 B.8b con `mcp_min_replicas = 1`: primera llamada, y si las réplicas se cobran en reposo.
+Por decidir: quitar `cosmos_full_text_preview`
 en la suscripción personal (el `plan` lo propone siempre y el full-text en español funciona sin ella).
 Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).

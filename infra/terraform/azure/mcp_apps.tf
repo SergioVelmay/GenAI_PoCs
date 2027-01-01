@@ -108,7 +108,8 @@ locals {
       env = merge(local.mcp_env, {
         MCP__PUBLIC_URL_TEMPLATE = local.mcp_server_urls[name]
         TICKETING_API__BASE_URL  = "https://${local.ticketing_app}.internal.${local.apps_domain}"
-        # Más que en local (5 s): con ticketing_api a cero, la primera llamada la despierta.
+        # Más que en local (5 s). No evita el error del arranque en frío: antes corta el tiempo máximo
+        # de cada tool (10 s; 15 s en el reembolso). Eso lo resuelve mcp_min_replicas = 1.
         TICKETING_API__TIMEOUT_S = "30"
       })
     }) },

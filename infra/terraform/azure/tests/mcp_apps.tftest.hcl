@@ -261,6 +261,66 @@ run "only_the_gateway_is_public_and_uses_obo_without_a_secret" {
   }
 }
 
+# Arranque en frío: la cadena gateway → MCP → ticketing_api tiene que estar entera encendida; con un
+# solo eslabón a cero, la tool vuelve a agotar su tiempo.
+run "scales_to_zero_by_default" {
+  command = plan
+
+  variables {
+    container_apps_enabled       = true
+    cosmos_enabled               = true
+    foundry_enabled              = true
+    vector_db_enabled            = true
+    mcp_apps_enabled             = true
+    mcp_gateway_identity_enabled = true
+    mcp_gateway_client_id        = "00000000-0000-0000-0000-0000000000bb"
+    mcp_demo_customer_id         = "cus_0000001"
+  }
+
+  assert {
+    condition     = alltrue([for app in azurerm_container_app.service : app.template[0].min_replicas == 0])
+    error_message = "Por defecto, ningún servicio cobra en reposo."
+  }
+}
+
+run "one_warm_replica_keeps_the_whole_mcp_chain_on" {
+  command = plan
+
+  variables {
+    container_apps_enabled       = true
+    cosmos_enabled               = true
+    foundry_enabled              = true
+    vector_db_enabled            = true
+    mcp_apps_enabled             = true
+    mcp_gateway_identity_enabled = true
+    mcp_gateway_client_id        = "00000000-0000-0000-0000-0000000000bb"
+    mcp_demo_customer_id         = "cus_0000001"
+    mcp_min_replicas             = 1
+    observability_enabled        = true # Añade el collector a cada réplica.
+  }
+
+  assert {
+    condition     = toset([for name, app in azurerm_container_app.service : name if app.template[0].min_replicas == 1]) == toset(["ticketing_api", "mcp_gateway", "mcp_catalog", "mcp_ticketing", "mcp_refunds"])
+    error_message = "Los cinco de la cadena encendidos; edge y retrieval siguen a cero (no suman coste)."
+  }
+
+  # Base del coste documentado: 3,75 vCPU y 7,5 GiB con el collector de cada réplica.
+  assert {
+    condition     = sum(flatten([for app in azurerm_container_app.service : [for c in app.template[0].container : c.cpu] if app.template[0].min_replicas == 1])) == 3.75
+    error_message = "Cambia el tamaño de las réplicas: recalcular el coste de mcp_min_replicas."
+  }
+}
+
+run "warm_replicas_are_zero_or_one" {
+  command = plan
+
+  variables {
+    mcp_min_replicas = 2
+  }
+
+  expect_failures = [var.mcp_min_replicas]
+}
+
 run "mcp_apps_need_postgres_and_the_gateway_identity" {
   command = plan
 
