@@ -40,6 +40,8 @@ variable "github_repository" {
   default     = "SergioVelmay/GenAI_PoCs"
 }
 
+# Los nombres se pueden renombrar o volver a registrar; los IDs numéricos, no: un repositorio
+# homónimo creado tras un renombrado no hereda el acceso.
 variable "github_repository_id" {
   description = "ID numérico del repositorio (gh api repos/<owner>/<repo> --jq .id): no cambia al renombrar."
   type        = string

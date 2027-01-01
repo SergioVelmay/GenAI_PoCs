@@ -527,8 +527,6 @@ variable "developer_members" {
   }
 }
 
-# Los nombres se pueden renombrar o volver a registrar; los IDs numéricos, no. La condición del
-# proveedor usa los IDs para que un repositorio homónimo creado tras un renombrado no herede acceso.
 # ---------- Estado compartido del edge (memorystore.tf, 10.G2) ----------
 
 variable "memorystore_enabled" {

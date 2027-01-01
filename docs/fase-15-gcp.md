@@ -941,7 +941,7 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 ## 15.5 · Desplegar desde GitHub sin claves
 
 **Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.** El
-workflow `terraform-gcp.yml` va en la PR #88, apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
+workflow `terraform-gcp.yml` está en `main` (PR #88), apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
 
 Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
 registrado, sin guardar ninguna clave.
@@ -990,7 +990,7 @@ detiene. Para lanzar uno desde la CI, antes hay que apagar y destruir lo efímer
 2. `apply` de `gcp-bootstrap`: la cuenta de apply y los permisos de las dos.
 3. `apply` de `gcp`: suelta esos tres recursos del estado sin destruirlos y destruye el permiso antiguo (1 `destroy`
    esperado).
-4. Con la PR #49 y la #88 en `main`: en GitHub, el environment `gcp-apply`, los secretos y, al final, la variable.
+4. Con la PR #49 también en `main`: en GitHub, el environment `gcp-apply`, los secretos y, al final, la variable.
 
 **Hallazgo:** la cuenta por defecto de App Engine tiene `editor` en el proyecto. Google la crea así si la organización no
 lo impide y recomienda quitárselo. La CI no puede actuar como ella; retirar ese rol queda pendiente del permiso de
@@ -1041,15 +1041,14 @@ cuatro `apply` de la 15.2 salieron de planes revisados.
 | Cloud Storage en `europe-west4` (estado y zip, sin capa gratuita en Europa) | < 0,01 € |
 | **Total** | **< 0,01 €**, por debajo del presupuesto mensual de 1 € |
 
-Pendiente para la PR siguiente:
+Pendiente (actualizado el 01-01-2027; el barrido con borrado real y la 15.4 ya están hechos):
 
-- Coste real de la facturación pasadas 24 h (15.1 y 15.2).
-- Pasar el barrido a `sweeper_apply = true` cuando haya capa efímera que vigilar, con el visto
-  bueno de Sergio.
+- Coste real de la facturación pasadas 24 h.
 - Valorar los *spend caps* de Cloud Run y Agent Platform con `gcloud`.
 - Lo que ocupan la colección `knowledge` y su índice, y las lecturas del día, en la consola de
   Firestore pasadas 24 h (15.3).
-- 15.4 a 15.6+, con las imágenes `gcp-` de GHCR por *digest* para los servicios de la 15.4.
+- Activar la CI de la 15.5, paso a paso y con permiso de Sergio.
+- 15.6 en adelante: la capa efímera, por sesiones.
 
 ## Pendiente con coste
 
