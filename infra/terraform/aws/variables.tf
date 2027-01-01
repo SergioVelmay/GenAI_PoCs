@@ -473,3 +473,45 @@ variable "collector_image" {
     error_message = "collector_image debe ir fijada por digest."
   }
 }
+
+variable "agents_enabled" {
+  description = "Fase 13.7, segunda parte: ticketing_api, servidores MCP, gateway y especialistas A2A (services_agents.tf). Exige services_enabled, vector_db_enabled y outbound_identity_enabled. Cobra por hora."
+  type        = bool
+  default     = false
+}
+
+variable "outbound_identity_enabled" {
+  description = "Fase 13.7: activa en la cuenta los JWT que firma STS para servicios propios (GetWebIdentityToken). Sin coste."
+  type        = bool
+  default     = false
+}
+
+variable "ticketing_image" {
+  description = "Fase 13.7: imagen aws- de ticketing_api en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "mcp_image" {
+  description = "Fase 13.7: imagen aws- de los servidores MCP y su gateway en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "agents_image" {
+  description = "Fase 13.7: imagen aws- de los especialistas A2A en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "agents_chat_model_id" {
+  description = "Fase 13.7: modelo strong de los agentes (BEDROCK__CHAT_MODEL_ID). El plan Free excluye los Claude (13.4)."
+  type        = string
+  default     = "eu.amazon.nova-2-lite-v1:0"
+}
+
+variable "agents_cheap_model_id" {
+  description = "Fase 13.7: modelo barato de los agentes (BEDROCK__CHEAP_CHAT_MODEL_ID)."
+  type        = string
+  default     = "eu.amazon.nova-lite-v1:0"
+}

@@ -1,6 +1,7 @@
 # Fase 13.7: servicios de la aplicación en ECS Fargate, con las imágenes comunes de GHCR (variante
-# `aws-`, firmadas en la CI) fijadas por digest. Primera parte: la puerta pública (edge) y el
-# servicio de retrieval, los dos sobre S3 Vectors. Desactivado por defecto (services_enabled).
+# `aws-`, firmadas en la CI) fijadas por digest. Aquí, lo común (red, balanceador, ECS) y la primera
+# parte: la puerta pública (edge) y retrieval, los dos sobre S3 Vectors. La segunda (MCP, agentes y
+# ticketing_api) está en services_agents.tf. Desactivado por defecto (services_enabled).
 #
 #   Azure (14 B.5)                     AWS (13.7)                          GCP (15.4)
 #   Container Apps (escala a cero)     ECS Fargate (mínimo 1 tarea)        Cloud Run (escala a cero)
@@ -9,10 +10,11 @@
 #   Sidecar del collector              Sidecar del collector en la tarea   Sidecar del collector
 #   JWT de Entra ID                    JWT de Cognito                      ID token de Google
 #
-# Coste (eu-north-1, API de precios, 01-01-2027, 0,91 €/$): ~0,09 €/h mientras existe, haya tráfico
-# o no: 2 tareas ARM de 0,5 vCPU y 2 GB (0,047 €), balanceador (0,022 € + ~0,007 € por capacidad)
-# y 4 IPv4 públicas (0,018 €). Por eso es capa efímera (layer = ephemeral): a diferencia de
-# Container Apps y Cloud Run, ni el balanceador ni un servicio de ECS bajan a 0 € en reposo.
+# Coste (eu-north-1, API de precios, 01-01-2027, 0,91 €/$) mientras existe, haya tráfico o no:
+# ~0,11 €/h la primera parte (3 tareas ARM de 0,5 vCPU y 1 GB, balanceador y 5 IPv4 públicas). Por
+# eso es capa efímera (layer = ephemeral): a diferencia de Container Apps y Cloud Run, ni el
+# balanceador ni un servicio de ECS bajan a 0 € en reposo. Memoria: 1 GB sobra (5-7 % de 2 GB,
+# medido en la primera parte).
 #
 # Red: VPC por defecto, sin NAT Gateway. Las tareas llevan IP pública solo para salir (GHCR,
 # Bedrock, S3 Vectors); de entrada, únicamente el balanceador. El balanceador solo responde a
@@ -24,12 +26,28 @@
 # falsificada por el cliente no cuenta.
 
 locals {
-  services = var.services_enabled ? {
-    edge      = { image = var.edge_image, listener_port = 80 }
-    retrieval = { image = var.retrieval_image, listener_port = 8080 }
-  } : {}
-  services_count = var.services_enabled ? 1 : 0
-  services_port  = 8000
+  # Lo que cambia entre servicios. listener_port = 0: interno, sin balanceador y con nombre DNS
+  # (services_agents.tf). Las variables de entorno van aparte (services_env) para no crear un ciclo
+  # con los roles.
+  service_defaults = {
+    port          = 8000
+    listener_port = 0
+    cpu           = 512
+    memory        = 1024
+    count         = 1
+    command       = []
+  }
+  services = var.services_enabled ? merge({
+    # Dos tareas en dos zonas: con una, pararla dejó 30 s sin servicio (medido en la 13.7).
+    edge      = merge(local.service_defaults, { image = var.edge_image, listener_port = 80, count = 2, command = local.forwarded_allow_ips })
+    retrieval = merge(local.service_defaults, { image = var.retrieval_image, listener_port = 8080, command = local.forwarded_allow_ips })
+  }, local.agent_services) : {}
+  services_command = { for name, service in local.services : name => lookup(local.agent_commands, name, service.command) }
+  services_public  = { for name, service in local.services : name => service if service.listener_port > 0 }
+  # Los que buscan en S3 Vectors: cada uno, con el permiso de lectura del índice.
+  services_with_retrieval = toset([for name in ["edge", "retrieval", "agent-refunds", "agent-knowledge"] : name if contains(keys(local.services), name)])
+  services_count          = var.services_enabled ? 1 : 0
+  services_ports          = { from = 8000, to = 8103 }
   # El balanceador exige dos zonas; una tercera solo sumaría otra IPv4 de pago.
   services_subnets = var.services_enabled ? slice(sort(data.aws_subnets.default[0].ids), 0, 2) : []
 
@@ -56,7 +74,8 @@ locals {
   services_env = {
     for service in keys(local.services) : service => merge(
       local.services_telemetry_env,
-      local.s3_vectors_retrieval_env,
+      contains(local.services_with_retrieval, service) ? local.s3_vectors_retrieval_env : {},
+      lookup(local.agent_services_env, service, {}),
       {
         ENVIRONMENT             = var.environment
         TELEMETRY__SERVICE_NAME = "genaipocs-${service}"
@@ -67,7 +86,7 @@ locals {
         EDGE__JWKS_URI      = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.services[0].id}/.well-known/jwks.json"
         EDGE__AUDIENCE      = aws_cognito_user_pool_client.services[0].id
         EDGE__PLAN_CLAIM    = "custom:plan"
-        EDGE__CASES_BACKEND = "disabled" # Necesitan PostgreSQL: segunda parte de la 13.7.
+        EDGE__CASES_BACKEND = "disabled" # Necesitan los workers: tercera parte de la 13.7.
         EDGE__ANSWER_MODE   = "extractive"
         # S3 Vectors solo hace vector: con hybrid (por defecto) cada /ask da 503.
         EDGE__RETRIEVAL_STRATEGY = "vector"
@@ -77,7 +96,7 @@ locals {
 
   # El ENTRYPOINT de las dos imágenes arranca uvicorn en el 8000; por defecto solo confía en
   # 127.0.0.1 para leer X-Forwarded-For.
-  services_command = ["--forwarded-allow-ips", join(",", [for subnet in data.aws_subnet.services : subnet.cidr_block])]
+  forwarded_allow_ips = ["--forwarded-allow-ips", join(",", [for subnet in data.aws_subnet.services : subnet.cidr_block])]
 }
 
 data "aws_subnet" "services" {
@@ -94,7 +113,7 @@ resource "aws_security_group" "services_alb" {
   vpc_id      = data.aws_vpc.default[0].id
 
   dynamic "ingress" {
-    for_each = local.services
+    for_each = local.services_public
     content {
       description = ingress.key
       from_port   = ingress.value.listener_port
@@ -106,8 +125,8 @@ resource "aws_security_group" "services_alb" {
 
   egress {
     description = "Tareas de la VPC"
-    from_port   = local.services_port
-    to_port     = local.services_port
+    from_port   = local.services_ports.from
+    to_port     = local.services_ports.to
     protocol    = "tcp"
     cidr_blocks = [data.aws_vpc.default[0].cidr_block]
   }
@@ -116,13 +135,13 @@ resource "aws_security_group" "services_alb" {
 resource "aws_security_group" "services_tasks" {
   count       = local.services_count
   name        = "${local.name}-services-tasks"
-  description = "Tareas de los servicios: entrada solo desde el balanceador, salida solo HTTPS."
+  description = "Tareas de los servicios: entrada solo desde el balanceador y entre ellas."
   vpc_id      = data.aws_vpc.default[0].id
 
   ingress {
     description     = "Balanceador"
-    from_port       = local.services_port
-    to_port         = local.services_port
+    from_port       = local.services_ports.from
+    to_port         = local.services_ports.to
     protocol        = "tcp"
     security_groups = [aws_security_group.services_alb[0].id]
   }
@@ -133,6 +152,40 @@ resource "aws_security_group" "services_tasks" {
     to_port     = 443
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  dynamic "ingress" {
+    for_each = var.agents_enabled ? [1] : []
+    content {
+      description = "Entre servicios: gateway, MCP, agentes y ticketing_api"
+      from_port   = local.services_ports.from
+      to_port     = local.services_ports.to
+      protocol    = "tcp"
+      self        = true
+    }
+  }
+
+  dynamic "egress" {
+    for_each = var.agents_enabled ? [1] : []
+    content {
+      description = "Entre servicios"
+      from_port   = local.services_ports.from
+      to_port     = local.services_ports.to
+      protocol    = "tcp"
+      self        = true
+    }
+  }
+
+  # Aurora en configuración exprés no tiene VPC: se entra por su pasarela pública, con TLS e IAM.
+  dynamic "egress" {
+    for_each = var.agents_enabled ? [1] : []
+    content {
+      description = "Pasarela de Aurora"
+      from_port   = 5432
+      to_port     = 5432
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
   }
 }
 
@@ -157,10 +210,10 @@ resource "aws_lb" "services" {
 }
 
 resource "aws_lb_target_group" "services" {
-  for_each = local.services
+  for_each = local.services_public
 
   name                 = "${local.name}-${each.key}"
-  port                 = local.services_port
+  port                 = each.value.port
   protocol             = "HTTP"
   target_type          = "ip"
   vpc_id               = data.aws_vpc.default[0].id
@@ -177,7 +230,7 @@ resource "aws_lb_target_group" "services" {
 }
 
 resource "aws_lb_listener" "services" {
-  for_each = local.services
+  for_each = local.services_public
 
   load_balancer_arn = aws_lb.services[0].arn
   port              = each.value.listener_port
@@ -210,6 +263,17 @@ resource "aws_cognito_user_pool" "services" {
     string_attribute_constraints {
       min_length = 1
       max_length = 20
+    }
+  }
+
+  # El cliente de Genaipocs del usuario: lo lee el gateway MCP (services_agents.tf).
+  schema {
+    name                = "customer_id"
+    attribute_data_type = "String"
+    mutable             = true
+    string_attribute_constraints {
+      min_length = 1
+      max_length = 64
     }
   }
 }
@@ -281,7 +345,7 @@ data "aws_iam_policy_document" "services_retrieval" {
 }
 
 resource "aws_iam_role_policy" "services_retrieval" {
-  for_each = local.services
+  for_each = local.services_with_retrieval
   name     = "retrieval"
   role     = aws_iam_role.services_task[each.key].id
   policy   = data.aws_iam_policy_document.services_retrieval[0].json
@@ -319,8 +383,8 @@ resource "aws_ecs_task_definition" "services" {
   family                   = "${local.name}-${each.key}"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "512"
-  memory                   = "2048"
+  cpu                      = each.value.cpu
+  memory                   = each.value.memory
   execution_role_arn       = aws_iam_role.services_execution[0].arn
   task_role_arn            = aws_iam_role.services_task[each.key].arn
 
@@ -336,8 +400,7 @@ resource "aws_ecs_task_definition" "services" {
         name                   = each.key
         image                  = each.value.image
         essential              = true
-        command                = local.services_command
-        portMappings           = [{ containerPort = local.services_port, protocol = "tcp" }]
+        portMappings           = [{ containerPort = each.value.port, protocol = "tcp" }]
         environment            = [for key, value in local.services_env[each.key] : { name = key, value = value }]
         readonlyRootFilesystem = true
         # ECS manda SIGTERM: uvicorn cierra las peticiones y el SDK vacía sus trazas (13.5: con
@@ -350,6 +413,17 @@ resource "aws_ecs_task_definition" "services" {
             "awslogs-region"        = var.region
             "awslogs-stream-prefix" = "app"
           }
+        }
+      },
+      length(local.services_command[each.key]) > 0 ? { command = local.services_command[each.key] } : {},
+      # Sin balanceador, es ECS quien mira si responde, y solo entonces lo publica en el DNS.
+      each.value.listener_port > 0 ? {} : {
+        healthCheck = {
+          command     = ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:${each.value.port}/health', timeout=3)"]
+          interval    = 10
+          timeout     = 5
+          retries     = 3
+          startPeriod = 60
         }
       },
       # Al parar, ECS sigue el orden inverso: primero la aplicación y después el collector.
@@ -381,7 +455,7 @@ resource "aws_ecs_task_definition" "services" {
   lifecycle {
     precondition {
       condition     = can(regex("^ghcr\\.io/.+@sha256:[0-9a-f]{64}$", each.value.image))
-      error_message = "services_enabled exige ${each.key}_image de GHCR y fijada por digest: una etiqueta se mueve."
+      error_message = "${each.key} exige su imagen de GHCR y fijada por digest: una etiqueta se mueve."
     }
   }
 }
@@ -393,11 +467,11 @@ resource "aws_ecs_service" "services" {
   cluster         = aws_ecs_cluster.services[0].id
   task_definition = aws_ecs_task_definition.services[each.key].arn
   launch_type     = "FARGATE"
-  desired_count   = 1
+  desired_count   = each.value.count
   tags            = local.ephemeral_tags
   propagate_tags  = "SERVICE"
 
-  health_check_grace_period_seconds = 90
+  health_check_grace_period_seconds = each.value.listener_port > 0 ? 90 : null
   # El apply termina cuando la tarea responde, no cuando ECS acepta el servicio.
   wait_for_steady_state = true
 
@@ -407,10 +481,20 @@ resource "aws_ecs_service" "services" {
     assign_public_ip = true # Sin NAT Gateway (~0,04 €/h): salida directa, sin entrada desde fuera.
   }
 
-  load_balancer {
-    target_group_arn = aws_lb_target_group.services[each.key].arn
-    container_name   = each.key
-    container_port   = local.services_port
+  dynamic "load_balancer" {
+    for_each = each.value.listener_port > 0 ? [1] : []
+    content {
+      target_group_arn = aws_lb_target_group.services[each.key].arn
+      container_name   = each.key
+      container_port   = each.value.port
+    }
+  }
+
+  dynamic "service_registries" {
+    for_each = each.value.listener_port > 0 ? [] : [1]
+    content {
+      registry_arn = aws_service_discovery_service.agents[each.key].arn
+    }
   }
 
   # Una revisión que no arranca vuelve sola a la anterior en lugar de reintentar sin fin.
@@ -429,6 +513,7 @@ resource "aws_ecs_service" "services" {
     aws_lb_listener.services,
     aws_iam_role_policy.services_execution,
     aws_iam_role_policy.services_retrieval,
+    aws_iam_role_policy.agent_services,
     aws_iam_role_policy_attachment.services_collector,
   ]
 }

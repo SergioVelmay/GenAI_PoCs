@@ -191,8 +191,17 @@ output "services" {
   description = "Servicios en ECS Fargate (13.7): URL del balanceador y datos de Cognito para las pruebas (null si services_enabled = false)."
   value = var.services_enabled ? {
     cluster       = aws_ecs_cluster.services[0].name
-    urls          = { for service, config in local.services : service => "http://${aws_lb.services[0].dns_name}:${config.listener_port}" }
+    urls          = { for service, config in local.services_public : service => "http://${aws_lb.services[0].dns_name}:${config.listener_port}" }
     user_pool_id  = aws_cognito_user_pool.services[0].id
     app_client_id = aws_cognito_user_pool_client.services[0].id
+    # Segunda parte (null si agents_enabled = false).
+    mcp_client_id         = local.agents_on ? aws_cognito_user_pool_client.mcp[0].id : null
+    orchestrator_role_arn = local.agents_on ? aws_iam_role.orchestrator[0].arn : null
+    postgres_users        = values(local.postgres_users)
   } : null
+}
+
+output "outbound_identity_issuer" {
+  description = "Emisor de los JWT de STS de la cuenta (null si outbound_identity_enabled = false)."
+  value       = one(aws_iam_outbound_web_identity_federation.this[*].issuer_identifier)
 }
