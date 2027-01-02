@@ -24,7 +24,7 @@ observability_enabled = true
 firestore_enabled     = true
 
 retrieval_enabled = true
-retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:4bf72aab2de6847451c6f31800452bad703c20d1990814402dbb5105a0b62d5e"
+retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:9ca389d0c5938fd28fb23105558b59ecb1d6c4cbbc349286f7db8bb0f6c65b5a" # gcp-sha-e0eaee4
 
 edge_enabled = true
 edge_image   = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:869364f1999159fa786f671479b0f40c739a21f390eede98b84f562c99043904"
