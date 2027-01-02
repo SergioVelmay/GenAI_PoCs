@@ -957,8 +957,9 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
 ## 15.5 · Desplegar desde GitHub sin claves
 
-**Estado (02-01-2027): identidad creada en GCP, y environment y secretos en GitHub. Falta encenderla.** El workflow
-`terraform-gcp.yml` está en `main` (PR #88), apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
+**Estado (02-01-2027): identidad creada en GCP, y CI encendida, con el plan de `main` sin cambios.** El
+workflow `terraform-gcp.yml` corre con la variable `GCP_TERRAFORM_ENABLED`; para apagarlo basta con borrarla. Falta
+probar un `apply` aprobado (PR #98).
 
 | Paso | Resultado (02-01-2027) | |
 |---|---|---|
@@ -966,7 +967,9 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 | 2. `apply` de `gcp-bootstrap` | 30 de 32 recursos creados a la primera; los 2 de facturación, tras el paso 3 (08:58 UTC). Plan posterior: sin cambios | ✅ |
 | 3. `apply` de `gcp` (08:44 UTC, 30 s) | API de Cloud Billing activada; pool, proveedor y cuenta de plan sueltos sin destruir; 1 borrado: el permiso para todo el repositorio. Plan posterior: sin cambios | ✅ |
 | 4. GitHub: environment `gcp-apply` (revisor obligatorio, solo `main`) y 8 secretos | Creados; el de la cuenta de apply, solo en el environment | ✅ |
-| 5. Variable `GCP_TERRAFORM_ENABLED` | Pendiente: antes, la PR #97 en `main` | |
+| 5. Variable `GCP_TERRAFORM_ENABLED`, con la PR #97 en `main` | Encendida a las 09:52 UTC | ✅ |
+| 6. Plan desde `main`, lanzado a mano ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53280948600)) | Entra en GCP sin claves: «No changes» en 36 s. El registro público, leído entero: ni proyecto, ni correos, ni facturación | ✅ |
+| 7. `apply` aprobado de un cambio mínimo (PR #98) | Pendiente | |
 
 **Qué pasó en el paso 2:** «Cloud Billing API has not been used in project […] or it is disabled» (403). Los presupuestos
 usan otra API (`billingbudgets`), así que nunca había hecho falta. El plan no lo avisa: solo falla al conceder los roles.
