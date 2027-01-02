@@ -6,12 +6,15 @@ import pytest
 
 from genaipocs_core.application.llm import (
     DEFAULT_EXCHANGE_RATE,
+    DEFAULT_PRICES,
     ExchangeRate,
+    ModelPrice,
     PriceTable,
     format_eur,
     normalize_model_name,
 )
-from genaipocs_core.config import Settings
+from genaipocs_core.application.llm.pricing import GEMINI_NON_GLOBAL_PRICES
+from genaipocs_core.config import GeminiSettings, Settings
 from genaipocs_core.ports import TokenUsage
 
 
@@ -97,6 +100,63 @@ def test_gemini_explicit_cache_bills_write_read_and_storage() -> None:
     assert prices.storage_cost("gemini-3.5-flash-lite", 4500, 1800) == Decimal("0.00225")
     # Gemini 4 no tiene caché explícita.
     assert prices.storage_cost("gemini-4-hydrogen", 4500, 1800) is None
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        # (904 x entrada + 4096 x cacheada + 38 x salida) / 1M, con la columna «Non-global».
+        ("gemini-4-hydrogen", "0.00214302"),
+        ("gemini-4-argon", "0.00571472"),
+        ("gemini-3.8-flash", "0.00248094"),
+        ("vertex_ai/gemini-3.5-flash-lite", "0.000537988"),
+    ],
+)
+def test_gemini_outside_global_has_its_own_price(model: str, expected: str) -> None:
+    usage = TokenUsage(input_tokens=5000, output_tokens=38, cached_input_tokens=4096)
+    eu = PriceTable(gemini_location="eu").cost(model, usage)
+    world = PriceTable(gemini_location="global").cost(model, usage)
+
+    assert eu == Decimal(expected)
+    assert world is not None and world < eu
+    assert PriceTable().cost(model, usage) == world
+
+
+@pytest.mark.parametrize("location", ["europe-west4", "us", "", "globall"])
+def test_only_global_gets_the_global_price(location: str) -> None:
+    eu = PriceTable(gemini_location="eu")
+    other = PriceTable(gemini_location=location)
+
+    assert other.lookup("gemini-4-hydrogen") == eu.lookup("gemini-4-hydrogen")
+    # La ubicación de Gemini no toca a los demás proveedores.
+    assert other.lookup("gpt-4.1-mini") == PriceTable().lookup("gpt-4.1-mini")
+
+
+def test_gemini_without_a_published_price_outside_global_is_unknown() -> None:
+    new = {"gemini-9-nuevo": DEFAULT_PRICES["gemini-4-hydrogen"]}
+
+    assert PriceTable(new).lookup("gemini-9-nuevo") is not None
+    assert PriceTable(new, gemini_location="eu").cost("gemini-9-nuevo", TokenUsage(10, 10)) is None
+    # El almacenamiento de la caché explícita tampoco está publicado: desconocido, no cero.
+    eu = PriceTable(gemini_location="eu")
+    assert eu.storage_cost("gemini-3.5-flash-lite", 4500, 1800) is None
+
+
+def test_every_gemini_has_a_price_outside_global() -> None:
+    gemini = {name for name in DEFAULT_PRICES if name.startswith("gemini-")}
+
+    assert gemini == set(GEMINI_NON_GLOBAL_PRICES)
+
+
+def test_settings_price_gemini_where_it_is_served() -> None:
+    def price(**gemini: object) -> ModelPrice | None:
+        settings = Settings(_env_file=None, gemini=GeminiSettings.model_validate(gemini))
+        return settings.price_table().lookup("gemini-4-hydrogen")
+
+    assert price() == GEMINI_NON_GLOBAL_PRICES["gemini-4-hydrogen"]  # `eu` por defecto
+    assert price(location="global") == DEFAULT_PRICES["gemini-4-hydrogen"]
+    # La Developer API no tiene ubicación.
+    assert price(enterprise=False) == DEFAULT_PRICES["gemini-4-hydrogen"]
 
 
 def test_unknown_model_has_no_cost() -> None:

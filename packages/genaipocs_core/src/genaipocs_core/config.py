@@ -23,7 +23,7 @@ from pydantic_settings import (
 from genaipocs_core.ports.configuration import KEY_SEPARATOR, ConfigurationSource
 
 if TYPE_CHECKING:
-    from genaipocs_core.application.llm.pricing import ExchangeRate
+    from genaipocs_core.application.llm.pricing import ExchangeRate, PriceTable
 
 
 class LLMProvider(StrEnum):
@@ -1265,6 +1265,16 @@ class Settings(BaseSettings):
     def pubsub_project(self) -> str:
         """Proyecto de Pub/Sub: el suyo si se fija, si no el del proyecto de GCP."""
         return self.pubsub.project or self.gcp.project
+
+    def price_table(self) -> PriceTable:
+        """Precios de los modelos con Gemini en la ubicación que se usa de verdad. La Developer
+        API (`GEMINI__ENTERPRISE=false`) no tiene ubicación: precio `global`."""
+        from genaipocs_core.application.llm.pricing import GEMINI_GLOBAL_LOCATION, PriceTable
+
+        gemini = self.gemini
+        return PriceTable(
+            gemini_location=gemini.location if gemini.enterprise else GEMINI_GLOBAL_LOCATION
+        )
 
     def provider_chain(self) -> list[LLMProvider]:
         """Proveedor principal seguido de los de respaldo, en orden y sin repetir ninguno."""

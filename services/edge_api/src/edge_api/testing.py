@@ -78,12 +78,18 @@ class FakeAssistant:
             yield event
 
 
-def token(subject: str, *, plan: str | None = None, audience: str = AUDIENCE) -> str:
+def token(
+    subject: str,
+    *,
+    plan: str | None = None,
+    audience: str = AUDIENCE,
+    claims: dict[str, str] | None = None,
+) -> str:
     return KEYS.create_token(
         subject=subject,
         issuer=ISSUER,
         audience=audience,
-        additional_claims={"plan": plan} if plan else None,
+        additional_claims={**(claims or {}), **({"plan": plan} if plan else {})} or None,
     )
 
 
@@ -111,11 +117,16 @@ def client(
     verifier = StrictJWTVerifier(
         public_key=KEYS.public_key, issuer=ISSUER, audience=AUDIENCE, algorithm="RS256"
     )
+    settings = EdgeSettings(_env_file=None, request_budget_seconds=5, **edge)
     app = create_app(
-        EdgeSettings(_env_file=None, request_budget_seconds=5, **edge),
+        settings,
         assistant=assistant or FakeAssistant(),
         controller=controller,
-        resolver=jwt_resolver(verifier),
+        resolver=jwt_resolver(
+            verifier,
+            customer_claim=settings.customer_claim,
+            identity_links=settings.identity_links,
+        ),
         cache=cache,
         cases=cases or memory_cases(),
         evaluator=evaluator,

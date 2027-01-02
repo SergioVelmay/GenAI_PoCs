@@ -68,9 +68,11 @@ DEFAULT_PRICES: Mapping[str, ModelPrice] = {
     # de entrada en Haiku (por encima, tarifa de contexto largo, 5 veces la entrada).
     "anthropic.claude-haiku-5-5": _p("0.11", "0.55", "0.011", "0.1375"),
     "anthropic.claude-sonnet-5-5": _p("2.20", "11.00", "0.11", "2.75"),
-    # Gemini (endpoint `global`, hasta 200 K tokens; `eu` ~+10 %), verificado el 14-11-2026. La
-    # caché implícita no cobra escritura. Ya con las subidas anunciadas: Argon pasa de 2/10 el
-    # 1-12-2026 y 3.8 Flash de 0,75/3,75 el 1-1-2027 (la validación en la nube será después).
+    # Gemini (endpoint `global`; las demás ubicaciones, en `GEMINI_NON_GLOBAL_PRICES`), verificado
+    # el 14-11-2026 y, salvo el almacenamiento, el 02-01-2027. La caché implícita no cobra
+    # escritura (la página anuncia precio de escritura en Gemini 4 desde el 12-01-2027).
+    # Con las subidas ya en vigor: Argon (antes, 2/10) desde el 1-12-2026 y 3.8 Flash (antes,
+    # 0,75/3,75) desde el 1-1-2027.
     # La explícita (2.G3) cobra la creación como entrada y el almacenamiento por hora; Gemini 4
     # no la admite (sin `storage`).
     "gemini-4-hydrogen": _p("1.50", "7.50", "0.075"),
@@ -78,6 +80,33 @@ DEFAULT_PRICES: Mapping[str, ModelPrice] = {
     "gemini-3.8-flash": _p("1.50", "7.50", "0.15", storage="1.00"),
     "gemini-3.5-flash-lite": _p("0.30", "2.50", "0.03", storage="1.00"),
 }
+
+GEMINI_GLOBAL_LOCATION = "global"
+
+# Gemini fuera del endpoint `global` (`eu`, `us` o una región): columna «Non-global», nivel
+# Standard, de https://cloud.google.com/vertex-ai/generative-ai/pricing, leída modelo a modelo
+# el 02-01-2027. La página no publica ahí el almacenamiento de la caché explícita: sin `storage`,
+# su coste es desconocido (None), no el de `global`.
+GEMINI_NON_GLOBAL_PRICES: Mapping[str, ModelPrice] = {
+    "gemini-4-hydrogen": _p("1.65", "8.25", "0.0825"),
+    "gemini-4-argon": _p("4.40", "22.00", "0.22"),
+    "gemini-3.8-flash": _p("1.65", "8.25", "0.165"),
+    "gemini-3.5-flash-lite": _p("0.33", "2.75", "0.033"),
+}
+
+
+def _prices_for(
+    prices: Mapping[str, ModelPrice], gemini_location: str
+) -> dict[str, ModelPrice | None]:
+    """Los precios con Gemini en su ubicación. Solo `global` usa los precios globales; cualquier
+    otro valor, también uno vacío o mal escrito, usa los de fuera de `global`, que son más caros.
+    Un Gemini sin precio publicado ahí queda en None (coste desconocido), nunca con el global."""
+    if gemini_location.strip().lower() == GEMINI_GLOBAL_LOCATION:
+        return dict(prices)
+    return {
+        name: GEMINI_NON_GLOBAL_PRICES.get(name) if name.startswith("gemini-") else price
+        for name, price in prices.items()
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,12 +175,17 @@ def normalize_model_name(model: str) -> str:
 
 
 class PriceTable:
+    """Precios por modelo. El de Gemini depende de dónde se sirve: con ajustes a mano, usar
+    `Settings.price_table()`, que pasa `GEMINI__LOCATION`."""
+
     def __init__(
         self,
         prices: Mapping[str, ModelPrice] = DEFAULT_PRICES,
         router_prices: Mapping[str, RouterPrice] = DEFAULT_ROUTER_PRICES,
+        *,
+        gemini_location: str = GEMINI_GLOBAL_LOCATION,
     ) -> None:
-        self._prices = dict(prices)
+        self._prices = _prices_for(prices, gemini_location)
         self._router_prices = dict(router_prices)
 
     def lookup(self, model: str) -> ModelPrice | None:

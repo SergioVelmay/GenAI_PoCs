@@ -1,10 +1,11 @@
 """Configuración del edge (`EDGE__*`). Por defecto, local y sin coste."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from genaipocs_core.config import ENTRA_USER_CLAIM
 from genaipocs_core.ports.retrieval import RetrievalStrategy
 
 
@@ -26,6 +27,12 @@ class EdgeSettings(BaseSettings):
     issuer: str = "https://auth.genaipocs.local"
     audience: str = "api://genaipocs-edge"
     plan_claim: str = "plan"
+    # Claim con el cliente de Genaipocs, dueño de los casos. En la nube, uno que solo escriba el
+    # administrador (Cognito: `custom:customer_id`); el `sub` de Cognito o Entra ID no lo es.
+    customer_claim: str = Field(default="sub", min_length=1)
+    # Usuario del IdP -> cliente, con la misma semántica que MCP__IDENTITY_LINKS: con Entra ID, el
+    # claim es el `oid` y quien no esté aquí no tiene cliente. Vacío = el claim ya es el cliente.
+    identity_links: dict[str, str] = {}
     # Nube: JWKS de Entra ID / Cognito. Local: clave pública o la del emisor de desarrollo.
     jwks_uri: str = ""
     public_key_file: str = ""
@@ -55,3 +62,13 @@ class EdgeSettings(BaseSettings):
     # (coste: una llamada al modelo juez por muestra). 0 = desactivada.
     online_eval_rate: float = Field(default=0.0, ge=0, le=1)
     online_eval_per_minute: int = Field(default=10, ge=1)
+
+    @model_validator(mode="after")
+    def _oid_needs_identity_links(self) -> Self:
+        # Como en el gateway MCP: el `oid` de Entra nunca es un `customer_id`.
+        if self.customer_claim == ENTRA_USER_CLAIM and not self.identity_links:
+            raise ValueError(
+                f"EDGE__CUSTOMER_CLAIM={ENTRA_USER_CLAIM} necesita EDGE__IDENTITY_LINKS con el "
+                'cliente de cada usuario (\'{"<oid>": "cus_1"}\').'
+            )
+        return self
