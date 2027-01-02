@@ -964,12 +964,12 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 |---|---|---|
 | 1. Importar pool, proveedor y cuenta de plan | 3 importados, sin cambios en el pool ni en el proveedor | ✅ |
 | 2. `apply` de `gcp-bootstrap` | 30 de 32 recursos creados y la cuenta de plan renombrada, 0 borrados | ⚠️ |
-| 3. `apply` de `gcp` | Pendiente; además, activa la API de Cloud Billing | |
+| 3. `apply` de `gcp` (08:44 UTC, 30 s) | API de Cloud Billing activada; pool, proveedor y cuenta de plan sueltos sin destruir; 1 borrado: el permiso para todo el repositorio. Plan posterior: sin cambios | ✅ |
 | 4. GitHub: environment, secretos y variable | Pendiente | |
 
 **Qué pasó en el paso 2:** «Cloud Billing API has not been used in project […] or it is disabled» (403). Los presupuestos
 usan otra API (`billingbudgets`), así que nunca había hecho falta. El plan no lo avisa: solo falla al conceder los roles.
-La API entra en `var.services` de `gcp`; tras el paso 3 se repite el `apply` de `gcp-bootstrap`, con los 2 que faltan.
+La API entró en `var.services` de `gcp` (paso 3); después se repite el `apply` de `gcp-bootstrap`, con los 2 que faltan.
 
 Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
 registrado, sin guardar ninguna clave.
