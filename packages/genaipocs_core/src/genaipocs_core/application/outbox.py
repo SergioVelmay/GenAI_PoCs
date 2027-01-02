@@ -3,6 +3,8 @@
 - Reserva un lote (`claim`), publica uno a uno y marca los publicados. Si el broker falla con
   un evento, ese evento vuelve a la cola con *backoff* exponencial y el resto sigue.
 - Si el relay cae a mitad, la reserva vence y otro relay (u otra réplica) lo retoma.
+- Si lo que falla es la base de datos, el bucle espera cada vez más entre intentos y no llena los
+  registros con la misma traza (13.7).
 - Varios relays en paralelo no se pisan (`FOR UPDATE SKIP LOCKED`): se escala como cualquier
   consumidor. El atraso (`backlog`) es la métrica para alertar o autoescalar.
 
@@ -22,6 +24,12 @@ from genaipocs_core.ports import MessageBusPort
 from genaipocs_core.ports.outbox import OutboxStore
 
 logger = logging.getLogger(__name__)
+
+
+def _exponential(base: float, attempt: int, cap: float) -> float:
+    """`base · 2^(attempt-1)` con tope. El exponente se acota: con un fallo de muchas horas,
+    `2.0 ** 1024` lanza `OverflowError`."""
+    return min(cap, base * 2.0 ** min(attempt - 1, 32))
 
 
 class OutboxRelay:
@@ -66,7 +74,7 @@ class OutboxRelay:
                     await self._bus.publish(event.topic, event.payload, headers=event.headers)
             except Exception as exc:
                 self.failed += 1
-                retry = min(self._max_backoff, 2.0 ** (event.attempts - 1))
+                retry = _exponential(1.0, event.attempts, self._max_backoff)
                 logger.warning(
                     "Outbox %d no publicado (%s): reintento en %.0f s", event.id, exc, retry
                 )
@@ -101,23 +109,51 @@ class OutboxRelay:
         *,
         idle_seconds: float = 0.5,
         backlog_every_seconds: float = 15.0,
+        max_error_wait_seconds: float = 30.0,
     ) -> None:
         """Bucle del relay: sin trabajo, espera `idle_seconds` (o hasta que se pida parar).
+
+        Tras un error del almacén espera el doble cada vez, hasta `max_error_wait_seconds`, y
+        vuelve al ritmo normal con el primer ciclo bueno. La traza completa se escribe solo en el
+        primer fallo de la racha: los registros de la nube se pagan por volumen.
 
         El atraso se mide cada `backlog_every_seconds`, no en cada vuelta: es un `COUNT` sobre
         la tabla y el relay da varias vueltas por segundo.
         """
         loop = asyncio.get_running_loop()
         next_report = loop.time()
+        failures = 0
         while not stop.is_set():
             try:
                 published = await self.run_once()
                 if loop.time() >= next_report:
-                    await self.report_backlog()
+                    # Antes de medir: si solo falla la medida, la vuelta siguiente publica sin ella
+                    # y la racha de errores se corta, en lugar de frenar los eventos.
                     next_report = loop.time() + backlog_every_seconds
-            except Exception:
-                logger.exception("Fallo del relay del outbox; se reintenta")
-                published = 0
+                    await self.report_backlog()
+            except Exception as exc:
+                failures += 1
+                wait = _exponential(2 * idle_seconds, failures, max_error_wait_seconds)
+                if failures == 1:
+                    logger.exception("Fallo del relay del outbox: reintento en %.0f s", wait)
+                else:
+                    reason = (str(exc).splitlines() or [""])[0]
+                    logger.error(
+                        "El relay sigue fallando (intento %d, %s: %s): reintento en %.0f s",
+                        failures,
+                        type(exc).__name__,
+                        reason,
+                        wait,
+                    )
+                await self._pause(stop, wait)
+                continue
+            if failures:
+                logger.info("Relay del outbox recuperado tras %d intentos fallidos", failures)
+                failures = 0
             if published == 0:
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), idle_seconds)
+                await self._pause(stop, idle_seconds)
+
+    async def _pause(self, stop: asyncio.Event, seconds: float) -> None:
+        """Espera `seconds`, o menos si se pide parar: el cierre ordenado no se alarga."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), seconds)
