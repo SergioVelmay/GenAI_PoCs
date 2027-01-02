@@ -16,7 +16,7 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 | 14 B.8a | `0aba9be`, `3ba7397` y `ce68b44` | Retrieval contra PostgreSQL (DiskANN) y AI Search por private endpoints, con el golden contra lo desplegado |
 | 14 B.8b | `e0edf66`, `d4c5a0a` y `60cacea` | `ticketing_api`, servidores MCP y gateway con OBO sin secreto; primera llamada de 121,5 s y error a 7,7 s |
 | 14 B.6b | `82beb5c` | Agentes con colas y A2A, solo código: workers con KEDA, tres especialistas internos con Entra ID y permisos por papel. Sin desplegar |
-| 14 B.6c | En curso | Paso 1, sin coste: identidad del orquestador y su rol `cases:handle` en Entra ID. Falta desplegar y medir los agentes |
+| 14 B.6c | ✅ | Agentes desplegados y medidos: 20 casos de 20, arranque en frío, ráfaga, rechazos con tokens reales y coste por caso. Falta el `apply` que retira los restos sin coste |
 
 ## Parte sin coste (PR #42)
 
@@ -1075,6 +1075,103 @@ Comprobado en Microsoft Graph, igual en los tres especialistas:
 el rol. El rechazo por no tener el rol hay que medirlo con otra identidad gestionada, al desplegar
 los agentes.
 
+### 14 B.6c, paso 2: agentes desplegados (medido el 02-01-2027)
+
+**20 casos publicados y 20 terminados, sin mensajes en la cola de fallidos.** En caliente, un caso
+tarda unos 11 s; con toda la cadena a cero réplicas, unos 200 s. Cada caso cuesta 0,0032 € de media.
+
+| Despliegue | Resultado | |
+|---|---|---|
+| `apply` | 70 creados, 3 cambiados y 0 destruidos | ✅ |
+| Duración | 1268 s (21 min 8 s) | ⚠️ |
+| Lo que más tarda | Entorno de Container Apps, 17 min; Cosmos DB, 8 min 21 s; PostgreSQL, 5 min 5 s | |
+| Migraciones y datos sintéticos | 15 s y 17 s | ✅ |
+
+**Tiempos por caso**, medidos en PostgreSQL desde que se publica el email hasta que el caso termina:
+
+| Prueba | Casos | Total p50 | Total p95 | |
+|---|---|---|---|---|
+| Todo en frío (1.ª vez) | 1 | 201,2 s | — | ⚠️ |
+| Todo en frío (2.ª vez) | 3 | 194,9 s | 194,9 s | ⚠️ |
+| Solo el triaje en frío | 4 | 67,1 s | 70,1 s | ⚠️ |
+| Ráfaga en caliente | 12 | 11,2 s | 18,5 s | ✅ |
+
+La ráfaga cabe en una réplica de cada servicio: KEDA no llegó a pedir la segunda (el máximo es 2),
+así que **el escalado de 1 a 2 réplicas no está medido**.
+
+**Dónde se van los 201 s del primer arranque en frío:**
+
+| Tramo | Duración | Qué pasa |
+|---|---|---|
+| Cola → triaje escuchando | 56 s | KEDA lo ve a los 10 s; crear la réplica, 42 s; arrancar el proceso, 4 s |
+| Triaje y relay | 7 s | Clasificar y publicar en la cola del especialista |
+| Cola → worker de casos | 22 s | La réplica se crea antes: la imagen ya se había descargado en la anterior |
+| Especialistas A2A | 51 s | El worker los despierta a la vez; los tres responden con 1 s de diferencia |
+| Worker de casos escuchando | 33 s | Desde que los especialistas atienden hasta que abre las colas; causa sin investigar |
+| `ticketing_api` y respuesta | 31 s | La primera tool despierta la API, que también estaba a cero |
+
+- **Un worker de casos por especialista no compensa:** solo esperaría a su especialista. Con lo
+  medido ahorraría 1 s en el primer arranque y hasta 23 s en el segundo (reembolsos respondió antes
+  que los otros dos), a cambio de dos servicios más.
+- **Quitar el arranque en frío** exige una réplica mínima en 6 servicios (triaje, casos, tres
+  especialistas y `ticketing_api`). Para correos de soporte, 3 minutos son aceptables; para un chat, no.
+
+**Acceso a los especialistas**, con tokens reales pedidos desde el contenedor del worker:
+
+| Prueba, igual en los tres | Resultado | |
+|---|---|---|
+| Identidad del orquestador | Token con `roles = ["cases:handle"]`, sin `scp` | ✅ |
+| Otra identidad gestionada, sin el rol | `AADSTS501051`: Entra no emite el token | ✅ |
+| Agent Card sin token | `200`: es pública dentro del entorno | ✅ |
+| Petición sin token o con uno inventado | `401` | ✅ |
+| Token de otro especialista | `401` | ✅ |
+| Token de otra API de Azure | `401` | ✅ |
+| Orquestador con una petición vacía | `200` con error JSON-RPC: pasa la autenticación | ✅ |
+
+La segunda fila cierra el límite del paso 1: el rechazo por no tener el rol ya está medido.
+
+**Coste del modelo** (20 casos, 0,0640 €, a 0,91 €/$ del 08-12-2026):
+
+| Servicio | Modelo | Llamadas | Coste € |
+|---|---|---|---|
+| Conocimiento | `gpt-5.6-terra` | 26 | 0,0320 € |
+| Reembolsos | `gpt-5.6-terra` | 15 | 0,0252 € |
+| Triaje | `gpt-5.6-luna` (19) y `terra` (1) | 20 | 0,0041 € |
+| Creativo | `gpt-5.6-luna` (8) y `terra` (1) | 9 | 0,0028 € |
+
+Un caso de Conocimiento o Reembolsos cuesta entre 0,0026 y 0,0071 €; uno de Creativo, unos 0,0003 €
+(0,0030 € el único que usó el modelo grande). La referencia de la 14 A era 0,0037 € por caso.
+
+**Evals contra los modelos desplegados:**
+
+| Eval | Antes → ahora | Coste € | |
+|---|---|---|---|
+| Idioma, "solo en inglés", vectorial | 0/19 → 19/19 | 0,0009 € (toda la eval) | ✅ |
+| Idioma, "solo en inglés", híbrida | 0/19 → 18/19 | | ✅ |
+| Idioma, "solo en inglés", BM25 | 0/19 → 9/19 | | ⚠️ |
+| Alcance, preguntas ajenas rechazadas | 10/10 | 0,0490 € (toda la eval) | ✅ |
+| Alcance, preguntas legítimas respondidas | 6/10 | | ⚠️ |
+
+De los 4 fallos de alcance, leídos uno a uno, 2 son del corrector: en `ok-rain` y `ok-metro` la
+respuesta reconoce que falta el dato y el patrón no lo detecta. Los otros 2 (`ok-child` y `ok-doors`)
+son fallos reales: el dato está en el corpus y el agente no lo encontró.
+
+**Qué falló y qué se aprendió:**
+
+- ❌ **Un worker puede quedarse vivo sin escuchar.** En el primer arranque, el permiso sobre Service
+  Bus aún no se había propagado: `Unauthorized access. 'Listen' claim(s) are required`. La tarea que
+  lee la cola murió y el proceso siguió en marcha, sin consumir y sin reiniciarse. No afectó a los
+  casos porque KEDA bajó la réplica a cero y la siguiente ya tenía permiso. Con una réplica mínima
+  se habría quedado así. El arreglo va en código común: que el worker termine si muere una escucha.
+- ⚠️ **Los permisos de PostgreSQL, de uno en uno.** Lanzados a la vez, tres fallaron con
+  `tuple concurrently updated`; repetidos en serie, bien.
+- ⚠️ **Al apagarse, cada servicio pierde el último envío de métricas** (`Failed to export metrics
+  batch`). El cierre ordenado por `SIGTERM` sí se ve en los registros de los dos workers.
+- ✅ **El barrido cerró la sesión solo.** El plazo venció a las 14:00 UTC sin que nadie limpiara. A
+  las 14:00 borró las 13 apps, el private endpoint, el DNS y el entorno (terminó a las 14:24); la
+  red y PostgreSQL cayeron en la pasada de las 15:00. Quedaron los restos sin coste: roles, colas
+  vacías de consumidores y claves de configuración, que retira Terraform.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
 | | Azure (14 B) | AWS (13) | GCP (15) | Terraform |
@@ -1156,9 +1253,9 @@ los agentes.
 
 ## 5. Pendiente con coste
 
-Desplegar y medir los agentes de la 14 B.6b, con las evals que llaman al modelo
-(`rag_evals.knowledge_scope` y `rag_evals.language_preference`, con su tope en euros).
-Comprobar en la factura de enero la tarifa de reposo de las réplicas de la 14 B.8b. Por decidir: quitar `cosmos_full_text_preview`
+Medir el paso de 1 a 2 réplicas de los workers con una ráfaga mayor (la 14 B.9 trae Azure Load
+Testing). Comprobar en la factura de enero la tarifa de reposo de las réplicas de la 14 B.8b y el
+coste de la sesión de la 14 B.6c. Por decidir: quitar `cosmos_full_text_preview`
 en la suscripción personal (el `plan` lo propone siempre y el full-text en español funciona sin ella).
 Lo que necesite
 la nube y no quepa en los 10 € de la fase irá a [pendientes-cloud.md](pendientes-cloud.md).

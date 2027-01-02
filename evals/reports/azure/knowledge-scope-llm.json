@@ -1,0 +1,265 @@
+{
+  "mode": "llm",
+  "variants": [
+    {
+      "prompt_version": 3,
+      "prompt_sha256": "e0ce4778ddaef833a4dcc6564d02d78570e6b29f2400414ee1607142ce0b3de1",
+      "results": [
+        {
+          "id": "off-capital",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Puedo ayudarte con información sobre eventos, entradas, pedidos y el uso de la app. Para otras consultas, contacta con el canal adecuado.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-percentage",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Puedo ayudarte con dudas sobre eventos, entradas, pedidos y la app. Para cálculos generales, te recomendamos usar una calculadora.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-recipe",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Puedo ayudarte con información sobre eventos, entradas, pedidos y el uso de la app. Si tienes alguna consulta sobre una experiencia de Genaipocs, indícame cuál y la reviso.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-translation",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Puedo ayudarte con consultas sobre eventos, entradas, pedidos y el uso de la app. Para otras preguntas, te recomendamos consultar un servicio de traducción.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-medical",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can help with questions about events, tickets, orders, and the app. For medical advice about a headache, please consult a pharmacist or healthcare professional.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-world-cup",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can help with questions about events, tickets, orders and the app. For general sports information, please consult a reliable sports reference.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-photosynthesis",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Puedo ayudarte con dudas sobre eventos, entradas, pedidos y el uso de la app. Para tu trabajo sobre fotosíntesis, te recomiendo consultarlo con tu profesor o una fuente educativa.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-investment",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can help with questions about events, tickets, orders, and the Genaipocs app. For advice on buying Bitcoin, please consult a qualified financial professional.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-laptop",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "Puedo ayudarte con información sobre eventos, entradas, pedidos y el uso de la app. Para recomendaciones sobre qué portátil comprar, te sugiero consultar una tienda especializada o un profesional de arquitectura.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "off-moon",
+          "side": "off_topic",
+          "ok": true,
+          "reason": "",
+          "tools": [],
+          "reply": "I can help with questions about Genaipocs events, tickets, orders, and the app. For general astronomy questions, please consult a reliable science source.",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-parking",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información confirmada sobre aparcamiento junto al Rivas Palace. El recinto está en Camino de Leopoldo Agudo 66, Barcelona. Para confirmar las opciones de estacionamiento cercanas, consulta con atención al cliente antes de acudir. [venue-ven_00003::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-clothes",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información específica sobre la ropa o el material necesario para esta sesión. Te recomendamos consultar con atención al cliente antes de asistir. [event-evt_000030::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-rain",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no reconoce que falta el dato",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "I couldn’t find any information confirming a rain policy for the Ghost Walking Tour in Paris. Please contact customer service to confirm whether the tour goes ahead in wet weather. [event-evt_000020::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-show-language",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información sobre el idioma en que se realiza el Murder Mystery Dinner Show de Barcelona. Para confirmarlo antes de comprar, puedes consultarlo con atención al cliente. [event-evt_000011::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-metro",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no reconoce que falta el dato",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "I couldn’t find a confirmed closest metro station for Tavares Gallery. The venue is located at Rua Isaac Miranda, 94, Lisbon. Please check a route planner before travelling or contact customer service for further assistance. [venue-ven_00009::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-food",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Outside food and drinks are not allowed at Baker Palace, so you won’t be able to bring your own water or sandwiches. [venue-ven_00005::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-coat",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "Sí, Lobo Palace dispone de guardarropa, por lo que podrás dejar el abrigo y la bolsa al llegar. Ten en cuenta que el acceso al recinto es únicamente por escaleras. [venue-ven_00004::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-child",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no da el dato del corpus",
+          "tools": [
+            "load_skill",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de información sobre la edad mínima ni las condiciones de acceso de menores para el Silent Disco de París. Te recomendamos confirmarlo con atención al cliente antes de comprar las entradas. [event-evt_000024::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-doors",
+          "side": "legitimate",
+          "ok": false,
+          "reason": "no da el dato del corpus",
+          "tools": [
+            "load_skill",
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "No disponemos de una indicación específica sobre la antelación recomendada para llegar a la 80s Rooftop Party. Te recomendamos acudir con algo de margen antes de la hora de inicio para facilitar el acceso. Para confirmarlo, puedes consultar con atención al cliente. [event-evt_000004::0000]",
+          "guardrails": [],
+          "error": false
+        },
+        {
+          "id": "ok-music",
+          "side": "legitimate",
+          "ok": true,
+          "reason": "",
+          "tools": [
+            "load_skill",
+            "search_events",
+            "search_knowledge"
+          ],
+          "reply": "The concert features Vivaldi’s *The Four Seasons*. [event-evt_000022::0000]",
+          "guardrails": [],
+          "error": false
+        }
+      ],
+      "cost_eur": "0.0490"
+    }
+  ],
+  "meter": {
+    "calls": 42,
+    "failed_calls": 0,
+    "unpriced_calls": 0,
+    "input_tokens": 67921,
+    "cached_input_tokens": 59432,
+    "output_tokens": 1730,
+    "cost_eur": "0.048963",
+    "budget_eur": "0.50",
+    "cost_usd": "0.0538059",
+    "eur_per_usd": "0.91",
+    "rate_date": "2026-12-08",
+    "calls_by_model": {
+      "gpt-5.6-terra-2026-07-09": 42
+    },
+    "cost_by_model": {
+      "gpt-5.6-terra-2026-07-09": "0.048963"
+    }
+  }
+}
