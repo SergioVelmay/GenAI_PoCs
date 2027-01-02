@@ -42,6 +42,7 @@ variable "services" {
   default = [
     # Cimientos (0.G): identidad, facturación, IAM y federación de la CI.
     "billingbudgets.googleapis.com",
+    "cloudbilling.googleapis.com", # 15.5: gcp-bootstrap concede roles en la cuenta de facturación
     "cloudresourcemanager.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
