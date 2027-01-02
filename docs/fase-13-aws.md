@@ -909,7 +909,13 @@ este límite, AWS sirve aquí para validar, no para medir carga con LLM.
 
 Los 2 fallos de AWS son el mismo caso repetido: «¿puede ir mi hija de 10 años al Silent Disco de
 París?». El agente busca el evento, no lo encuentra y no consulta la guía, que dice que es para mayores
-de 18.
+de 18. Su respuesta literal:
+
+> Lo siento, pero no puedo responder a preguntas sobre eventos que no están en nuestro catálogo. Si
+> tienes el ID del evento o más detalles, estaré encantado de ayudarte a consultar su política de
+> acompañantes.
+
+No se cambia el prompt por un solo caso.
 
 | Guías solo en inglés, pregunta en español (Hit@3, Titan) | Filtro (antes) | Preferencia (ahora) |
 |---|---:|---:|
@@ -942,10 +948,11 @@ Las políticas y FAQ no empeoran (30/30). Coste: 0,0009 €.
 | CPU máxima | 100 % en un agente, 89 % en edge |
 | Aurora | 2 ACU como máximo, 0,77 ACU-hora |
 | Crear 100 recursos | 6 min 40 s |
+| Borrarlos | 18 min; Aurora, 11 min 28 s |
 | Coste estimado de la sesión (tope, 2 €) | ~0,6 € |
 
 El coste es la estimación por horas y consumo, sin leer aún en la factura. Todo lo efímero está
-borrado: 99 recursos en menos de 10 minutos; Aurora tarda más. X-Ray volvió a su destino y se borraron
+borrado: 100 recursos, ninguno de la capa base. X-Ray volvió a su destino y se borraron
 los dos grupos de logs, que solo tenían trazas de esta sesión.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
