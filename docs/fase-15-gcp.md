@@ -938,10 +938,38 @@ sweeper: {"apply": true, "apply_source": "env", "budget_exceeded": false, "spend
 En la pausa no arrancó ningún servicio salvo el barrido. **Para la próxima:** el gasto leído al cerrar una
 sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
+**De qué es el gasto del 01-01-2027** (calculado el 02-01-2027 con el uso de Cloud Monitoring a precio de lista, a
+0,91 €/$). El barrido pasó de 0,63 € (14:33 UTC) a 2,61 €: 1,98 € más.
+
+| Concepto | Uso | Coste € | |
+|---|---|---|---|
+| Gemini 4 Hydrogen en `eu` | 686 457 tokens de entrada y 65 669 de salida | 1,52 € como máximo (sin descontar la caché) | ✅ |
+| Cloud Run: especialista, 4 MCP y la prueba de latencia | 23 358 vCPU-s y 13 516 GiB-s, por instancia | 0,41 € | ⚠️ Dentro de la capa gratuita |
+| **Suma** | | **1,93 €** de 1,98 € | ✅ |
+
+- **El presupuesto parece contar la capa gratuita a precio de lista.** Está configurado con `EXCLUDE_ALL_CREDITS`, y las
+  pruebas del 26 y el 27-12 dan lo mismo: 0,54 € de Cloud Run calculados y 0,59 € leídos. Es una deducción: el
+  desglose por SKU solo está en la consola de facturación. Si se confirma, lo facturado será menor que lo leído, y el
+  barrido actuará antes de tiempo, no después.
+- **Gemini en `eu` cuesta un 10 % más** que los precios de `PriceTable`, que son los del endpoint `global` (1,65 $ y
+  8,25 $ por millón de tokens frente a 1,50 $ y 7,50 $; página oficial, 02-01-2027). Los costes de las pruebas de este
+  documento salen de esa tabla: hay que sumarles ese 10 %. Corregir la tabla es código común: va en otra PR.
+
 ## 15.5 · Desplegar desde GitHub sin claves
 
-**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.** El
-workflow `terraform-gcp.yml` está en `main` (PR #88), apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
+**Estado (02-01-2027): identidad creada en GCP, salvo los dos permisos de facturación; nada en GitHub.** El workflow
+`terraform-gcp.yml` está en `main` (PR #88), apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
+
+| Paso | Resultado (02-01-2027) | |
+|---|---|---|
+| 1. Importar pool, proveedor y cuenta de plan | 3 importados, sin cambios en el pool ni en el proveedor | ✅ |
+| 2. `apply` de `gcp-bootstrap` | 30 de 32 recursos creados y la cuenta de plan renombrada, 0 borrados | ⚠️ |
+| 3. `apply` de `gcp` | Pendiente; además, activa la API de Cloud Billing | |
+| 4. GitHub: environment, secretos y variable | Pendiente | |
+
+**Qué pasó en el paso 2:** «Cloud Billing API has not been used in project […] or it is disabled» (403). Los presupuestos
+usan otra API (`billingbudgets`), así que nunca había hecho falta. El plan no lo avisa: solo falla al conceder los roles.
+La API entra en `var.services` de `gcp`; tras el paso 3 se repite el `apply` de `gcp-bootstrap`, con los 2 que faltan.
 
 Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
 registrado, sin guardar ninguna clave.
