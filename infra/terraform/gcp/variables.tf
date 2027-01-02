@@ -528,6 +528,14 @@ variable "developer_members" {
   }
 }
 
+# ---------- Red de los servicios (network.tf, 15.6) ----------
+
+variable "services_vpc_enabled" {
+  description = "VPC y subred por las que Cloud Run llega a AlloyDB (15.6). Sin coste: puede quedarse encendida. Con memorystore_enabled se crea igualmente."
+  type        = bool
+  default     = false
+}
+
 # ---------- Estado compartido del edge (memorystore.tf, 10.G2) ----------
 
 variable "memorystore_enabled" {
@@ -554,7 +562,7 @@ variable "memorystore_engine_version" {
 }
 
 variable "memorystore_subnet_cidr" {
-  description = "Rango de la subred del edge donde Memorystore crea su endpoint PSC."
+  description = "Rango de la subred de los servicios, donde viven los endpoints PSC de Memorystore y AlloyDB."
   type        = string
   default     = "10.20.0.0/24"
 }
@@ -867,8 +875,25 @@ variable "mcp_image" {
   }
 }
 
+variable "ticketing_enabled" {
+  description = "ticketing_api en Cloud Run sobre AlloyDB (15.6). Escala a cero, pero exige vector_db_enabled (efímero) y services_vpc_enabled."
+  type        = bool
+  default     = false
+}
+
+variable "ticketing_image" {
+  description = "Imagen de ticketing_api: ghcr.io/<owner>/genaipocs-ticketing-api@sha256:<digest> (variante gcp-). Vacío = sin servicio."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ticketing_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-ticketing-api(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.ticketing_image))
+    error_message = "ticketing_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
 variable "ticketing_api_url" {
-  description = "URL de ticketing_api para las tools MCP (15.6+: necesita PostgreSQL). Vacío = las tools responden que el servicio no está disponible."
+  description = "URL de otro ticketing_api para las tools. Vacío = el de ticketing_enabled; sin él, las tools responden que el servicio no está disponible."
   type        = string
   default     = ""
 

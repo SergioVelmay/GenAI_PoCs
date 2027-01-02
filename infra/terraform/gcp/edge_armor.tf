@@ -272,5 +272,5 @@ resource "google_compute_global_forwarding_rule" "edge" {
     google_compute_target_https_proxy.edge[*].id,
     google_compute_target_http_proxy.edge[*].id,
   ))
-  labels = local.labels
+  labels = local.ephemeral_labels
 }

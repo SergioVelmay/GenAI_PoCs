@@ -124,7 +124,7 @@ run "least_privilege" {
   assert {
     condition = alltrue([
       for p in google_project_iam_custom_role.sweeper[0].permissions :
-      p == "cloudasset.assets.searchAllResources" || endswith(p, ".delete")
+      p == "cloudasset.assets.searchAllResources" || endswith(p, ".delete") || p == "compute.forwardingRules.pscDelete"
     ])
     error_message = "Aparte de buscar, solo permisos de borrado."
   }

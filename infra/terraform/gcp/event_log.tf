@@ -26,7 +26,7 @@ resource "google_managed_kafka_cluster" "log" {
   count      = local.event_log
   cluster_id = "${local.name}-log"
   location   = var.region
-  labels     = local.labels
+  labels     = local.ephemeral_labels
 
   capacity_config {
     vcpu_count   = 3          # El mínimo del servicio.

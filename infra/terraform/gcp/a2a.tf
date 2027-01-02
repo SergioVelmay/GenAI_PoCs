@@ -16,9 +16,9 @@
 # no se crea nada.
 #
 # Qué necesita cada uno (15.4): `knowledge` responde con la base de conocimiento (Firestore, 0 €).
-# `refunds` y `creative` guardan aprobaciones en PostgreSQL, y las tools de pedidos llaman a
-# `ticketing_api`: los dos llegan con Cloud SQL en la sesión efímera de la 15.6+. Hasta entonces,
-# `a2a_specialists = ["knowledge"]`.
+# `refunds` y `creative` guardan aprobaciones en PostgreSQL: llegan después de la base de datos de la
+# 15.6 (AlloyDB, vector_db.tf). Hasta entonces, `a2a_specialists = ["knowledge"]`. Las tools de
+# pedidos llaman a `ticketing_api` (ticketing.tf).
 
 locals {
   a2a_specialists = var.a2a_enabled && var.a2a_image != "" ? var.a2a_specialists : toset([])
@@ -141,11 +141,12 @@ resource "google_cloud_run_v2_service" "a2a" {
             # Sin dirección, la de por defecto (127.0.0.1:8000) es este mismo contenedor: el agente se
             # llamaba a sí mismo y recibía un 401 (medido el 01-01-2027). Vacía no vale: la
             # configuración ignora las variables vacías. El puerto 9 rechaza la conexión, y la tool
-            # responde "no disponible".
-            TICKETING_API__BASE_URL = coalesce(var.ticketing_api_url, "http://127.0.0.1:9")
+            # responde "no disponible". Con ticketing_api desplegado, local.ticketing_client_env la pisa.
+            TICKETING_API__BASE_URL = "http://127.0.0.1:9"
             # El SDK de A2A añade unos 50 spans vacíos por caso; los de la aplicación no cambian.
             OTEL_INSTRUMENTATION_A2A_SDK_ENABLED = "false"
-          }
+          },
+          local.ticketing_client_env,
         )
         content {
           name  = env.key

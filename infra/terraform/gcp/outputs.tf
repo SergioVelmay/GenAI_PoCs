@@ -144,6 +144,14 @@ output "vector_db" {
   } : null
 }
 
+output "ticketing" {
+  description = "ticketing_api en Cloud Run (15.6): URL y usuario de AlloyDB al que grant_alloydb_users.py da permisos (null si ticketing_enabled = false)."
+  value = local.ticketing == 1 ? {
+    url     = local.ticketing_url
+    db_user = one(google_alloydb_user.ticketing[*].user_id)
+  } : null
+}
+
 output "guardrails_env" {
   description = "Plantillas del harness con GUARDRAILS__SHIELD=gcp y GUARDRAILS__PII=gcp (vacías mientras model_armor_enabled = false)."
   value = {

@@ -11,8 +11,9 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 | 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
 | 15.3 | `2e6e232`, `66d27fc` (PR #57) | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
 | 15.4 | de `3ae02e6` a `f593f5f` (PR #57, #61, #83, #84) | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo: retrieval, edge, 4 de MCP y el especialista de conocimiento; Pub/Sub real comprobado |
-| 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
-| 15.6+ | | Capa efímera por sesiones: AlloyDB/Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
+| 15.5 | de `35651a7` a `5868a0f` (PR #97, #98) | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
+| 15.6 | en curso | PostgreSQL (AlloyDB) y `ticketing_api` en Cloud Run: Terraform y permisos probados en local, sin aplicar |
+| 15.7+ | | Resto de la capa efímera por sesiones: Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
 
 ## Arquitectura
 
@@ -938,10 +939,57 @@ sweeper: {"apply": true, "apply_source": "env", "budget_exceeded": false, "spend
 En la pausa no arrancó ningún servicio salvo el barrido. **Para la próxima:** el gasto leído al cerrar una
 sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
+**De qué es el gasto del 01-01-2027** (calculado el 02-01-2027 con el uso de Cloud Monitoring a precio de lista, a
+0,91 €/$). El barrido pasó de 0,63 € (14:33 UTC) a 2,61 €: 1,98 € más.
+
+| Concepto | Uso | Coste € | |
+|---|---|---|---|
+| Gemini 4 Hydrogen en `eu` | 686 457 tokens de entrada y 65 669 de salida | 1,52 € como máximo (sin descontar la caché) | ✅ |
+| Cloud Run: especialista, 4 MCP y la prueba de latencia | 23 358 vCPU-s y 13 516 GiB-s, por instancia | 0,41 € | ⚠️ Dentro de la capa gratuita |
+| **Suma** | | **1,93 €** de 1,98 € | ✅ |
+
+- **El presupuesto parece contar la capa gratuita a precio de lista.** Está configurado con `EXCLUDE_ALL_CREDITS`, y las
+  pruebas del 26 y el 27-12 dan lo mismo: 0,54 € de Cloud Run calculados y 0,59 € leídos. Es una deducción: el
+  desglose por SKU solo está en la consola de facturación. Si se confirma, lo facturado será menor que lo leído, y el
+  barrido actuará antes de tiempo, no después.
+- **Gemini en `eu` cuesta un 10 % más** que los precios de `PriceTable`, que son los del endpoint `global` (1,65 $ y
+  8,25 $ por millón de tokens frente a 1,50 $ y 7,50 $; página oficial, 02-01-2027). Los costes de las pruebas de este
+  documento salen de esa tabla: hay que sumarles ese 10 %. Lo corrige la PR #95, que es código común.
+
 ## 15.5 · Desplegar desde GitHub sin claves
 
-**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.** El
-workflow `terraform-gcp.yml` está en `main` (PR #88), apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
+**Estado (02-01-2027): identidad creada en GCP, y CI encendida, con un primer despliegue aprobado.** El
+workflow `terraform-gcp.yml` corre con la variable `GCP_TERRAFORM_ENABLED`; para apagarlo basta con borrarla.
+
+| Paso | Resultado (02-01-2027) | |
+|---|---|---|
+| 1. Importar pool, proveedor y cuenta de plan | 3 importados, sin cambios en el pool ni en el proveedor | ✅ |
+| 2. `apply` de `gcp-bootstrap` | 30 de 32 recursos creados a la primera; los 2 de facturación, tras el paso 3 (08:58 UTC). Plan posterior: sin cambios | ✅ |
+| 3. `apply` de `gcp` (08:44 UTC, 30 s) | API de Cloud Billing activada; pool, proveedor y cuenta de plan sueltos sin destruir; 1 borrado: el permiso para todo el repositorio. Plan posterior: sin cambios | ✅ |
+| 4. GitHub: environment `gcp-apply` (revisor obligatorio, solo `main`) y 8 secretos | Creados; el de la cuenta de apply, solo en el environment | ✅ |
+| 5. Variable `GCP_TERRAFORM_ENABLED`, con la PR #97 en `main` | Encendida a las 09:52 UTC | ✅ |
+| 6. Plan desde `main`, lanzado a mano ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53280948600)) | Entra en GCP sin claves: «No changes» en 36 s. El registro público, leído entero: ni proyecto, ni correos, ni facturación | ✅ |
+| 7. `apply` aprobado de un cambio mínimo (PR #98) | Ver la tabla siguiente | ✅ |
+
+**Primer despliegue desde la CI** (medido el 02-01-2027): la imagen nueva del `retrieval`, a la `gcp-sha-e0eaee4`.
+
+| Comprobado | Resultado | |
+|---|---|---|
+| Plan al fusionar la PR #98 ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53282593738)) | 0 altas, 1 cambio, 0 borrados; no aplica nada | ✅ |
+| `apply` ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53283010979)) | Se detuvo hasta que Sergio lo aprobó en `gcp-apply`; 1 cambio en 1 min 6 s | ✅ |
+| Quién cambió el servicio, según GCP | `genaipocs-dev-ci-apply`, no un usuario | ✅ |
+| Servicio | Revisión nueva lista, mínimo 0 instancias, privado | ✅ |
+| Petición real | Sin token, 403; con token, 200 en 0,6 s y la política correcta la primera (0,805) | ✅ |
+| Plan posterior ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53283554324)) | «No changes» | ✅ |
+| Una PR con la CI encendida (#93) | No lanza `terraform-gcp`; la CI normal no pide el token OIDC en una PR | ✅ |
+| Un workflow modificado en otra rama que intente entrar | Sin probar; debería rechazarlo la condición del proveedor (solo `main`) | ⚠️ |
+
+**Qué pasó en el paso 2:** «Cloud Billing API has not been used in project […] or it is disabled» (403). Los presupuestos
+usan otra API (`billingbudgets`), así que nunca había hecho falta. El plan no lo avisa: solo falla al conceder los roles.
+La API entró en `var.services` de `gcp` (paso 3) y se repitió el `apply` de `gcp-bootstrap` con los 2 que faltaban.
+
+**Por qué la variable va la última:** el plan de la CI compara GCP con lo que hay en `main`. Si en la nube hay algo que
+aún no está en `main`, propone borrarlo. Aquí, la API de Cloud Billing: por eso va en la PR #97, aparte y antes.
 
 Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
 registrado, sin guardar ninguna clave.
@@ -992,9 +1040,121 @@ detiene. Para lanzar uno desde la CI, antes hay que apagar y destruir lo efímer
    esperado).
 4. Con la PR #49 también en `main`: en GitHub, el environment `gcp-apply`, los secretos y, al final, la variable.
 
-**Hallazgo:** la cuenta por defecto de App Engine tiene `editor` en el proyecto. Google la crea así si la organización no
-lo impide y recomienda quitárselo. La CI no puede actuar como ella; retirar ese rol queda pendiente del permiso de
-Sergio.
+**Hallazgo, corregido el 02-01-2027:** las cuentas por defecto de App Engine y de Compute Engine tenían `editor` en el
+proyecto. Google las crea así si la organización no lo impide y recomienda quitárselo. Nadie las usaba: los servicios, el
+barrido, el Scheduler y los builds tienen cuenta propia, y ninguna de las dos aparecía en la auditoría de los últimos 30
+días. Se les ha quitado el rol con `gcloud`, porque esos permisos no están en Terraform.
+
+| Comprobado (02-01-2027) | Antes → ahora | |
+|---|---|---|
+| Cuentas por defecto con `editor` | 2 → 0 | ✅ |
+| Otros permisos del proyecto | Sin cambios | ✅ |
+| Servicios de Cloud Run listos | 8 → 8 | ✅ |
+| Búsqueda real en el retrieval, con arranque en frío (17 s) | 200, mismo primer resultado (0,805) | ✅ |
+
+Si la 15.6 usa GKE, sus nodos necesitan una cuenta propia con permisos mínimos: por defecto usarían la de Compute Engine.
+
+## 15.6 · PostgreSQL y `ticketing_api`
+
+**Qué desbloquea.** Las tools de pedidos y eventos responden hoy «no disponible», el edge no admite casos y los
+especialistas `refunds` y `creative` no tienen dónde guardar sus aprobaciones. A los tres les falta PostgreSQL.
+
+**Estado (pausa del 02-01-2027):** escrito y probado en local. Nada aplicado en GCP.
+
+### Qué base de datos
+
+Precios del catálogo de facturación de Google para `europe-west4`, leídos el 02-01-2027 (1 $ = 0,91 €):
+
+| Opción | €/h | €/día | |
+|---|---|---|---|
+| **AlloyDB de prueba** (8 vCPU, 30 días) | 0,009 € | 0,22 € | ✅ Elegida |
+| Cloud SQL `db-f1-micro`, 10 GiB | 0,023 € | 0,55 € | Alternativa |
+| Cloud SQL `db-g1-small`, 10 GiB | 0,047 € | 1,14 € | ⚠️ |
+| AlloyDB de pago (2 vCPU, 16 GiB) | 0,30 € | 7,14 € | ❌ Agota la fase en día y medio |
+
+En la de prueba, la base de datos es gratis y solo se paga el endpoint privado. Además:
+
+- **Sirve el código de la 4.P.** El acceso sin contraseña y el índice ScaNN ya están escritos para AlloyDB. Cloud SQL
+  pediría cambiar código común (otro ámbito del token) y no tiene ScaNN.
+- **Límite:** una por proyecto **para siempre**. Si se borra antes de los 30 días, no se puede crear otra.
+- **Al caducar** no pasa a ser de pago sola, según la documentación, pero Google guarda y cobra una copia final: hay que
+  destruirla antes del día 30.
+- **Sin documentar:** si admite endpoint privado e IP pública. Se sabrá en el primer `apply`. Si no los admite, el plan B es
+  Cloud SQL `db-f1-micro`.
+
+### Cómo se conecta
+
+```mermaid
+flowchart LR
+  MCP["Servidores MCP"] -->|"ID token"| T["ticketing_api<br/>Cloud Run, cuenta propia"]
+  A2A["Especialistas"] -->|"ID token"| T
+  T -->|"salida a la VPC"| E["Endpoint PSC<br/>IP privada"]
+  E -->|"IAM y TLS"| DB[("AlloyDB")]
+  Dev["Portátil"] -.->|"IP pública, solo la suya:<br/>migraciones y permisos"| DB
+```
+
+| | Azure (14 B) | AWS (13) | GCP (15.6) |
+|---|---|---|---|
+| Base de datos | Flexible Server | Aurora | AlloyDB |
+| Entrada al servicio | Ingress interno | Red privada | IAM de Cloud Run con ID token |
+| Camino a la base de datos | Red del entorno | VPC | Salida a la VPC y endpoint PSC |
+| Contraseña | Token de Entra ID | Token de IAM | Token de Google |
+
+`ticketing_api` no comprueba de qué cliente es un pedido: lo hacen las tools, con la identidad ya verificada. Por eso solo la
+pueden llamar las cuentas de los servidores MCP y de los especialistas.
+
+### Hallazgo: lo de pago no llevaba la etiqueta efímera
+
+El barrido solo borra lo que lleva `layer = ephemeral`, y ningún recurso de pago la llevaba. Olvidado encendido, habría
+seguido cobrando sin que el barrido lo tocara. No ha costado nada: ninguno se ha llegado a encender en esta fase.
+
+| Recurso | Antes → ahora | |
+|---|---|---|
+| AlloyDB, Memorystore, Kafka y regla del balanceador | `base` → `ephemeral` | ✅ |
+| Endpoint PSC de AlloyDB | No existía → `ephemeral` | ✅ |
+| Permiso del barrido para borrar el endpoint y la regla del balanceador | No → sí | ✅ Al aplicar |
+
+Un test de Terraform lo comprueba con la base de datos, el endpoint, Memorystore y Kafka encendidos.
+
+**No encender ninguno de ellos hasta aplicar esta corrección**, y comprobar antes que el barrido los encuentra: el código sabe
+la dirección de borrado de todos, pero con recursos reales de estos tipos no se ha probado.
+
+### Permisos en la base de datos (probado en local el 02-01-2027)
+
+`scripts/grant_alloydb_users.py` da a la cuenta de `ticketing_api` solo lo que usan sus consultas. Probado con la API real
+sobre un PostgreSQL local y una base de datos temporal:
+
+| Operación | Sin permisos → con permisos | |
+|---|---|---|
+| Ver eventos y sesiones | 500 → 200 | ✅ |
+| Comprar dos entradas | 500 → 201 | ✅ |
+| Pedir el reembolso | Sin probar → 201, aprobado, y el aforo vuelve a 5 | ✅ |
+| Leer casos, outbox o aprobaciones | Denegado | ✅ |
+| Borrar pedidos, cambiar su cantidad o el correo de un cliente | Denegado | ✅ |
+| Crear una tabla | Denegado | ✅ |
+
+### Qué falta para aplicarlo
+
+1. Una PR común desde `main`, sin empezar (condiciones abajo): los clientes de `ticketing_api` todavía no mandan el ID token y
+   recibirían un 403.
+2. Con ella en `main`, las imágenes nuevas de los servidores MCP y de los agentes.
+3. `plan` y `apply` en local, con `ephemeral_expires_on` y con permiso de Sergio. La CI no puede: no crea cuentas.
+4. Migraciones, datos de prueba, `grant_alloydb_users.py` y una compra y un reembolso reales por el gateway de MCP.
+
+**Condiciones de la PR común** (acordadas con la sesión coordinadora; falta el sí de Sergio para empezarla):
+
+1. Un 401 o un 403 es un fallo de configuración y la API no ha ejecutado nada: error propio, tratado en `_as_tool_error` como
+   `unavailable` sin `retryable`, con un mensaje sin detalles internos y un registro de nivel ERROR. Ni
+   `TicketingUnavailableError` (diría que se reintente) ni `rejected` (el agente podría decir que el reembolso está denegado).
+2. Si falla la petición del token, `TicketingUnavailableError`: la excepción de `google-auth` no sale sin traducir.
+3. El token solo se manda a Cloud Run y por https: `cloud_run_audience` pasa de los servidores MCP al core y la usan los dos.
+   Con `gcp` y una URL que no lo cumpla, error al arrancar.
+4. La variable se llama `TICKETING_API__IDENTITY` (`none` por defecto, `gcp`), como `A2A__IDENTITY`. El Terraform ya la usa.
+5. `google.auth` se importa dentro de la función: el cliente va también en las imágenes de Azure y AWS.
+6. `from_settings` se llama en cuatro sitios: servidores MCP, `bootstrap.py` y `cases.py` del orquestador, y
+   `scripts/tool_loop_demo.py`.
+7. Tests: cabecera presente con `gcp` y ausente con `none`; 401 y 403 en una lectura y en un reembolso; fallo al pedir el token;
+   URL no válida.
 
 ## Verificación previa (19-12-2026)
 
@@ -1047,7 +1207,6 @@ Pendiente (actualizado el 01-01-2027; el barrido con borrado real y la 15.4 ya e
 - Valorar los *spend caps* de Cloud Run y Agent Platform con `gcloud`.
 - Lo que ocupan la colección `knowledge` y su índice, y las lecturas del día, en la consola de
   Firestore pasadas 24 h (15.3).
-- Activar la CI de la 15.5, paso a paso y con permiso de Sergio.
 - 15.6 en adelante: la capa efímera, por sesiones.
 
 ## Pendiente con coste
