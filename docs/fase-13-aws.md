@@ -1007,6 +1007,34 @@ flowchart LR
 `permission denied for table outbox_events`. SQLAlchemy añade `RETURNING outbox_events.id`, y eso es
 leer: hace falta `SELECT (id)`. El test de integración lo encontró antes de desplegar.
 
+**Qué puede fallar en el escalado, comprobado antes de desplegar:**
+
+| Riesgo | Qué pasa |
+|---|---|
+| Una cola sin uso durante 6 h deja de publicar métricas | ✅ Una alarma por cola para subir: una dormida no tapa a las demás. ⚠️ Al despertar, su primer dato puede tardar hasta 15 min |
+| No hay datos | ✅ Ni sube ni baja: mejor una tarea de más que un caso cortado |
+| «En curso» no se publica a cero | ✅ Sí se publica con la cola activa: 182 ceros de 183 datos el 26-12-2026 |
+| Bajar con un caso en marcha | ✅ La alarma suma en espera y en curso, y pide 3 minutos seguidos a cero porque son valores aproximados |
+| Un caso llega justo al bajar | ⚠️ Vuelve a la cola a los 5 min y gasta una de sus 5 entregas antes de la DLQ |
+
+**Coste de tenerlo encendido** (API de precios de AWS, 02-01-2027, 0,91 €/$):
+
+| Concepto | Coste € al día |
+|---|---:|
+| Relay: 0,25 vCPU y 1 GB (ARM) | 0,28 € |
+| IPv4 pública del relay | 0,11 € |
+| Aurora, que no se pausa porque el relay la sondea (0,5 ACU) | ~1,5 € |
+| Alarmas: 12 métricas, 10 gratis | 0,01 € |
+| Triaje y casos a cero | 0 € |
+
+El coste fijo no está en los workers, sino en mantener la base de datos despierta. En producción, con
+tráfico continuo, Aurora no se pausaría de todas formas.
+
+Fuentes: [métricas de SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html),
+[colas inactivas](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/monitoring-using-cloudwatch.html),
+[escalado por pasos](https://docs.aws.amazon.com/autoscaling/application/userguide/step-scaling-policy-overview.html) y
+[escalado de ECS con SQS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-autoscaling-queue.html).
+
 **Falta medir en AWS:** de la web al caso cerrado, el arranque desde cero, la subida a 2 tareas, la
 bajada a cero y el coste. Antes, la PR #94 (parada con SIGTERM y `EDGE__CUSTOMER_CLAIM`) tiene que estar
 en `main`, porque las imágenes salen de ahí.

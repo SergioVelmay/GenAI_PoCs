@@ -188,10 +188,10 @@ run "it_scales_out_on_waiting_cases_and_in_only_when_nothing_is_running" {
 
   assert {
     condition = (
-      toset(flatten([for query in aws_cloudwatch_metric_alarm.workers_waiting["worker-cases"].metric_query : [for metric in query.metric : "${metric.dimensions.QueueName}/${metric.metric_name}"]]))
-      == toset([for agent in ["creative", "knowledge", "refunds"] : "case-triaged-${agent}/ApproximateNumberOfMessagesVisible"])
+      toset(keys(aws_cloudwatch_metric_alarm.workers_waiting)) == toset(["support-emails", "case-triaged-creative", "case-triaged-knowledge", "case-triaged-refunds"])
+      && alltrue([for queue, alarm in aws_cloudwatch_metric_alarm.workers_waiting : alarm.dimensions.QueueName == queue && alarm.metric_name == "ApproximateNumberOfMessagesVisible" && alarm.threshold == 1])
     )
-    error_message = "worker-cases sube con lo que espera en cualquiera de sus tres colas."
+    error_message = "Una alarma por cola: una cola dormida no publica métricas y no debe tapar a las demás."
   }
 
   assert {
@@ -202,6 +202,14 @@ run "it_scales_out_on_waiting_cases_and_in_only_when_nothing_is_running" {
       && aws_cloudwatch_metric_alarm.workers_idle["worker-triage"].threshold == 0
     )
     error_message = "Bajar a cero contando solo los visibles cortaría un caso en marcha."
+  }
+
+  assert {
+    condition = (
+      length(flatten([for query in aws_cloudwatch_metric_alarm.workers_idle["worker-cases"].metric_query : query.metric])) == 6
+      && alltrue([for alarm in merge(aws_cloudwatch_metric_alarm.workers_waiting, aws_cloudwatch_metric_alarm.workers_idle) : alarm.treat_missing_data == "notBreaching"])
+    )
+    error_message = "La bajada mira visibles y en curso de las tres colas; sin datos, ni sube ni baja."
   }
 
   assert {

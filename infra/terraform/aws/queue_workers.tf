@@ -20,8 +20,10 @@
 # - **Mínimo privilegio:** cada worker lee solo sus colas y solo el relay publica en ellas. En Aurora,
 #   cada uno entra con su usuario (scripts/grant_aurora_iam_users.py).
 # - **Los especialistas pasan a ser internos:** ya no los llama quien prueba, sino worker-cases.
-# - **Coste:** el relay, ~0,02 €/h con su IPv4; los otros dos, lo mismo por tarea mientras hay casos.
-#   Mientras el relay sondea el outbox, Aurora no se pausa. SQS: el primer millón de peticiones, gratis.
+# - **Coste** (API de precios, 02-01-2027, 0,91 €/$): el relay, 0,016 €/h con su IPv4 (0,39 € al día); los
+#   otros dos, lo mismo por tarea mientras hay casos. Como sondea el outbox, Aurora no se pausa: otros
+#   ~1,5 € al día con 0,5 ACU. Las alarmas usan 12 métricas, 10 gratis. SQS: un millón de peticiones
+#   gratis al mes.
 
 locals {
   queue_workers_on = local.agents_on && var.queue_workers_enabled
@@ -271,39 +273,27 @@ resource "aws_appautoscaling_policy" "workers_in" {
   }
 }
 
-# Las dos alarmas suman las colas del worker. En una suma de CloudWatch, un dato que falta cuenta como 0.
+# Una alarma por cola y sin sumar: una cola sin uso durante 6 horas deja de publicar métricas, y así no
+# tapa a las demás. Al despertar, su primer dato puede tardar hasta 15 minutos.
 resource "aws_cloudwatch_metric_alarm" "workers_waiting" {
-  for_each            = local.scaled_workers
+  for_each            = { for queue, reader in local.case_queues : queue => reader if local.queue_workers_on && reader != "" }
   alarm_name          = "${local.name}-${each.key}-waiting"
   alarm_description   = "Hay casos que ninguna tarea ha cogido: una tarea más."
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = each.key }
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
-  evaluation_periods  = 1
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_appautoscaling_policy.workers_out[each.key].arn]
-
-  metric_query {
-    id          = "waiting"
-    label       = "Casos en espera"
-    expression  = join(" + ", [for index, queue in each.value : "FILL(v${index}, 0)"])
-    return_data = true
-  }
-
-  dynamic "metric_query" {
-    for_each = each.value
-    content {
-      id = "v${metric_query.key}"
-      metric {
-        namespace   = "AWS/SQS"
-        metric_name = "ApproximateNumberOfMessagesVisible"
-        dimensions  = { QueueName = metric_query.value }
-        period      = 60
-        stat        = "Maximum"
-      }
-    }
-  }
+  alarm_actions       = [aws_appautoscaling_policy.workers_out[each.value].arn]
 }
 
+# Suma las colas del worker: en una suma de CloudWatch, un dato que falta cuenta como 0. Con una tarea
+# encendida todas publican, porque las consulta sin parar. Tres datos seguidos, porque los valores son
+# aproximados. Si no hubiera ningún dato, no baja: mejor una tarea de más que un caso cortado.
 resource "aws_cloudwatch_metric_alarm" "workers_idle" {
   for_each            = local.scaled_workers
   alarm_name          = "${local.name}-${each.key}-idle"
