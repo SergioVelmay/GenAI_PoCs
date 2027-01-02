@@ -127,8 +127,10 @@ class OutboxRelay:
             try:
                 published = await self.run_once()
                 if loop.time() >= next_report:
-                    await self.report_backlog()
+                    # Antes de medir: si solo falla la medida, la vuelta siguiente publica sin ella
+                    # y la racha de errores se corta, en lugar de frenar los eventos.
                     next_report = loop.time() + backlog_every_seconds
+                    await self.report_backlog()
             except Exception as exc:
                 failures += 1
                 wait = _exponential(2 * idle_seconds, failures, max_error_wait_seconds)

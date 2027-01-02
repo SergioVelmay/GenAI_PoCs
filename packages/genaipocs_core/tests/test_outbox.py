@@ -175,6 +175,33 @@ async def test_a_new_outage_starts_again_from_the_short_wait(
     assert waits == [1, 2, 4, 0.5, 1]
 
 
+class BlindStore(InMemoryOutbox):
+    """Publicar funciona; medir el atraso, no (un `COUNT` que vence con la tabla muy llena)."""
+
+    async def backlog(self, *, topic_prefix: str = "") -> int:
+        raise TimeoutError("COUNT demasiado lento")
+
+
+async def test_a_broken_backlog_metric_does_not_slow_down_publishing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outbox, bus, stop = BlindStore(), InMemoryMessageBus(), asyncio.Event()
+    await outbox.append([OutboxEvent("a", {"n": i}) for i in range(5)])
+    relay = OutboxRelay(outbox, bus, batch_size=1)
+    waits: list[float] = []
+
+    async def pause(_: asyncio.Event, seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 2:
+            stop.set()
+
+    monkeypatch.setattr(relay, "_pause", pause)
+    await relay.run(stop)
+
+    assert waits == [1, 0.5]  # Un solo tropiezo, y los otros cuatro eventos salen seguidos.
+    assert [m.payload["n"] for m in bus.published] == [0, 1, 2, 3, 4]
+
+
 async def test_stop_cuts_the_error_wait_short() -> None:
     outbox, stop = FlakyStore(failures=100), asyncio.Event()
     relay = OutboxRelay(outbox, InMemoryMessageBus())
