@@ -957,9 +957,8 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
 ## 15.5 · Desplegar desde GitHub sin claves
 
-**Estado (02-01-2027): identidad creada en GCP, y CI encendida, con el plan de `main` sin cambios.** El
-workflow `terraform-gcp.yml` corre con la variable `GCP_TERRAFORM_ENABLED`; para apagarlo basta con borrarla. Falta
-probar un `apply` aprobado (PR #98).
+**Estado (02-01-2027): identidad creada en GCP, y CI encendida, con un primer despliegue aprobado.** El
+workflow `terraform-gcp.yml` corre con la variable `GCP_TERRAFORM_ENABLED`; para apagarlo basta con borrarla.
 
 | Paso | Resultado (02-01-2027) | |
 |---|---|---|
@@ -969,7 +968,20 @@ probar un `apply` aprobado (PR #98).
 | 4. GitHub: environment `gcp-apply` (revisor obligatorio, solo `main`) y 8 secretos | Creados; el de la cuenta de apply, solo en el environment | ✅ |
 | 5. Variable `GCP_TERRAFORM_ENABLED`, con la PR #97 en `main` | Encendida a las 09:52 UTC | ✅ |
 | 6. Plan desde `main`, lanzado a mano ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53280948600)) | Entra en GCP sin claves: «No changes» en 36 s. El registro público, leído entero: ni proyecto, ni correos, ni facturación | ✅ |
-| 7. `apply` aprobado de un cambio mínimo (PR #98) | Pendiente | |
+| 7. `apply` aprobado de un cambio mínimo (PR #98) | Ver la tabla siguiente | ✅ |
+
+**Primer despliegue desde la CI** (medido el 02-01-2027): la imagen nueva del `retrieval`, a la `gcp-sha-e0eaee4`.
+
+| Comprobado | Resultado | |
+|---|---|---|
+| Plan al fusionar la PR #98 ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53282593738)) | 0 altas, 1 cambio, 0 borrados; no aplica nada | ✅ |
+| `apply` ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53283010979)) | Se detuvo hasta que Sergio lo aprobó en `gcp-apply`; 1 cambio en 1 min 6 s | ✅ |
+| Quién cambió el servicio, según GCP | `genaipocs-dev-ci-apply`, no un usuario | ✅ |
+| Servicio | Revisión nueva lista, mínimo 0 instancias, privado | ✅ |
+| Petición real | Sin token, 403; con token, 200 en 0,6 s y la política correcta la primera (0,805) | ✅ |
+| Plan posterior ([ejecución](https://github.com/SergioVelmay/GenAI_PoCs/actions/runs/53283554324)) | «No changes» | ✅ |
+| Una PR con la CI encendida (#93) | No lanza `terraform-gcp`; la CI normal no pide el token OIDC en una PR | ✅ |
+| Un workflow modificado en otra rama que intente entrar | Sin probar; debería rechazarlo la condición del proveedor (solo `main`) | ⚠️ |
 
 **Qué pasó en el paso 2:** «Cloud Billing API has not been used in project […] or it is disabled» (403). Los presupuestos
 usan otra API (`billingbudgets`), así que nunca había hecho falta. El plan no lo avisa: solo falla al conceder los roles.
