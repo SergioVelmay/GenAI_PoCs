@@ -36,7 +36,6 @@ from genaipocs_core.adapters.memory import (
 )
 from genaipocs_core.adapters.ticketing_local import UnitOfWorkTicketing
 from genaipocs_core.application.agents.runtime import AgentRuntime
-from genaipocs_core.application.llm.pricing import PriceTable
 from genaipocs_core.application.tools import ToolContext, build_ticketing_tools
 from genaipocs_core.config import get_settings
 from genaipocs_core.ports import LLMPort, TokenUsage
@@ -101,8 +100,9 @@ class Run:
         usage = TokenUsage(
             self.input_tokens, self.output_tokens, cached_input_tokens=self.cached_tokens
         )
-        usd = PriceTable().cost(model(), usage) or Decimal(0)
-        return get_settings().costs.exchange_rate().to_eur(usd)
+        settings = get_settings()
+        usd = settings.price_table().cost(model(), usage) or Decimal(0)
+        return settings.costs.exchange_rate().to_eur(usd)
 
     @property
     def remembers(self) -> bool:

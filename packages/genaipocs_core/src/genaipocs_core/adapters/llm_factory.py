@@ -325,7 +325,7 @@ def build_judge_llm(
 ) -> LLMPort:
     """Juez fijo, fuera del router: si lo enrutara, juzgaría el mismo modelo que genera."""
     tracer = tracer or build_tracer(settings)
-    prices = PriceTable()
+    prices = settings.price_table()
     return _fallback(
         settings,
         [
@@ -354,7 +354,7 @@ def build_gateway(
     Con `router=managed` (2.P), el router gestionado de cada nube sustituye al clasificador y
     al modelo barato; el potente propio sigue atendiendo los turnos con tools de escritura."""
     tracer = tracer or build_tracer(settings)
-    prices = PriceTable()
+    prices = settings.price_table()
     if settings.llm_gateway.router == "managed":
         if settings.llm_gateway.engine == "litellm":
             raise LLMError(

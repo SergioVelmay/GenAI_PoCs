@@ -75,6 +75,8 @@ def _links(case_id: str) -> dict[str, str]:
 
 
 def _customer(caller: Caller) -> str:
+    if caller.subject is None and caller.plan is not ClientPlan.ANONYMOUS:
+        raise HTTPException(403, "Tu usuario no tiene un cliente de Genaipocs asignado.")
     if caller.subject is None:
         # Un caso es de alguien: sin identidad no hay a quién responder ni a quién enseñarlo.
         raise HTTPException(
