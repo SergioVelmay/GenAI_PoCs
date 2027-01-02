@@ -741,3 +741,40 @@ Coste estimado: ~0 $. Bedrock Prompt Management no cobra por guardar prompts (so
 - [ ] **Actividades de crédito de AWS** (con confirmación, en la 13; **presupuesto hecho en la 13.1**, cuenta aunque se cree con Terraform; **web app con Lambda completada** por la Lambda del barrido, sin URL de función, comprobado el 26-12-2026; quedan): tabla de DynamoDB y base de datos Aurora o RDS, 20 $ cada una ([tabla](fase-13-s-checkpoint.md#creditos-aws)); después de cada una, `aws freetier list-account-activities` y recalcular el tope mensual de lo efímero.
 - [x] **¿Cubre el crédito de AWS a Claude en Bedrock?** **No se puede usar** (13.4, 26-12-2026): el plan Free excluye las ofertas de Marketplace y todos los Claude salen con `agreementAvailability` `NOT_AVAILABLE` (403 «not available for this account»). Nova y los modelos que no van por Marketplace sí están disponibles. La 13 sigue en Free sin Claude; pasar a Paid queda como idea aparcada (13 B, `plan-fases.md`).
 - [x] **Coste real de la capa base de las tres nubes** (medido el 26-12-2026, del 01-12 al 26-12, con solo la capa base encendida: **Azure 0,016 €** (presupuesto de la capa base: 0,0156 € de 1 €), **AWS 0,007 €** (0,008 $ de gasto real en el presupuesto mensual, a 0,91 €/$) y **GCP por debajo de 0,01 €** (el barrido lee un 0,09 % del presupuesto). Las tres, muy por debajo de 1 € al mes; nada pasa a efímero. Leído en los presupuestos, sin Cost Explorer, que cobra por llamada. Plan original: desde el 22-12-2026, con dos o tres días de datos; sin coste): Cost Explorer por servicio en AWS (no hay filtro por etiqueta en el plan Free), Cost Management filtrado por `layer = base` en Azure e informe de facturación por etiqueta en GCP. Confirmar que cada nube queda por debajo de 1 € al mes; si no, el recurso que lo supere pasa a efímero.
+
+### Punto de retomada de la coordinación (pausa del 02-01-2027)
+
+Las tres fases se paran sin nada efímero encendido (comprobado ese día en las tres nubes). El detalle
+de cada una está en la sección "Punto de retomada" de su PR.
+
+| Fase | PR | Siguiente paso |
+|---|---|---|
+| 13 (AWS) | #52 | Segundo despliegue de la 13.7 (3): ráfaga, rechazos de `POST /cases` y los dos workers despertados a la vez |
+| 14 B (Azure) | #50 | Comprobar que un worker sin permiso se reinicia (#100) y seguir con la 14 B.9 |
+| 15 (GCP) | #93 | 15.6, PostgreSQL y `ticketing_api` en local |
+
+**Al volver, en este orden:** fusionar las PR de arreglos que queden (#99, #100 y #101, seguidas:
+cada fusión cancela la CI anterior de `main`), renovar los accesos de las tres CLI, leer costes y
+recursos, pasar los digests nuevos a cada sesión y reanudar. Cada `apply` necesita el permiso de Sergio.
+
+**Reglas mientras dure el trabajo en paralelo:**
+
+- ⚠️ No lanzar `terraform-aws` con `apply` desde `main` hasta fusionar la #52: propondría borrar lo
+  que se ha desplegado desde `fase/13`.
+- En GCP no se despliegan workers hasta que la #100 esté en `main`, ni AlloyDB, Memorystore, Kafka o
+  el balanceador hasta que lleven la etiqueta efímera: sin ella, el barrido no los borra.
+- `scripts/grant_postgres_principal.py`, de uno en uno: en paralelo falla con `tuple concurrently updated`.
+- Con algo efímero encendido, el portátil no se suspende. El barrido es la red de seguridad, no el plan.
+
+**Código común por proponer, en PR pequeñas:**
+
+- [ ] `HttpTicketingClient` con ID token de Google (`TICKETING_API__IDENTITY`; la hace la 15, pendiente
+  del permiso de Sergio). Un 401 o 403 no puede salir como `rejected` (el agente diría que el
+  reembolso está denegado) ni como pasajero (reintentaría).
+- [ ] Tabla común de permisos de PostgreSQL por servicio, cuando se fusione la #50. Quien añade al
+  outbox necesita `SELECT (id)` sobre `outbox_events`.
+- [ ] `parent-child` en PostgreSQL sin pedir los padres uno a uno (medido en la 13.6).
+- [ ] Casos escalados sin necesidad: `ungrounded_refund_claim` y `out_of_scope`.
+- [ ] Umbral de la caché semántica con Titan (con coste).
+- [ ] Documentar que el límite de cuota es por réplica, y conectar con los especialistas A2A al primer
+  uso, no al arrancar.
