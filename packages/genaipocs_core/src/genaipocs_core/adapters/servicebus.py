@@ -22,6 +22,7 @@ from typing import Any, Self
 from azure.servicebus import ServiceBusMessage, ServiceBusReceivedMessage
 from azure.servicebus.aio import ServiceBusClient, ServiceBusReceiver, ServiceBusSender
 
+from genaipocs_core.adapters.listeners import Listeners, isolated
 from genaipocs_core.config import ServiceBusSettings
 from genaipocs_core.ports import Message, MessageHandler, PermanentMessageError
 from genaipocs_core.ports.messaging import propagated_headers
@@ -45,7 +46,7 @@ class ServiceBusMessageBus:
         self._max_wait_s = max_wait_s
         self._senders: dict[str, ServiceBusSender] = {}
         self._receivers: list[ServiceBusReceiver] = []
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._listeners = Listeners()
 
     @classmethod
     def from_settings(cls, settings: ServiceBusSettings, *, prefetch: int = 8) -> Self:
@@ -96,14 +97,13 @@ class ServiceBusMessageBus:
     async def subscribe(self, topic: str, handler: MessageHandler) -> None:
         receiver = self._client.get_queue_receiver(topic, prefetch_count=self._prefetch)
         self._receivers.append(receiver)
-        task = asyncio.create_task(self._consume(topic, receiver, handler))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._listeners.start(topic, self._consume(topic, receiver, handler))
+
+    async def watch(self) -> None:
+        await self._listeners.watch()
 
     async def close(self) -> None:
-        for task in self._tasks:
-            task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self._listeners.close()
         for handle in [*self._receivers, *self._senders.values()]:
             await handle.close()
         await self._client.close()
@@ -117,7 +117,12 @@ class ServiceBusMessageBus:
             batch = await receiver.receive_messages(
                 max_message_count=self._prefetch, max_wait_time=self._max_wait_s
             )
-            await asyncio.gather(*(self._handle(topic, receiver, m, handler) for m in batch))
+            await asyncio.gather(
+                *(
+                    isolated(topic, m.message_id, self._handle(topic, receiver, m, handler))
+                    for m in batch
+                )
+            )
 
     async def _handle(
         self,

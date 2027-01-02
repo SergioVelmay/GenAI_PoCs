@@ -38,6 +38,7 @@ from confluent_kafka import Consumer, KafkaError, KafkaException, Producer, Topi
 from confluent_kafka import Message as KafkaMessage
 
 from genaipocs_core.adapters.kafka_auth import oauth_callback
+from genaipocs_core.adapters.listeners import Listeners
 from genaipocs_core.config import KafkaSettings
 from genaipocs_core.ports import Message, MessageHandler, PermanentMessageError
 from genaipocs_core.ports.messaging import propagated_headers
@@ -50,6 +51,21 @@ EVENTHUBS_EMULATOR = (
     "SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
 )
 DELIVERY_TIMEOUT_S = 30.0
+# Sin permiso o sin credencial válida no se consume, por mucho que se espere. El resto (un broker
+# caído, un reparto de particiones, un topic aún sin crear) lo reintenta librdkafka.
+NOT_RETRIABLE = frozenset(
+    {
+        KafkaError._AUTHENTICATION,
+        KafkaError.SASL_AUTHENTICATION_FAILED,
+        KafkaError.TOPIC_AUTHORIZATION_FAILED,
+        KafkaError.GROUP_AUTHORIZATION_FAILED,
+        KafkaError.CLUSTER_AUTHORIZATION_FAILED,
+    }
+)
+
+
+def stops_listening(error: KafkaError) -> bool:
+    return error.fatal() or error.code() in NOT_RETRIABLE
 
 
 def dead_letter_topic(topic: str) -> str:
@@ -125,7 +141,7 @@ class KafkaMessageBus:
         # Inyectable para los tests sin red (librdkafka conecta al crear el cliente).
         self._producer = producer if producer is not None else Producer(self._config)
         self._stopping = asyncio.Event()
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._listeners = Listeners()
 
     @classmethod
     def from_settings(
@@ -185,9 +201,18 @@ class KafkaMessageBus:
     # ---------- Consumidor ----------
 
     async def subscribe(self, topic: str, handler: MessageHandler) -> None:
+        # Los errores de conexión, como una credencial rechazada, no salen por `poll`: librdkafka
+        # los entrega aquí, en el mismo hilo que hace `poll`.
+        refused: list[KafkaError] = []
+
+        def on_error(error: KafkaError) -> None:
+            if stops_listening(error):
+                refused.append(error)
+
         consumer = Consumer(
             self._config
             | {
+                "error_cb": on_error,
                 "group.id": self._consumer_group or worker_group(topic),
                 # El offset se confirma a mano, después del handler (at-least-once).
                 "enable.auto.commit": False,
@@ -198,27 +223,35 @@ class KafkaMessageBus:
             }
         )
         consumer.subscribe([topic])
-        task = asyncio.create_task(self._consume(topic, consumer, handler))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._listeners.start(topic, self._consume(topic, consumer, handler, refused))
+
+    async def watch(self) -> None:
+        await self._listeners.watch()
 
     async def close(self) -> None:
         # Cierre ordenado: cada consumidor termina el mensaje en curso, hace commit y sale del
         # grupo (sus particiones pasan a otro worker sin esperar al timeout de sesión).
         self._stopping.set()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self._listeners.close(cancel=False)
         await asyncio.to_thread(self._producer.flush, DELIVERY_TIMEOUT_S)
 
-    async def _consume(self, topic: str, consumer: Consumer, handler: MessageHandler) -> None:
+    async def _consume(
+        self, topic: str, consumer: Consumer, handler: MessageHandler, refused: list[KafkaError]
+    ) -> None:
         try:
             while not self._stopping.is_set():
                 raw = await asyncio.to_thread(consumer.poll, self._poll_timeout_s)
+                if refused:
+                    raise KafkaException(refused[0])
                 if raw is None:
                     continue
                 if (error := raw.error()) is not None:
+                    if stops_listening(error):
+                        raise KafkaException(error)
                     logger.warning("Kafka %s: %s", topic, error)
                     continue
-                # Uno a uno: el orden de cada partición se respeta también al procesar.
+                # Uno a uno: el orden de cada partición se respeta también al procesar. Si no se
+                # puede escribir en la DLQ, la escucha para sin confirmar: seguir lo perdería.
                 await self._process(topic, raw, handler)
                 try:
                     await asyncio.to_thread(consumer.commit, message=raw, asynchronous=False)
@@ -241,16 +274,20 @@ class KafkaMessageBus:
             return
         published = headers.get("published_at")
         for attempt in range(1, self._max_deliveries + 1):
-            message = Message(
-                topic=topic,
-                payload=payload,
-                id=message_id,
-                published_at=datetime.fromisoformat(published) if published else datetime.now(UTC),
-                delivery_count=attempt,
-                headers=propagated_headers(headers),
-            )
             try:
-                await handler(message)
+                # Dentro del `try`: una fecha mal formada acaba en la DLQ, no para la escucha.
+                await handler(
+                    Message(
+                        topic=topic,
+                        payload=payload,
+                        id=message_id,
+                        published_at=datetime.fromisoformat(published)
+                        if published
+                        else datetime.now(UTC),
+                        delivery_count=attempt,
+                        headers=propagated_headers(headers),
+                    )
+                )
                 return
             except PermanentMessageError as exc:
                 await self._dead_letter(topic, raw, headers, exc)
@@ -286,7 +323,7 @@ def decode_headers(raw: KafkaMessage) -> dict[str, str]:
         if isinstance(header, tuple) and len(header) == 2:  # (nombre, valor)
             name, value = header
             if isinstance(value, bytes):
-                decoded[str(name)] = value.decode()
+                decoded[str(name)] = value.decode(errors="replace")
             elif isinstance(value, str):
                 decoded[str(name)] = value
     return decoded

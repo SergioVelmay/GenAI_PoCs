@@ -14,6 +14,7 @@ Requiere RabbitMQ >= 4.3: desde esa versión solo `basic.reject` (no `basic.nack
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Mapping
@@ -118,6 +119,14 @@ class RabbitMQMessageBus:
             await self._handle(topic, incoming, handler)
 
         await queue.consume(on_message)
+
+    async def watch(self) -> None:
+        """Nunca vuelve: aio-pika se reconecta y restaura los consumidores si cae la conexión.
+
+        Límite: si alguien borra la cola, el broker cancela el consumidor y aquí no se nota.
+        RabbitMQ solo se usa en local.
+        """
+        await asyncio.Event().wait()
 
     async def _handle(
         self, topic: str, incoming: AbstractIncomingMessage, handler: MessageHandler

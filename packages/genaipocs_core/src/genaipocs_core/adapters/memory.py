@@ -14,6 +14,7 @@ from decimal import Decimal
 from types import TracebackType
 from typing import Any, Self
 
+from genaipocs_core.adapters.listeners import Listeners
 from genaipocs_core.application.telemetry import get_telemetry
 from genaipocs_core.domain import (
     CaseStatus,
@@ -230,6 +231,8 @@ class InMemoryMessageBus:
         self._max_deliveries = max_deliveries
         self.published: list[Message] = []
         self.dead_letters: list[Message] = []
+        # `listeners.fail(...)` simula en los tests una escucha que muere.
+        self.listeners = Listeners()
 
     async def publish(
         self,
@@ -246,6 +249,9 @@ class InMemoryMessageBus:
 
     async def subscribe(self, topic: str, handler: MessageHandler) -> None:
         self._handlers[topic].append(handler)
+
+    async def watch(self) -> None:
+        await self.listeners.watch()
 
     async def close(self) -> None:
         return None

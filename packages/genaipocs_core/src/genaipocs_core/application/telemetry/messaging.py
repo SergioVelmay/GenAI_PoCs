@@ -113,5 +113,8 @@ class TracedMessageBus:
 
         await self._inner.subscribe(topic, traced)
 
+    async def watch(self) -> None:
+        await self._inner.watch()
+
     async def close(self) -> None:
         await self._inner.close()
