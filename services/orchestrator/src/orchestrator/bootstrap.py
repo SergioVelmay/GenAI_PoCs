@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
@@ -36,6 +36,7 @@ from harness.rules.case_reply import SendCaseReplyArgs
 from orchestrator.remote import (
     BearerAuth,
     RemoteSpecialist,
+    RemoteSpecialistError,
     TokenSource,
     dev_token_source,
     google_id_token_source,
@@ -163,22 +164,47 @@ def a2a_token_source(settings: Settings, specialist: Specialist) -> TokenSource:
     return dev_token_source(issuer, config, specialist.value)
 
 
+async def _connect_all(
+    clients: Mapping[Specialist, httpx.AsyncClient], urls: Mapping[str, str]
+) -> dict[Specialist, RemoteSpecialist]:
+    """Las Agent Cards, a la vez: con los especialistas a cero réplicas, se espera al más lento y no
+    a la suma. Si uno falla, se cancela el resto y el error dice cuál (no un `ExceptionGroup`)."""
+    failures: dict[Specialist, Exception] = {}
+
+    async def connect(specialist: Specialist, http: httpx.AsyncClient) -> RemoteSpecialist:
+        try:
+            return await RemoteSpecialist.connect(specialist, urls[specialist.value], http)
+        except Exception as exc:
+            failures[specialist] = exc
+            raise
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = {s: group.create_task(connect(s, http)) for s, http in clients.items()}
+    except ExceptionGroup:
+        detail = "; ".join(f"{s.value}: {type(exc).__name__} {exc}" for s, exc in failures.items())
+        raise RemoteSpecialistError(detail) from next(iter(failures.values()))
+    return {specialist: task.result() for specialist, task in tasks.items()}
+
+
 @asynccontextmanager
 async def open_remote_specialists(
     settings: Settings, specialists: Iterable[Specialist]
 ) -> AsyncIterator[dict[Specialist, SpecialistAgent]]:
     """Clientes A2A con el token de servicio del orquestador (emisor de desarrollo en local, ID
-    token de Google con `A2A__IDENTITY=gcp`, JWT de STS con `aws`, token de Entra con `azure`)."""
+    token de Google con `A2A__IDENTITY=gcp`, JWT de STS con `aws`, token de Entra con `azure`).
+
+    Solo la conexión va en paralelo: los clientes se abren y cierran desde aquí, en orden fijo."""
     config = settings.a2a
-    remotes: dict[Specialist, SpecialistAgent] = {}
     async with AsyncExitStack() as stack:
+        clients: dict[Specialist, httpx.AsyncClient] = {}
         for specialist in specialists:
             auth = BearerAuth(a2a_token_source(settings, specialist))
             url = config.urls[specialist.value]
-            http = await stack.enter_async_context(
+            clients[specialist] = await stack.enter_async_context(
                 httpx.AsyncClient(base_url=url, auth=auth, timeout=config.timeout_s)
             )
-            remote = await RemoteSpecialist.connect(specialist, url, http)
+        remotes = await _connect_all(clients, config.urls)
+        for remote in remotes.values():
             stack.push_async_callback(remote.close)
-            remotes[specialist] = remote
-        yield remotes
+        yield dict(remotes)
