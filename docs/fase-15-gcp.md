@@ -1039,9 +1039,19 @@ detiene. Para lanzar uno desde la CI, antes hay que apagar y destruir lo efímer
    esperado).
 4. Con la PR #49 también en `main`: en GitHub, el environment `gcp-apply`, los secretos y, al final, la variable.
 
-**Hallazgo:** la cuenta por defecto de App Engine tiene `editor` en el proyecto. Google la crea así si la organización no
-lo impide y recomienda quitárselo. La CI no puede actuar como ella; retirar ese rol queda pendiente del permiso de
-Sergio.
+**Hallazgo, corregido el 02-01-2027:** las cuentas por defecto de App Engine y de Compute Engine tenían `editor` en el
+proyecto. Google las crea así si la organización no lo impide y recomienda quitárselo. Nadie las usaba: los servicios, el
+barrido, el Scheduler y los builds tienen cuenta propia, y ninguna de las dos aparecía en la auditoría de los últimos 30
+días. Se les ha quitado el rol con `gcloud`, porque esos permisos no están en Terraform.
+
+| Comprobado (02-01-2027) | Antes → ahora | |
+|---|---|---|
+| Cuentas por defecto con `editor` | 2 → 0 | ✅ |
+| Otros permisos del proyecto | Sin cambios | ✅ |
+| Servicios de Cloud Run listos | 8 → 8 | ✅ |
+| Búsqueda real en el retrieval, con arranque en frío (17 s) | 200, mismo primer resultado (0,805) | ✅ |
+
+Si la 15.6 usa GKE, sus nodos necesitan una cuenta propia con permisos mínimos: por defecto usarían la de Compute Engine.
 
 ## Verificación previa (19-12-2026)
 
