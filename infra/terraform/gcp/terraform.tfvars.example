@@ -148,6 +148,12 @@ vector_db_enabled      = false
 vector_db_subscription = "STANDARD"
 vector_db_client_cidr  = "" # Tu IP pública /32
 
+# ticketing_api en Cloud Run sobre AlloyDB (15.6). La VPC no cobra; el endpoint PSC, 0,01 $/h. Antes de
+# encender algo efímero, ephemeral_expires_on con fecha: sin ella, el barrido lo borra en la hora.
+services_vpc_enabled = false
+ticketing_enabled    = false
+ticketing_image      = "" # ghcr.io/<owner>/genaipocs-ticketing-api@sha256:<digest>
+
 # Servicios en Cloud Run (15.4): imágenes `gcp-` de GHCR fijadas por digest. Escala a cero (0 € en
 # reposo). El digest sale de la CI de main (publish-images) o de `docker buildx imagetools inspect`.
 # retrieval_enabled = true
@@ -155,7 +161,7 @@ vector_db_client_cidr  = "" # Tu IP pública /32
 # Edge sin balanceador (15.4): Cloud Run directo, privado con IAM. Con Cloud Armor, edge_armor_enabled.
 # edge_enabled = true
 # edge_image   = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:<digest>"
-# Servidores MCP y gateway propio (15.4), privados con IAM. Las tools necesitan ticketing_api (15.6+).
+# Servidores MCP y gateway propio (15.4), privados con IAM. Las tools necesitan ticketing_api (15.6).
 # mcp_services_enabled = true
 # mcp_image            = "ghcr.io/sergiovelmay/genaipocs-mcp-servers@sha256:<digest>"
 # ticketing_api_url    = ""

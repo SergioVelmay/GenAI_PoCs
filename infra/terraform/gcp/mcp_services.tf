@@ -17,9 +17,9 @@
 # en otra. `FASTMCP_STATELESS_HTTP`: cada petición se basta sola y sobrevive al paso por cero. Hasta
 # medirlo con dos, además, una sola instancia por servicio (`mcp_max_instances`).
 #
-# Datos: las tools llaman a `ticketing_api`, que necesita PostgreSQL (de pago por horas, sesión
-# efímera de la 15.6+). Sin `ticketing_api_url` responden que el servicio no está disponible; lo demás
-# (autenticación, metadatos RFC 9728, `tools/list`, política por tool, trazas) ya se puede probar.
+# Datos: las tools llaman a `ticketing_api` (ticketing.tf), que necesita PostgreSQL (efímero). Sin él
+# responden que el servicio no está disponible; lo demás (autenticación, metadatos RFC 9728,
+# `tools/list`, política por tool, trazas) funciona igual.
 #
 # Coste: 0 € en reposo (los cuatro escalan a cero): es capa base. Una llamada por el gateway puede
 # despertar cuatro instancias de 2 vCPU (servicio + collector) unos 15 min: ~7.200 vCPU-s de los
@@ -41,9 +41,7 @@ locals {
     MCP__ISSUER               = google_service_account.mcp_gateway.email
     MCP__JWKS_URI             = "https://www.googleapis.com/service_accounts/v1/metadata/jwk/${google_service_account.mcp_gateway.email}"
     MCP__AUTHORIZATION_SERVER = local.mcp_inbound.issuer
-    }, var.ticketing_api_url == "" ? {} : {
-    TICKETING_API__BASE_URL = var.ticketing_api_url
-  })
+  }, local.ticketing_client_env)
 
   # Token de entrada del gateway. Con Identity Platform, el ID token del cliente y su claim
   # `customer_id`. Sin él (activarlo en un proyecto no se deshace), ID tokens de Google: valen para

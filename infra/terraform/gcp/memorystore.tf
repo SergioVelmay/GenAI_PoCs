@@ -30,27 +30,6 @@ locals {
   memorystore = var.memorystore_enabled ? 1 : 0
 }
 
-resource "google_compute_network" "scale" {
-  count = local.memorystore
-
-  name                    = "${local.name}-scale"
-  auto_create_subnetworks = false
-  description             = "VPC del estado compartido del edge (Memorystore por PSC)."
-
-  depends_on = [google_project_service.enabled]
-}
-
-resource "google_compute_subnetwork" "scale" {
-  count = local.memorystore
-
-  name          = "${local.name}-scale-${var.region}"
-  network       = google_compute_network.scale[0].id
-  region        = var.region
-  ip_cidr_range = var.memorystore_subnet_cidr
-  # Las APIs de Google desde la subred sin IP pública (p. ej. el token de IAM desde una VM).
-  private_ip_google_access = true
-}
-
 resource "google_network_connectivity_service_connection_policy" "memorystore" {
   count = local.memorystore
 
@@ -96,7 +75,7 @@ resource "google_memorystore_instance" "scale" {
 
   # Efímera: se destruye al terminar la sesión.
   deletion_protection_enabled = false
-  labels                      = local.labels
+  labels                      = local.ephemeral_labels
 
   depends_on = [google_network_connectivity_service_connection_policy.memorystore]
 }
