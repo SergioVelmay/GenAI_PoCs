@@ -957,19 +957,23 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
 
 ## 15.5 · Desplegar desde GitHub sin claves
 
-**Estado (02-01-2027): identidad creada en GCP, salvo los dos permisos de facturación; nada en GitHub.** El workflow
+**Estado (02-01-2027): identidad creada en GCP, y environment y secretos en GitHub. Falta encenderla.** El workflow
 `terraform-gcp.yml` está en `main` (PR #88), apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
 
 | Paso | Resultado (02-01-2027) | |
 |---|---|---|
 | 1. Importar pool, proveedor y cuenta de plan | 3 importados, sin cambios en el pool ni en el proveedor | ✅ |
-| 2. `apply` de `gcp-bootstrap` | 30 de 32 recursos creados y la cuenta de plan renombrada, 0 borrados | ⚠️ |
+| 2. `apply` de `gcp-bootstrap` | 30 de 32 recursos creados a la primera; los 2 de facturación, tras el paso 3 (08:58 UTC). Plan posterior: sin cambios | ✅ |
 | 3. `apply` de `gcp` (08:44 UTC, 30 s) | API de Cloud Billing activada; pool, proveedor y cuenta de plan sueltos sin destruir; 1 borrado: el permiso para todo el repositorio. Plan posterior: sin cambios | ✅ |
-| 4. GitHub: environment, secretos y variable | Pendiente | |
+| 4. GitHub: environment `gcp-apply` (revisor obligatorio, solo `main`) y 8 secretos | Creados; el de la cuenta de apply, solo en el environment | ✅ |
+| 5. Variable `GCP_TERRAFORM_ENABLED` | Pendiente: antes, la PR #97 en `main` | |
 
 **Qué pasó en el paso 2:** «Cloud Billing API has not been used in project […] or it is disabled» (403). Los presupuestos
 usan otra API (`billingbudgets`), así que nunca había hecho falta. El plan no lo avisa: solo falla al conceder los roles.
-La API entró en `var.services` de `gcp` (paso 3); después se repite el `apply` de `gcp-bootstrap`, con los 2 que faltan.
+La API entró en `var.services` de `gcp` (paso 3) y se repitió el `apply` de `gcp-bootstrap` con los 2 que faltaban.
+
+**Por qué la variable va la última:** el plan de la CI compara GCP con lo que hay en `main`. Si en la nube hay algo que
+aún no está en `main`, propone borrarlo. Aquí, la API de Cloud Billing: por eso va en la PR #97, aparte y antes.
 
 Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
 registrado, sin guardar ninguna clave.
