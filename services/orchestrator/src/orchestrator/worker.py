@@ -18,6 +18,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import signal
 from contextlib import AsyncExitStack
 
 from genaipocs_core.adapters.messaging_factory import open_message_bus
@@ -32,10 +33,27 @@ from orchestrator.settings import OrchestratorSettings
 from orchestrator.specialists import build_approval_service, build_specialist
 
 logger = logging.getLogger("orchestrator.worker")
+# Cierre de las colas al recibir SIGTERM. Menos que el plazo más corto de las tres nubes (Cloud Run,
+# 10 s; ECS y Container Apps, 30 s): tiene que quedar sitio para vaciar la telemetría.
+SHUTDOWN_SECONDS = 5.0
 ROLES = ("triage", *(s.value for s in Specialist), "review", "relay")
 
 
+def stop_on_sigterm(loop: asyncio.AbstractEventLoop) -> asyncio.Event:
+    """Se activa cuando la plataforma para el contenedor.
+
+    Como PID 1, un proceso sin manejador ignora SIGTERM: ECS, Container Apps o Cloud Run esperan
+    todo el plazo, lo matan con SIGKILL y se pierde el último lote de trazas.
+    """
+    stop = asyncio.Event()
+    with contextlib.suppress(NotImplementedError):  # Windows: se para con Ctrl+C.
+        loop.add_signal_handler(signal.SIGTERM, stop.set)
+    return stop
+
+
 async def run(roles: list[str]) -> None:
+    # Lo primero: el SIGTERM también puede llegar mientras arranca.
+    terminated = stop_on_sigterm(asyncio.get_running_loop())
     settings = get_settings()
     setup_observability(settings, service_name="orchestrator_worker")
     config = OrchestratorSettings()
@@ -44,6 +62,17 @@ async def run(roles: list[str]) -> None:
     local = config.specialists == "inprocess"
     knowledge = local and any(s is not Specialist.CREATIVE for s in wanted)
     async with AsyncExitStack() as stack:
+        if agents:
+            deps, cases = await stack.enter_async_context(
+                open_specialist_deps(settings, knowledge=knowledge, name="orchestrator-worker")
+            )
+            specialists: dict[Specialist, SpecialistAgent] = (
+                {s: build_specialist(s, deps) for s in wanted}
+                if local
+                else await stack.enter_async_context(open_remote_specialists(settings, wanted))
+            )
+        # Después de lo que usan los casos: al parar se cierra antes, y un caso a medias se corta en
+        # vez de fallar contra una base de datos ya cerrada.
         bus = await stack.enter_async_context(
             open_message_bus(
                 settings,
@@ -54,14 +83,6 @@ async def run(roles: list[str]) -> None:
             )
         )
         if agents:
-            deps, cases = await stack.enter_async_context(
-                open_specialist_deps(settings, knowledge=knowledge, name="orchestrator-worker")
-            )
-            specialists: dict[Specialist, SpecialistAgent] = (
-                {s: build_specialist(s, deps) for s in wanted}
-                if local
-                else await stack.enter_async_context(open_remote_specialists(settings, wanted))
-            )
             topics = await subscribe_workers(
                 bus,
                 cases,
@@ -85,7 +106,16 @@ async def run(roles: list[str]) -> None:
             stack.callback(stop.set)
             logger.info("Relay del outbox activo (lotes de %d).", config.relay_batch_size)
         logger.info("Ctrl+C para parar.")
-        await asyncio.Event().wait()
+        await terminated.wait()
+        logger.info("SIGTERM: se cierran las colas; lo que quede a medias vuelve a la cola.")
+        # `asyncio.wait` no espera al vencer. `wait_for` cancelaría el primer cierre y esperaría a
+        # los demás sin plazo: la pila captura la cancelación y sigue cerrando.
+        closing = asyncio.create_task(stack.pop_all().aclose())
+        done, _ = await asyncio.wait({closing}, timeout=SHUTDOWN_SECONDS)
+        if not done:
+            logger.warning("El cierre pasa de %.0f s: se deja a medias.", SHUTDOWN_SECONDS)
+            return
+        closing.result()  # Un fallo al cerrar no se calla.
 
 
 def main() -> None:
@@ -98,11 +128,12 @@ def main() -> None:
     )
     for noisy in ("aio_pika", "aiormq", "httpx", "azure"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    try:
-        with contextlib.suppress(KeyboardInterrupt):
-            asyncio.run(run(args.roles or list(ROLES)))
-    finally:
-        shutdown_telemetry()
+    with contextlib.suppress(KeyboardInterrupt), asyncio.Runner() as runner:
+        try:
+            runner.run(run(args.roles or list(ROLES)))
+        finally:
+            # Antes de cerrar el bucle, que espera a los hilos (el *long polling* de SQS, 20 s).
+            shutdown_telemetry()
 
 
 if __name__ == "__main__":
