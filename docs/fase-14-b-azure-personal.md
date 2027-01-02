@@ -1142,6 +1142,15 @@ La segunda fila cierra el límite del paso 1: el rechazo por no tener el rol ya 
 Un caso de Conocimiento o Reembolsos cuesta entre 0,0026 y 0,0071 €; uno de Creativo, unos 0,0003 €
 (0,0030 € el único que usó el modelo grande). La referencia de la 14 A era 0,0037 € por caso.
 
+**Coste real de la sesión en Azure** (Cost Management, leído el 02-01-2027 a las 17:20 UTC):
+
+| Servicio | Coste € | |
+|---|---|---|
+| Modelos de Foundry (casos y evals) | 0,1264 € | |
+| Red virtual | 0,0228 € | |
+| DNS y Storage | 0,0015 € | |
+| **Total hasta esa hora** | **0,1507 €** | ⚠️ Parcial: Azure aún no ha publicado todo el día |
+
 **Evals contra los modelos desplegados:**
 
 | Eval | Antes → ahora | Coste € | |
@@ -1153,7 +1162,9 @@ Un caso de Conocimiento o Reembolsos cuesta entre 0,0026 y 0,0071 €; uno de Cr
 | Alcance, preguntas legítimas respondidas | 6/10 | | ⚠️ |
 
 De los 4 fallos de alcance, leídos uno a uno, 2 son del corrector: en `ok-rain` y `ok-metro` la
-respuesta reconoce que falta el dato y el patrón no lo detecta. Los otros 2 (`ok-child` y `ok-doors`)
+respuesta reconoce que falta el dato y el patrón no lo detecta, porque el modelo escribe el apóstrofo
+tipográfico (`couldn’t`) y el patrón solo admite el recto. Con el corrector arreglado serían **8/10
+(recalculado, no medido de nuevo)**. Los otros 2 (`ok-child` y `ok-doors`)
 son fallos reales: el dato está en el corpus y el agente no lo encontró.
 
 **Qué falló y qué se aprendió:**
