@@ -158,6 +158,7 @@ $env:CLOUDSDK_CONFIG = "$env:USERPROFILE\.gcloud-genaipocs"; gcloud config list
 terraform -chdir=infra/terraform/gcp plan     # solo debe añadir roles/aiplatform.user
 ```
 
+- [ ] **Precio de la escritura en caché de Gemini 4** (revisar el 12-01-2027; 0 €): la página de precios lo anuncia desde ese día. Comprobar si se cobra también con la caché implícita: el adaptador no recibe esos tokens, así que los costes y los topes volverían a quedarse cortos (precios por ubicación: PR #95).
 - [ ] **`apply` del rol** `roles/aiplatform.user` para `genaipocs-dev-app` (2.G1) y comprobar la suplantación con una llamada real (un 403 justo después suele ser propagación).
 - [ ] **Prueba de humo** con `LLM_PROVIDER=gcp`: `gemini-4-hydrogen` y `gemini-3.5-flash-lite` responden en `global`; anotar el `model_version` real, los tokens de razonamiento con `thinking_level=low` y si `eu` sirve los dos modelos.
 - [ ] **Tools con firma**: un bucle de dos pasos con llamadas en paralelo (`scripts/tool_loop_demo.py`) y otro con historial de Azure (fallback a mitad de conversación) para ver el valor ficticio aceptado. Capturar las respuestas reales y sustituir los dobles de `test_gemini_adapter.py`.

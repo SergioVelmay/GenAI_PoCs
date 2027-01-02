@@ -953,7 +953,7 @@ sesión se queda corto; hay que volver a mirarlo al día siguiente.
   barrido actuará antes de tiempo, no después.
 - **Gemini en `eu` cuesta un 10 % más** que los precios de `PriceTable`, que son los del endpoint `global` (1,65 $ y
   8,25 $ por millón de tokens frente a 1,50 $ y 7,50 $; página oficial, 02-01-2027). Los costes de las pruebas de este
-  documento salen de esa tabla: hay que sumarles ese 10 %. Corregir la tabla es código común: va en otra PR.
+  documento salen de esa tabla: hay que sumarles ese 10 %. Lo corrige la PR #95, que es código común.
 
 ## 15.5 · Desplegar desde GitHub sin claves
 
