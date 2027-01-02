@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from edge_api.cases import CaseBackend
+from edge_api.settings import EdgeSettings
 from edge_api.testing import ASK, FakeAssistant, bearer, client, memory_cases, token
 from genaipocs_core.adapters.memory import InMemoryCaseStore, InMemoryMessageBus, InMemoryOutbox
 from genaipocs_core.application.orchestration import TriageAgent
@@ -111,6 +112,61 @@ async def test_cases_are_only_visible_to_their_owner_and_to_staff() -> None:
         missing = await http.get("/cases/case_nope", headers=bearer(token("ana")))
 
     assert [r.status_code for r in (own, other, staff, missing)] == [200, 404, 200, 404]
+
+
+async def test_the_owner_of_a_case_comes_from_the_customer_claim() -> None:
+    """En Cognito o Entra ID el `sub` no es el cliente: con él, nadie encontraría sus pedidos."""
+    backend = memory_cases()
+    claim = "custom:customer_id"
+    ana = token("3f2a-uuid-de-cognito", claims={claim: "cus_000001"})
+    partner = token("77b1-otro-usuario", claims={claim: "cus_000001"})
+    luis = token("9c4d-uuid-de-luis", claims={claim: "cus_000002"})
+    async with client(cases=backend, customer_claim=claim) as http:
+        created = await http.post("/cases", json=CASE, headers={**bearer(ana), **key()})
+        path = f"/cases/{created.json()['case_id']}"
+        same_customer = await http.get(path, headers=bearer(partner))
+        other_customer = await http.get(path, headers=bearer(luis))
+        other_stream = await http.get(f"{path}/events", headers=bearer(luis))
+        # Un `sub` igual al cliente no da acceso: solo cuenta el claim configurado.
+        impostor = await http.get(path, headers=bearer(token("cus_000001")))
+
+    [event] = [e for e, *_ in outbox_of(backend).events.values()]
+    assert event.payload["customer_id"] == "cus_000001"
+    assert same_customer.status_code == 200
+    assert [r.status_code for r in (other_customer, other_stream, impostor)] == [404, 404, 404]
+
+
+async def test_with_entra_the_customer_is_looked_up_by_user() -> None:
+    """Misma semántica que MCP__IDENTITY_LINKS: el token lleva el `oid`, no el cliente."""
+    backend = memory_cases()
+    entra: dict[str, Any] = {
+        "customer_claim": "oid",
+        "identity_links": {"oid-ana": "cus_000001"},
+    }
+    ana, luis = (token(f"sub-{n}", claims={"oid": f"oid-{n}"}) for n in ("ana", "luis"))
+    async with client(cases=backend, **entra) as http:
+        created = await http.post("/cases", json=CASE, headers={**bearer(ana), **key()})
+        unlinked = await http.post("/cases", json=CASE, headers={**bearer(luis), **key(2)})
+
+    assert (created.status_code, unlinked.status_code) == (202, 403)
+    [event] = [e for e, *_ in outbox_of(backend).events.values()]
+    assert event.payload["customer_id"] == "cus_000001"
+
+
+def test_the_entra_user_id_is_never_taken_as_the_customer() -> None:
+    with pytest.raises(ValueError, match="EDGE__IDENTITY_LINKS"):
+        EdgeSettings(_env_file=None, customer_claim="oid")
+
+
+async def test_a_user_without_customer_cannot_open_cases_but_can_ask() -> None:
+    headers = bearer(token("3f2a-uuid-de-cognito"))
+    backend = memory_cases()
+    async with client(cases=backend, customer_claim="custom:customer_id") as http:
+        case = await http.post("/cases", json=CASE, headers={**headers, **key()})
+        question = await http.post("/ask", json=ASK, headers=headers)
+
+    assert (case.status_code, question.status_code) == (403, 200)
+    assert not outbox_of(backend).events
 
 
 async def test_submissions_count_against_the_rate_limit() -> None:

@@ -33,7 +33,8 @@ class Caller:
 
     key: str
     plan: ClientPlan
-    # `sub` del token firmado; None si es anónimo. Es el `customer_id` de lo que haga.
+    # `customer_id` de lo que haga, de un claim del token firmado (`EDGE__CUSTOMER_CLAIM`). None si
+    # es anónimo o si su usuario no tiene cliente asignado.
     subject: str | None = None
 
 

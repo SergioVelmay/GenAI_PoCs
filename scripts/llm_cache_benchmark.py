@@ -118,8 +118,9 @@ def summarize(calls: list[Call]) -> dict[str, Any]:
 
 
 async def close_explicit_cache(llm: LLMPort, prices: PriceTable) -> Decimal | None:
-    """Borra las cachés explícitas de Gemini y devuelve lo que costó almacenarlas (None si no
-    hubo: otros proveedores; en €, caché implícita o un modelo que no la admite)."""
+    """Borra las cachés explícitas de Gemini y devuelve lo que costó almacenarlas, en € (None si
+    no hubo: otros proveedores, caché implícita o un modelo que no la admite; o si no se conoce el
+    precio, como fuera del endpoint `global`: entonces avisa, no lo cuenta como cero)."""
     cache = getattr(llm, "explicit_cache", None)
     if not isinstance(cache, ExplicitCache):
         return None
@@ -130,7 +131,13 @@ async def close_explicit_cache(llm: LLMPort, prices: PriceTable) -> Decimal | No
     total = Decimal(0)
     for created in cache.created:
         seconds = created.stored_seconds(now)
-        usd = prices.storage_cost(created.model, created.tokens, seconds) or Decimal(0)
+        usd = prices.storage_cost(created.model, created.tokens, seconds)
+        if usd is None:
+            print(
+                f"  AVISO: {created.model} sin precio de almacenamiento en esta ubicación: "
+                "el coste con caché no lo incluye"
+            )
+            return None
         cost = get_settings().costs.exchange_rate().to_eur(usd)
         print(f"  caché {created.name}: {created.tokens} tokens, {seconds:.0f} s, {cost:.6f} €")
         total += cost
@@ -155,7 +162,7 @@ async def main() -> None:
     )
 
     manual = build_manual(args.knowledge_dir)
-    prices = PriceTable()
+    prices = settings.price_table()
     tracer = build_tracer(settings)
     provider_llm = build_provider_llm(settings, args.provider, args.tier)
     # Mismo límite en cliente que el gateway: ~10 K tokens por llamada agotan rápido el TPM del

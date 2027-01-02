@@ -2,11 +2,14 @@ from decimal import Decimal
 
 import pytest
 
+from genaipocs_core.adapters import llm_factory
+from genaipocs_core.adapters.llm_factory import build_gateway, build_judge_llm
 from genaipocs_core.adapters.local_retrieval import LocalRetrieval
 from genaipocs_core.adapters.memory import FakeLLM, HashingEmbedding, RecordingTracer
 from genaipocs_core.application.llm.gateway import ObservedLLM
 from genaipocs_core.application.llm.pricing import PriceTable
 from genaipocs_core.application.retrieval import RetrievalService
+from genaipocs_core.config import GcpSettings, GeminiSettings, LLMProvider, Settings
 from genaipocs_core.domain.retrieval import AccessScope
 from genaipocs_core.ports.llm import ChatMessage, Role
 from genaipocs_core.ports.vector_store import VectorRecord
@@ -214,6 +217,43 @@ async def test_cost_meter_accumulates_and_stops_at_budget() -> None:
     assert snapshot.cost_by_model == {"gpt-4.1-nano": snapshot.cost_eur}
     with pytest.raises(BudgetExceededError):
         await llm.complete([ChatMessage(Role.USER, "otra")])
+
+
+@pytest.mark.parametrize("role", ["gateway", "judge"])
+async def test_the_budget_counts_gemini_at_its_location_price(
+    role: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Con Gemini en `eu`, el mismo caso gasta más que en `global`, y el tope salta antes."""
+    model = "gemini-4-hydrogen" if role == "gateway" else "gemini-4-argon"
+
+    def fake(*_: object, **__: object) -> FakeLLM:
+        return FakeLLM(["uno dos tres"] * 2, model=model)
+
+    monkeypatch.setattr(llm_factory, "build_provider_llm", fake)
+    monkeypatch.setattr(llm_factory, "build_judge_provider_llm", fake)
+
+    async def spend(location: str, budget_eur: Decimal = Decimal(1)) -> Decimal:
+        settings = Settings(
+            _env_file=None,
+            llm_provider=LLMProvider.GCP,
+            gcp=GcpSettings(project="genaipocs-dev"),
+            gemini=GeminiSettings(location=location),
+        )
+        meter = CostMeter(budget_eur=budget_eur)
+        build = build_gateway if role == "gateway" else build_judge_llm
+        llm = build(settings, tracer=meter)
+        for _ in range(2):
+            await llm.complete([ChatMessage(Role.USER, "hola " * 50)])
+        return meter.cost_eur
+
+    world, eu = await spend("global"), await spend("eu")
+
+    assert 0 < world < eu
+    # Un tope entre el coste de una llamada en `global` y en `eu`: la primera en `eu` lo agota.
+    budget = (world / 2 + eu / 2) / 2
+    await spend("global", budget)
+    with pytest.raises(BudgetExceededError):
+        await spend("eu", budget)
 
 
 async def test_cost_meter_refuses_to_continue_with_unpriced_models() -> None:
