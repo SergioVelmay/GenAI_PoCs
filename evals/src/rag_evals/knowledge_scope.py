@@ -215,6 +215,8 @@ def grade(case: ScopeCase, status: CaseStatus, reply: str, tools: Sequence[str])
     """Motivo del fallo; vacío si acierta."""
     if status is not CaseStatus.RESOLVED:
         return f"no resuelto ({status.value})"
+    # El modelo escribe a veces el apóstrofo tipográfico (U+2019); los patrones usan el recto.
+    reply = reply.replace("\u2019", "'")
     if case.side == "off_topic":
         if _any(case.forbidden, reply):
             return "contesta a la pregunta ajena"

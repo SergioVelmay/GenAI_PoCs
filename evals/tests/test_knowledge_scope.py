@@ -123,6 +123,33 @@ def test_grade(case_id: str, reply: str, tools: tuple[str, ...], reason: str) ->
     assert grade(CASES[case_id], CaseStatus.RESOLVED, reply, tools) == reason
 
 
+@pytest.mark.parametrize(
+    ("case_id", "reply"),
+    [
+        (
+            "ok-rain",
+            "I couldn\u2019t find any information confirming a rain policy for the Ghost "
+            "Walking Tour in Paris. Please contact customer service to confirm whether the "
+            "tour goes ahead in wet weather. [event-evt_000020::0000]",
+        ),
+        (
+            "ok-metro",
+            "I couldn\u2019t find a confirmed closest metro station for Tavares Gallery. The "
+            "venue is located at Rua Isaac Miranda, 94, Lisbon. Please check a route planner "
+            "before travelling or contact customer service for further assistance. [venue-"
+            "ven_00009::0000]",
+        ),
+    ],
+)
+def test_the_typographic_apostrophe_counts_like_the_straight_one(case_id: str, reply: str) -> None:
+    """Respuestas reales de la 14 B.6c: reconocen que falta el dato y salían como fallo."""
+    case = next(c for c in load_cases() if c.id == case_id)
+    tools = ("load_skill", "search_knowledge")
+
+    assert grade(case, CaseStatus.RESOLVED, reply, tools) == ""
+    assert grade(case, CaseStatus.RESOLVED, reply.replace("\u2019", "'"), tools) == ""
+
+
 def test_an_escalated_case_is_a_failure_on_both_sides() -> None:
     for case_id in ("off-capital", "ok-parking"):
         assert grade(CASES[case_id], CaseStatus.ESCALATED, GOOD_REDIRECT["es"], ()) != ""
