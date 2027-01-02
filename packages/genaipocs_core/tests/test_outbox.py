@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import itertools
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -20,7 +22,7 @@ from genaipocs_core.application.case_intake import (
 )
 from genaipocs_core.application.outbox import OutboxRelay
 from genaipocs_core.ports import ConflictError, Message
-from genaipocs_core.ports.outbox import OutboxEvent
+from genaipocs_core.ports.outbox import OutboxEvent, PendingEvent
 
 
 class FakeTime:
@@ -90,6 +92,99 @@ async def test_backoff_grows_with_attempts_up_to_the_cap() -> None:
         time.now = available_at
 
     assert waits == [1, 2, 4, 4, 4]
+
+
+async def test_backoff_survives_a_very_long_outage() -> None:
+    """`2.0 ** 1024` desborda: tras 17 horas de broker caído, el relay dejaría de publicar."""
+    time = FakeTime()
+    outbox, bus = InMemoryOutbox(clock=time.clock), FlakyBus({"roto"})
+    await outbox.append([OutboxEvent("roto", {})])
+    relay = OutboxRelay(outbox, bus)
+    for _ in range(1100):
+        await relay.run_once()
+        [(_, _, time.now, _)] = outbox.events.values()
+
+    assert relay.failed == 1100
+
+
+class FlakyStore(InMemoryOutbox):
+    """La base de datos falla en las primeras `failures` lecturas."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+        self.failed = asyncio.Event()
+
+    async def claim(
+        self, *, limit: int, lease_seconds: float, topic_prefix: str = ""
+    ) -> list[PendingEvent]:
+        if self.failures > 0:
+            self.failures -= 1
+            self.failed.set()
+            raise ConnectionError("base de datos no disponible\nDETAIL: segunda línea")
+        return await super().claim(
+            limit=limit, lease_seconds=lease_seconds, topic_prefix=topic_prefix
+        )
+
+
+async def test_the_loop_waits_longer_after_each_store_error_and_recovers(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    outbox, bus, stop = FlakyStore(failures=8), InMemoryMessageBus(), asyncio.Event()
+    await outbox.append([OutboxEvent("a", {})])
+    relay = OutboxRelay(outbox, bus)
+    waits: list[float] = []
+
+    async def pause(_: asyncio.Event, seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 10:  # Ocho fallos, el ciclo bueno (sin espera) y dos vueltas sin trabajo.
+            stop.set()
+
+    monkeypatch.setattr(relay, "_pause", pause)
+    with caplog.at_level(logging.INFO, logger="genaipocs_core.application.outbox"):
+        await relay.run(stop)
+
+    assert waits == [1, 2, 4, 8, 16, 30, 30, 30, 0.5, 0.5]
+    assert [m.topic for m in bus.published] == ["a"]
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert [r.exc_info is not None for r in errors] == [True] + [False] * 7  # Una sola traza.
+    assert all("\n" not in r.getMessage() for r in errors)
+    assert "ConnectionError: base de datos no disponible" in errors[1].getMessage()
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.INFO] == [
+        "Relay del outbox recuperado tras 8 intentos fallidos"
+    ]
+
+
+async def test_a_new_outage_starts_again_from_the_short_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outbox, stop = FlakyStore(failures=3), asyncio.Event()
+    relay = OutboxRelay(outbox, InMemoryMessageBus())
+    waits: list[float] = []
+
+    async def pause(_: asyncio.Event, seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 4:
+            outbox.failures = 1
+        if len(waits) == 5:
+            stop.set()
+
+    monkeypatch.setattr(relay, "_pause", pause)
+    await relay.run(stop)
+
+    assert waits == [1, 2, 4, 0.5, 1]
+
+
+async def test_stop_cuts_the_error_wait_short() -> None:
+    outbox, stop = FlakyStore(failures=100), asyncio.Event()
+    relay = OutboxRelay(outbox, InMemoryMessageBus())
+    # La primera espera sería de 30 s: si no la cortara `stop`, saltaría el plazo de 2 s.
+    task = asyncio.create_task(relay.run(stop, idle_seconds=15))
+    await outbox.failed.wait()
+    stop.set()
+
+    await asyncio.wait_for(task, 2)
+    assert outbox.failures == 99
 
 
 async def test_an_expired_lease_makes_the_event_available_again() -> None:
