@@ -1,0 +1,88 @@
+{
+  "embeddings": "bedrock",
+  "top_k": 3,
+  "rows": [
+    {
+      "engine": "native",
+      "strategy": "vector",
+      "group": "solo en inglés",
+      "questions": 19,
+      "hits_filter": 0,
+      "hits_preference": 19,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "vector",
+      "group": "políticas y FAQ",
+      "questions": 30,
+      "hits_filter": 30,
+      "hits_preference": 30,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "vector",
+      "group": "políticas y FAQ con filtros",
+      "questions": 8,
+      "hits_filter": 6,
+      "hits_preference": 7,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "bm25",
+      "group": "solo en inglés",
+      "questions": 19,
+      "hits_filter": 0,
+      "hits_preference": 9,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "bm25",
+      "group": "políticas y FAQ",
+      "questions": 30,
+      "hits_filter": 30,
+      "hits_preference": 30,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "bm25",
+      "group": "políticas y FAQ con filtros",
+      "questions": 8,
+      "hits_filter": 7,
+      "hits_preference": 7,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "hybrid",
+      "group": "solo en inglés",
+      "questions": 19,
+      "hits_filter": 0,
+      "hits_preference": 17,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "hybrid",
+      "group": "políticas y FAQ",
+      "questions": 30,
+      "hits_filter": 30,
+      "hits_preference": 30,
+      "lost": []
+    },
+    {
+      "engine": "native",
+      "strategy": "hybrid",
+      "group": "políticas y FAQ con filtros",
+      "questions": 8,
+      "hits_filter": 7,
+      "hits_preference": 7,
+      "lost": []
+    }
+  ],
+  "cost_eur": "0.000877"
+}

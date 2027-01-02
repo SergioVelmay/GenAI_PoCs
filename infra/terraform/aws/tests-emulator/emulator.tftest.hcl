@@ -9,7 +9,8 @@
 # siguiente, Terraform destruye el anterior, así que se prueban la creación y el borrado.
 #
 # Fuera de este test (huecos del emulador 1.0.569, ver docs/fase-13-g-checkpoint.md):
-# - queue_workers: PutScalingPolicy con metric math devuelve 501 NotImplemented.
+# - queue_workers: exige los servicios de la 13.7 (ECS, balanceador, Aurora); sus planes, en
+#   tests/queue_workers.tftest.hcl, y las colas se probaron contra el emulador en la 13.7.
 # - Targets del MCP gateway: el emulador hace el tool discovery contra la URL, como AWS, y aquí
 #   no hay servidores MCP en HTTPS públicos (se prueba el gateway sin targets).
 
@@ -19,6 +20,8 @@ variables {
   # coinciden, las condiciones aws:SourceArn de las confianzas (Step Functions, Pipes) apuntan a
   # otra región y el emulador, que aplica IAM, deniega el AssumeRole.
   region = "eu-west-1"
+  # Cambio de toda la cuenta (13.7): el emulador prueba recursos, no la configuración de la cuenta.
+  outbound_identity_enabled = false
 }
 
 # Sustituye al provider del módulo. Tres redes de seguridad para que nada llegue a AWS:
@@ -51,6 +54,7 @@ provider "aws" {
     bedrockdataautomation  = "https://127.0.0.1:9297"
     budgets                = "https://127.0.0.1:9297"
     cloudwatch             = "https://127.0.0.1:9297"
+    dynamodb               = "https://127.0.0.1:9297"
     ec2                    = "https://127.0.0.1:9297"
     ecs                    = "https://127.0.0.1:9297"
     events                 = "https://127.0.0.1:9297"
@@ -254,6 +258,8 @@ run "vector_db" {
   variables {
     vector_db_enabled     = true
     vector_db_client_cidr = "203.0.113.7/32"
+    # El emulador no conoce la 17.12 (la por defecto, que sí existe en eu-north-1; 13.6).
+    vector_db_engine_version = "17.4"
   }
 
   assert {

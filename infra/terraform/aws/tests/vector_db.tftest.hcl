@@ -39,6 +39,17 @@ mock_provider "aws" {
       master_user_secret  = [{ secret_arn = "arn:aws:secretsmanager:eu-north-1:000000000000:secret:rds-x", kms_key_id = "", secret_status = "active" }]
     }
   }
+
+  mock_resource "aws_cloudformation_stack" {
+    override_during = plan
+    defaults = {
+      outputs = {
+        Host       = "genaipocs-dev-vector-db.cluster-y.eu-north-1.rds.amazonaws.com"
+        Port       = "5432"
+        ResourceId = "cluster-EXPRESS"
+      }
+    }
+  }
 }
 
 variables {
@@ -94,6 +105,7 @@ run "serverless_aurora_with_iam_tls_and_a_single_ip" {
   assert {
     condition = (
       aws_rds_cluster_parameter_group.vector_db[0].family == "aurora-postgresql17"
+      && aws_rds_cluster.vector_db[0].engine_version == "17.12"
       && one(aws_rds_cluster_parameter_group.vector_db[0].parameter).name == "rds.force_ssl"
       && one(aws_rds_cluster_parameter_group.vector_db[0].parameter).value == "1"
     )
@@ -134,5 +146,49 @@ run "aurora_is_ephemeral_with_expiry" {
       tags["layer"] == "ephemeral" && tags["expires_on"] == "2026-12-21T20:00:00Z"
     ])
     error_message = "Clúster e instancia con layer = ephemeral y expires_on (los borra el barrido)."
+  }
+}
+
+# Fase 13.6: el plan Free solo admite la configuración exprés (pila de CloudFormation, sin VPC).
+run "express_aurora_for_the_free_plan" {
+  command = plan
+
+  variables {
+    vector_db_enabled    = true
+    vector_db_express    = true
+    ephemeral_expires_on = "2026-12-27T20:00:00Z"
+  }
+
+  assert {
+    condition = (
+      length(aws_rds_cluster.vector_db) == 0 && length(aws_security_group.vector_db) == 0
+      && length(aws_cloudformation_stack.vector_db_express) == 1
+    )
+    error_message = "Exprés sustituye al clúster en VPC: no conviven."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_cloudformation_stack.vector_db_express[0].template_body).Resources.Cluster.Properties.WithExpressConfiguration
+      && jsondecode(aws_cloudformation_stack.vector_db_express[0].template_body).Resources.Cluster.Properties.ServerlessV2ScalingConfiguration.MinCapacity == 0
+      && jsondecode(aws_cloudformation_stack.vector_db_express[0].template_body).Resources.Cluster.Properties.ServerlessV2ScalingConfiguration.MaxCapacity <= 4
+    )
+    error_message = "Pausa a 0 y como mucho 4 ACU, el tope del plan Free."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_cloudformation_stack.vector_db_express[0].template_body).Resources.Cluster.DeletionPolicy == "Delete"
+      && aws_cloudformation_stack.vector_db_express[0].tags["layer"] == "ephemeral"
+    )
+    error_message = "Efímero: sin instantánea al borrar (el defecto de CloudFormation) y con etiqueta de caducidad."
+  }
+
+  assert {
+    condition = (
+      output.vector_db.host == "genaipocs-dev-vector-db.cluster-y.eu-north-1.rds.amazonaws.com"
+      && output.vector_db.port == 5432 && output.vector_db.master_secret_arn == null
+    )
+    error_message = "El output da el endpoint de la pila y ningún secreto."
   }
 }

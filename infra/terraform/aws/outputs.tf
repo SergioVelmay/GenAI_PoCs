@@ -144,12 +144,14 @@ output "event_log" {
 output "vector_db" {
   description = "POSTGRES__* de Aurora con IAM (POSTGRES__AUTH=aws, POSTGRES__SSL=require) y política rds-db:connect (null si vector_db_enabled = false)."
   value = var.vector_db_enabled ? {
-    host               = aws_rds_cluster.vector_db[0].endpoint
-    port               = aws_rds_cluster.vector_db[0].port
-    database           = aws_rds_cluster.vector_db[0].database_name
+    host = var.vector_db_express ? aws_cloudformation_stack.vector_db_express[0].outputs["Host"] : aws_rds_cluster.vector_db[0].endpoint
+    port = var.vector_db_express ? tonumber(aws_cloudformation_stack.vector_db_express[0].outputs["Port"]) : aws_rds_cluster.vector_db[0].port
+    # Exprés: la base de datos no la crea la pila, sino el alta del usuario de la aplicación.
+    database           = "genaipocs"
     user               = var.vector_db_user
     connect_policy_arn = aws_iam_policy.vector_db_connect[0].arn
-    master_secret_arn  = aws_rds_cluster.vector_db[0].master_user_secret[0].secret_arn
+    # Exprés: sin secreto, el usuario maestro (`postgres`) también entra con IAM.
+    master_secret_arn = var.vector_db_express ? null : aws_rds_cluster.vector_db[0].master_user_secret[0].secret_arn
   } : null
 }
 
@@ -178,4 +180,30 @@ output "case_review" {
     reviewer_policy_arn = aws_iam_policy.case_reviewer[0].arn
     sla_seconds         = var.review_sla_seconds
   } : null
+}
+
+output "checkpoints_table_name" {
+  description = "Valor para DYNAMODB__TABLE_NAME (checkpointer de LangGraph, 13.4)."
+  value       = aws_dynamodb_table.checkpoints.name
+}
+
+output "services" {
+  description = "Servicios en ECS Fargate (13.7): URL del balanceador y datos de Cognito para las pruebas (null si services_enabled = false)."
+  value = var.services_enabled ? {
+    cluster       = aws_ecs_cluster.services[0].name
+    urls          = { for service, config in local.services_public : service => "http://${aws_lb.services[0].dns_name}:${config.listener_port}" }
+    user_pool_id  = aws_cognito_user_pool.services[0].id
+    app_client_id = aws_cognito_user_pool_client.services[0].id
+    # Segunda parte (null si agents_enabled = false).
+    mcp_client_id         = local.agents_on ? aws_cognito_user_pool_client.mcp[0].id : null
+    orchestrator_role_arn = local.agents_on ? aws_iam_role.orchestrator[0].arn : null
+    postgres_users        = values(local.postgres_users)
+    # Tercera parte (vacío si queue_workers_enabled = false).
+    queues = { for queue, resource in aws_sqs_queue.cases : queue => resource.url }
+  } : null
+}
+
+output "outbound_identity_issuer" {
+  description = "Emisor de los JWT de STS de la cuenta (null si outbound_identity_enabled = false)."
+  value       = one(aws_iam_outbound_web_identity_federation.this[*].issuer_identifier)
 }

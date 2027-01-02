@@ -89,7 +89,13 @@ variable "event_log_enabled" {
 }
 
 variable "vector_db_enabled" {
-  description = "Pasada 4.P3: Aurora PostgreSQL serverless (0-2 ACU, pausa a 0) con IAM y pgvector para PgRetrieval. Encendida ~0,15 $/ACU-h; en pausa, solo almacenamiento."
+  description = "Pasada 4.P3: Aurora PostgreSQL serverless (0-2 ACU, pausa a 0) con IAM y pgvector para PgRetrieval. Encendida, 0,14 $/ACU-h en eu-north-1; en pausa, solo almacenamiento."
+  type        = bool
+  default     = false
+}
+
+variable "vector_db_express" {
+  description = "Fase 13.6: con vector_db_enabled, Aurora con la configuración exprés (vector_db_express.tf), la única que admite el plan Free: sin VPC ni filtro por IP, solo IAM."
   type        = bool
   default     = false
 }
@@ -103,7 +109,7 @@ variable "vector_db_client_cidr" {
 variable "vector_db_engine_version" {
   description = "Pasada 4.P3: versión de Aurora PostgreSQL (la familia del parameter group sale de la mayor). Escala a 0 ACU desde la 16.3 y la 17.4."
   type        = string
-  default     = "17.4"
+  default     = "17.12"
 }
 
 variable "vector_db_user" {
@@ -150,7 +156,7 @@ variable "agentcore_harness_enabled" {
 variable "agentcore_harness_model_id" {
   description = "Perfil de inferencia del harness (el mismo modelo que BEDROCK__CHAT_MODEL_ID)."
   type        = string
-  default     = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+  default     = "eu.amazon.nova-2-lite-v1:0"
 }
 
 variable "mcp_gateway_enabled" {
@@ -287,27 +293,21 @@ variable "agent_registry_auto_approve" {
 }
 
 variable "queue_workers_enabled" {
-  description = "Fase 10.6: workers de casos en ECS Fargate con autoescalado por la cola SQS support-emails."
+  description = "Fase 13.7, tercera parte: casos por colas SQS con workers en ECS Fargate que escalan de 0 (queue_workers.tf). Exige agents_enabled. Cobra por hora."
   type        = bool
   default     = false
 }
 
-variable "queue_worker_image" {
-  description = "Imagen del orquestador (services/orchestrator/Dockerfile) en ECR (fase 13)."
-  type        = string
-  default     = ""
-}
-
 variable "queue_worker_max_tasks" {
-  description = "Techo de tareas: el que permite la cuota del modelo (scripts/capacity_plan.py)."
+  description = "Techo de tareas de cada worker: el que permite la cuota del modelo (scripts/capacity_plan.py)."
   type        = number
-  default     = 4
+  default     = 2
 }
 
-variable "queue_worker_messages_per_task" {
-  description = "Objetivo de la política: mensajes visibles por tarea en marcha (backlog per task)."
+variable "bedrock_requests_per_minute" {
+  description = "Cuota de Bedrock de la cuenta para el modelo de los agentes (fija en el plan Free). Cada tarea limita su ritmo a su parte."
   type        = number
-  default     = 8
+  default     = 20
 }
 
 # ---------- Fase 11.7: observabilidad (observability.tf) ----------
@@ -404,9 +404,9 @@ variable "sweeper_enabled" {
 }
 
 variable "sweeper_apply" {
-  description = "false = simulacro (solo deja en el log lo que borraría); true = borra."
+  description = "true = borra lo efímero caducado (desde la 13.7); false = simulacro (solo deja en el log lo que borraría)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "sweeper_budget_kill_ratio" {
@@ -430,4 +430,82 @@ variable "sweeper_lambda_zip" {
   description = "Paquete de la Lambda (uv run python services/cloud_sweeper/build_lambda.py). null = el que genera ese script en services/cloud_sweeper/build/."
   type        = string
   default     = null
+}
+
+variable "services_enabled" {
+  description = "Fase 13.7: edge y retrieval en ECS Fargate detrás de un balanceador (services.tf). Cobra por hora: solo en sesiones efímeras."
+  type        = bool
+  default     = false
+}
+
+variable "services_client_cidr" {
+  description = "Fase 13.7: IP pública de quien prueba con /32, la única que llega al balanceador. Se calcula al hacer el plan; sensitive para que no salga en él."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "edge_image" {
+  description = "Fase 13.7: imagen aws- del edge en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "retrieval_image" {
+  description = "Fase 13.7: imagen aws- del retrieval en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "collector_image" {
+  description = "Fase 13.7: collector de OpenTelemetry (contrib) que va como sidecar, por digest. El mismo que en GCP (15.4)."
+  type        = string
+  default     = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.collector_image))
+    error_message = "collector_image debe ir fijada por digest."
+  }
+}
+
+variable "agents_enabled" {
+  description = "Fase 13.7, segunda parte: ticketing_api, servidores MCP, gateway y especialistas A2A (services_agents.tf). Exige services_enabled, vector_db_enabled y outbound_identity_enabled. Cobra por hora."
+  type        = bool
+  default     = false
+}
+
+variable "outbound_identity_enabled" {
+  description = "Fase 13.7: activa en la cuenta los JWT que firma STS para servicios propios (GetWebIdentityToken). Activo desde la 13.7 (01-01-2027): forma parte de la capa base. Reactivarlo cambia las claves de firma."
+  type        = bool
+  default     = true
+}
+
+variable "ticketing_image" {
+  description = "Fase 13.7: imagen aws- de ticketing_api en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "mcp_image" {
+  description = "Fase 13.7: imagen aws- de los servidores MCP y su gateway en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "agents_image" {
+  description = "Fase 13.7: imagen aws- de los especialistas A2A en GHCR, por digest."
+  type        = string
+  default     = ""
+}
+
+variable "agents_chat_model_id" {
+  description = "Fase 13.7: modelo strong de los agentes (BEDROCK__CHAT_MODEL_ID). El plan Free excluye los Claude (13.4)."
+  type        = string
+  default     = "eu.amazon.nova-2-lite-v1:0"
+}
+
+variable "agents_cheap_model_id" {
+  description = "Fase 13.7: modelo barato de los agentes (BEDROCK__CHEAP_CHAT_MODEL_ID)."
+  type        = string
+  default     = "eu.amazon.nova-lite-v1:0"
 }

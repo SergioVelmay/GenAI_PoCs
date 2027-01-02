@@ -66,7 +66,7 @@ run "sweeper_disabled_by_default" {
   }
 }
 
-run "sweeper_lambda_reads_the_monthly_budget_in_dry_run" {
+run "sweeper_lambda_reads_the_monthly_budget_and_deletes_by_default" {
   command = plan
 
   variables {
@@ -80,9 +80,9 @@ run "sweeper_lambda_reads_the_monthly_budget_in_dry_run" {
       SWEEPER__AWS_PROJECT     = "genaipocs"
       SWEEPER__AWS_ENVIRONMENT = "dev"
       SWEEPER__KILL_RATIO      = "0.9"
-      SWEEPER__APPLY           = "false"
+      SWEEPER__APPLY           = "true"
     })
-    error_message = "Adaptador aws, presupuesto monthly, umbral del 90 % y simulacro por defecto."
+    error_message = "Adaptador aws, presupuesto monthly, umbral del 90 % y borrado por defecto (13.7)."
   }
 
   assert {
@@ -111,6 +111,20 @@ run "sweeper_lambda_reads_the_monthly_budget_in_dry_run" {
   assert {
     condition     = aws_sns_topic_subscription.sweeper_budget[0].protocol == "lambda" && aws_lambda_permission.sweeper_budget[0].principal == "sns.amazonaws.com"
     error_message = "SNS invoca la Lambda con un permiso propio."
+  }
+}
+
+run "sweeper_dry_run_on_request" {
+  command = plan
+
+  variables {
+    sweeper_enabled = true
+    sweeper_apply   = false
+  }
+
+  assert {
+    condition     = aws_lambda_function.sweeper[0].environment[0].variables["SWEEPER__APPLY"] == "false"
+    error_message = "sweeper_apply = false vuelve al simulacro."
   }
 }
 

@@ -1,7 +1,8 @@
 # Pasada 4.P3, carril B de retrieval en AWS: Aurora PostgreSQL serverless con pgvector para
 # `PgRetrieval` (RETRIEVAL__BACKEND=pgvector) y el indexer (INDEXER__VECTOR_STORE=pgvector).
 # Desactivado por defecto (vector_db_enabled = false). Coste: con 0 ACU en pausa solo se paga el
-# almacenamiento y la E/S (céntimos con el corpus); encendida, ~0,15 $ por ACU y hora (máx. 2).
+# almacenamiento y la E/S (céntimos con el corpus); encendida, 0,14 $ por ACU y hora en eu-north-1
+# (máx. 2; API de precios, 27-12-2026).
 #
 # - Pausa a 0 ACU tras 5 minutos sin conexiones: un pool con conexiones ociosas la mantiene
 #   despierta (y la reanudación tarda ~15 s).
@@ -13,8 +14,17 @@
 #   el usuario IAM una vez: `CREATE ROLE <usuario> LOGIN; GRANT rds_iam TO <usuario>;`.
 # - pgvector viene con Aurora: la migración 0003 hace `CREATE EXTENSION vector`.
 
+#
+# El plan Free de AWS no admite este clúster (FreeTierRestrictionError, medido en la 13.6): con
+# `vector_db_express = true` se crea el de vector_db_express.tf (configuración exprés) en su lugar.
+
 locals {
-  vector_db = var.vector_db_enabled ? 1 : 0
+  vector_db         = var.vector_db_enabled && !var.vector_db_express ? 1 : 0
+  vector_db_express = var.vector_db_enabled && var.vector_db_express ? 1 : 0
+  # Lo que usan la política y el output, venga de donde venga el clúster.
+  vector_db_resource_id = !var.vector_db_enabled ? "" : (
+    var.vector_db_express ? aws_cloudformation_stack.vector_db_express[0].outputs["ResourceId"] : aws_rds_cluster.vector_db[0].cluster_resource_id
+  )
 }
 
 resource "aws_db_subnet_group" "vector_db" {
@@ -99,19 +109,19 @@ resource "aws_rds_cluster_instance" "vector_db" {
 # Quien conecta como `vector_db_user` (el worker y el servicio de retrieval en la fase 13; tú
 # mientras pruebas): `rds-db:connect` solo para ese usuario de este clúster.
 data "aws_iam_policy_document" "vector_db_connect" {
-  count = local.vector_db
+  count = var.vector_db_enabled ? 1 : 0
 
   statement {
     sid     = "ConnectAsAppUser"
     actions = ["rds-db:connect"]
     resources = [
-      "arn:aws:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${aws_rds_cluster.vector_db[0].cluster_resource_id}/${var.vector_db_user}",
+      "arn:aws:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.vector_db_resource_id}/${var.vector_db_user}",
     ]
   }
 }
 
 resource "aws_iam_policy" "vector_db_connect" {
-  count  = local.vector_db
+  count  = var.vector_db_enabled ? 1 : 0
   name   = "${local.name}-vector-db-connect"
   policy = data.aws_iam_policy_document.vector_db_connect[0].json
 }
