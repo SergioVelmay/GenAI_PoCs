@@ -23,7 +23,8 @@ from typing import Any
 
 import asyncpg
 
-from genaipocs_core.config import get_settings
+from genaipocs_core.adapters.postgres.auth import connect_args
+from genaipocs_core.config import PostgresSettings, get_settings
 
 Record = tuple[Any, ...]
 BATCH_SIZE = 50_000
@@ -150,8 +151,21 @@ def _read(path: Path, convert: Callable[[dict[str, Any]], Record]) -> Iterator[R
             yield convert(json.loads(line))
 
 
+def connection_args(settings: PostgresSettings) -> dict[str, Any]:
+    """Por campos y no con un DSN: el usuario de Entra es un correo (`@`, `#`) y rompería la URL. En
+    la nube sin contraseña, TLS y el token como función, igual que los servicios (4.P2)."""
+    return {
+        "host": settings.host,
+        "port": settings.port,
+        "user": settings.user,
+        "database": settings.database,
+        "password": settings.password.get_secret_value(),
+        **connect_args(settings),
+    }
+
+
 async def load(data_dir: Path, *, truncate: bool) -> None:
-    conn = await asyncpg.connect(get_settings().postgres.dsn(driver="postgresql"))
+    conn = await asyncpg.connect(**connection_args(get_settings().postgres))
     try:
         names = ", ".join(table for table, *_ in TABLES)
         if truncate:
