@@ -206,10 +206,19 @@ run "it_scales_out_on_waiting_cases_and_in_only_when_nothing_is_running" {
 
   assert {
     condition = (
-      length(flatten([for query in aws_cloudwatch_metric_alarm.workers_idle["worker-cases"].metric_query : query.metric])) == 6
+      length(flatten([for query in aws_cloudwatch_metric_alarm.workers_idle["worker-cases"].metric_query : query.metric])) == 8
       && alltrue([for alarm in merge(aws_cloudwatch_metric_alarm.workers_waiting, aws_cloudwatch_metric_alarm.workers_idle) : alarm.treat_missing_data == "notBreaching"])
     )
-    error_message = "La bajada mira visibles y en curso de las tres colas; sin datos, ni sube ni baja."
+    error_message = "worker-cases mira visibles y en curso de sus tres colas y de support-emails; sin datos, ni sube ni baja."
+  }
+
+  # Las dos políticas no se conocen hasta el apply: se comprueba quién despierta a quién en el local.
+  assert {
+    condition = (
+      contains(local.worker_wakes["worker-cases"], "support-emails")
+      && local.worker_wakes["worker-triage"] == tolist(["support-emails"])
+    )
+    error_message = "Un email despierta a los dos workers: esperar a la segunda cola suma otros 4 minutos."
   }
 
   assert {

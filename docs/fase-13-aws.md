@@ -955,7 +955,7 @@ El coste es la estimación por horas y consumo, sin leer aún en la factura. Tod
 borrado: 100 recursos, ninguno de la capa base. X-Ray volvió a su destino y se borraron
 los dos grupos de logs, que solo tenían trazas de esta sesión.
 
-### 13.7 · Casos por colas SQS: preparado y probado en local (02-01-2027)
+### 13.7 · Casos por colas SQS (02-01-2027)
 
 Un cliente abre un caso en la web y recibe un 202 al instante. El triaje y el especialista, que tardan
 segundos, trabajan detrás de una cola, y los workers bajan a cero cuando no hay casos.
@@ -979,6 +979,7 @@ flowchart LR
 | El relay va aparte y siempre encendido | edge también escribe en el outbox: con los workers a cero, nadie publicaría el primer caso ni los despertaría |
 | Escalado por pasos, no *target tracking* (**cambia lo previsto en la 10.6**) | Con un techo de 2 tareas, los mensajes por tarea no aportan; *target tracking* baja despacio y puede quitar una tarea ocupada |
 | Sube si hay casos que nadie ha cogido | Un caso ya en curso no pide otra tarea |
+| Un email despierta también a `worker-cases` | Así está listo cuando acaba el triaje, sin esperar a otra alarma |
 | Baja a cero tras 3 minutos sin casos en espera **ni en curso** | Nunca se corta un caso a medias por escalado |
 | Techo de 2 tareas y 10 peticiones por minuto en cada una | La cuota de Bedrock es fija: 20 por minuto en toda la cuenta |
 | Solo el relay publica en las colas | Un worker comprometido no puede inventar casos para otro |
@@ -1024,7 +1025,7 @@ leer: hace falta `SELECT (id)`. El test de integración lo encontró antes de de
 | Relay: 0,25 vCPU y 1 GB (ARM) | 0,28 € |
 | IPv4 pública del relay | 0,11 € |
 | Aurora, que no se pausa porque el relay la sondea (0,5 ACU) | ~1,5 € |
-| Alarmas: 12 métricas, 10 gratis | 0,01 € |
+| Alarmas: 14 métricas, 10 gratis | 0,01 € |
 | Triaje y casos a cero | 0 € |
 
 El coste fijo no está en los workers, sino en mantener la base de datos despierta. En producción, con
@@ -1035,9 +1036,54 @@ Fuentes: [métricas de SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/la
 [escalado por pasos](https://docs.aws.amazon.com/autoscaling/application/userguide/step-scaling-policy-overview.html) y
 [escalado de ECS con SQS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-autoscaling-queue.html).
 
-**Falta medir en AWS:** de la web al caso cerrado, el arranque desde cero, la subida a 2 tareas, la
-bajada a cero y el coste. Antes, la PR #94 (parada con SIGTERM y `EDGE__CUSTOMER_CLAIM`) tiene que estar
-en `main`, porque las imágenes salen de ahí.
+#### Primera medida en AWS (02-01-2027)
+
+Desplegado con las imágenes `aws-sha-e0eaee4` (firmas verificadas): 138 recursos en 7 min 45 s. Un caso de
+la web con los workers a cero, seguido en **una sola traza** de edge al especialista:
+
+| Momento | Desde el alta |
+|---|---:|
+| edge responde 202 (primera petición, desde el portátil) | 0,7 s |
+| El relay publica en `support-emails` | 1 s |
+| La alarma pide el triaje | 1 min 52 s |
+| Triaje hecho y siguiente cola publicada | 2 min 44 s |
+| La alarma pide `worker-cases` | 6 min 45 s |
+| **Caso resuelto** | **7 min 39 s** |
+| Workers otra vez a cero | 12 min 53 s |
+
+| A dónde va el tiempo | Duración |
+|---|---:|
+| Trabajo de verdad: triaje (0,75 s) y especialista (4,1 s) | 4,8 s |
+| Esperar a las métricas de SQS y arrancar tareas | 7 min 34 s |
+
+**Qué pasó y qué se cambió:**
+
+| Hallazgo | Cambio |
+|---|---|
+| ⚠️ Dos esperas seguidas: las métricas de SQS llegaron con 2 min de retraso en la primera cola y 4 en la segunda | El aviso de `support-emails` despierta a los dos workers. Sin medir todavía |
+| ❌ Un segundo `apply` reemplazaba los 7 registros de DNS interno: el provider no lee de vuelta `health_check_custom_config {}` | `ignore_changes` en `services_agents.tf`. El plan siguiente ya solo cambiaba las 2 alarmas |
+| ⚠️ La sesión de AWS caducó a mitad del `apply` y falló un guardado del estado | El siguiente guardado entró y no se perdió nada. Renovar la sesión justo antes de cada `apply` |
+| ⚠️ Con la base de datos caída, el relay reintenta dos veces por segundo sin espaciarse | Se recupera solo, pero llena los registros. Pendiente: espera creciente |
+
+El cliente del caso salió del claim firmado (`custom:customer_id`) ✅ y el agente solo consultó sus
+pedidos. La pregunta era general, «¿con cuánta antelación puedo pedir el reembolso?», y el triaje la
+mandó a Reembolsos, que pidió aclarar el pedido en lugar de explicar el plazo.
+
+**La red de seguridad, probada de verdad.** El portátil se suspendió con todo encendido. A las 14:52 UTC
+caducó lo efímero y a las 15:12 el barrido borró solo las tareas, el balanceador y Aurora. Sin él, el
+entorno habría seguido cobrando.
+
+| Coste de la sesión (estimado, tope 2 €) | € |
+|---|---:|
+| 12 tareas, 5,2 h | 0,85 € |
+| 14 IPv4 públicas y balanceador | 0,46 € |
+| Aurora, 3,09 ACU-hora | 0,39 € |
+| **Total** | **~1,7 €** |
+
+Después, Terraform borró los 114 recursos que quedaban, sin coste por horas. No queda nada efímero.
+
+**Falta medir:** el caso con los dos workers despertando a la vez, la subida a 2 tareas con una ráfaga y
+los rechazos de `POST /cases` (sin token, sin cliente, caso de otro). Hace falta otro despliegue.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
@@ -1104,7 +1150,7 @@ en `main`, porque las imágenes salen de ahí.
 - Barrido: ya borra de verdad (13.7), pero aún no ha tenido nada caducado que borrar. Falta ver un
   borrado real.
 - Cuota por cliente compartida entre las tareas de edge: Redis (`RATE_LIMIT__BACKEND=redis`).
-- 13.7, tercera parte: desplegar y medir los casos por colas SQS (código, Terraform y tests, hechos).
+- 13.7, tercera parte: segunda medida de los casos por colas SQS (dos workers a la vez, ráfaga y rechazos).
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
 - Lo que necesite nube y no quepa en el tope de la sesión, en

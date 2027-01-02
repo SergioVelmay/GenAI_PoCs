@@ -13,7 +13,7 @@
 # - **El relay va aparte y siempre encendido.** edge también escribe en el outbox: si el relay viviera en
 #   los workers, con ellos a cero nadie publicaría el primer caso ni habría nada que los despertara.
 # - **Escalado por pasos, de 0 a queue_worker_max_tasks.** Sube de una en una si hay mensajes que nadie ha
-#   cogido y baja a cero cuando no quedan ni en espera ni en curso durante 3 minutos: nunca corta un caso
+#   cogido (un email despierta también a worker-cases, que así está listo al acabar el triaje) y baja a cero cuando no quedan ni en espera ni en curso durante 3 minutos: nunca corta un caso
 #   a medias. AWS recomienda *target tracking* con mensajes por tarea; con un techo de 2 no aporta, tarda
 #   15 minutos en bajar y puede quitar una tarea ocupada. Su métrica RunningTaskCount pide Container
 #   Insights, que aquí está apagado.
@@ -22,7 +22,7 @@
 # - **Los especialistas pasan a ser internos:** ya no los llama quien prueba, sino worker-cases.
 # - **Coste** (API de precios, 02-01-2027, 0,91 €/$): el relay, 0,016 €/h con su IPv4 (0,39 € al día); los
 #   otros dos, lo mismo por tarea mientras hay casos. Como sondea el outbox, Aurora no se pausa: otros
-#   ~1,5 € al día con 0,5 ACU. Las alarmas usan 12 métricas, 10 gratis. SQS: un millón de peticiones
+#   ~1,5 € al día con 0,5 ACU. Las alarmas usan 14 métricas, 10 gratis. SQS: un millón de peticiones
 #   gratis al mes.
 
 locals {
@@ -54,6 +54,12 @@ locals {
   # Los que escalan con sus colas. El relay no: siempre hay uno.
   scaled_workers = { for name in distinct(compact(values(local.case_queues))) :
     name => sort([for queue, reader in local.case_queues : queue if reader == name]) if local.queue_workers_on
+  }
+
+  # Un email despierta a los dos: las métricas de SQS llegan con 2-4 minutos de retraso, y esperar a la
+  # segunda cola para arrancar worker-cases sumaba otra espera igual (medido: 7 min 39 s por caso).
+  worker_wakes = { for name, queues in local.scaled_workers :
+    name => distinct(concat(["support-emails"], queues))
   }
 
   worker_common_env = {
@@ -288,14 +294,14 @@ resource "aws_cloudwatch_metric_alarm" "workers_waiting" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_appautoscaling_policy.workers_out[each.value].arn]
+  alarm_actions       = [for name in sort(keys(local.worker_wakes)) : aws_appautoscaling_policy.workers_out[name].arn if contains(local.worker_wakes[name], each.key)]
 }
 
-# Suma las colas del worker: en una suma de CloudWatch, un dato que falta cuenta como 0. Con una tarea
+# Suma las colas que lo despiertan: en una suma de CloudWatch, un dato que falta cuenta como 0. Con una tarea
 # encendida todas publican, porque las consulta sin parar. Tres datos seguidos, porque los valores son
 # aproximados. Si no hubiera ningún dato, no baja: mejor una tarea de más que un caso cortado.
 resource "aws_cloudwatch_metric_alarm" "workers_idle" {
-  for_each            = local.scaled_workers
+  for_each            = local.worker_wakes
   alarm_name          = "${local.name}-${each.key}-idle"
   alarm_description   = "Ni casos en espera ni en curso durante 3 minutos: a cero."
   comparison_operator = "LessThanOrEqualToThreshold"

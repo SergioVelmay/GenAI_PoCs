@@ -295,4 +295,10 @@ resource "aws_service_discovery_service" "agents" {
 
   # El estado lo pone ECS con el healthCheck del contenedor.
   health_check_custom_config {}
+
+  # El provider no lee de vuelta el bloque vacío: sin esto, cada plan reemplaza los siete registros y
+  # corta el DNS interno (visto en la 13.7).
+  lifecycle {
+    ignore_changes = [health_check_custom_config]
+  }
 }
