@@ -3,6 +3,10 @@
 - Sin token: anónimo, con la IP como clave de rate limit (plan más restrictivo).
 - Con token válido: `sub` como clave y el plan de un claim (`plan`). En la nube, Cognito
   (grupos o atributos) o Entra ID (*app roles*); en local, el emisor de desarrollo de la fase 6.
+- El cliente de Genaipocs (`Caller.subject`, el dueño de sus casos) sale de `EDGE__CUSTOMER_CLAIM`:
+  en Cognito y Entra ID el `sub` es un identificador suyo, no el cliente. Si el token no puede
+  llevar el cliente (Entra), `EDGE__IDENTITY_LINKS` lo busca por usuario, como el gateway MCP. La
+  clave de rate limit sigue siendo `sub`, que siempre está.
 - Con token inválido: 401. Un token roto no se degrada a anónimo: sería un error silencioso.
 
 Detrás de un balanceador, la IP real llega en `X-Forwarded-For` y solo es fiable si la pone el
@@ -11,7 +15,7 @@ propio balanceador (uvicorn `--forwarded-allow-ips`).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 from fastapi import Request
@@ -41,7 +45,13 @@ def plan_from_claim(value: object) -> ClientPlan:
     return ClientPlan.PUBLIC
 
 
-def jwt_resolver(verifier: JWTVerifier, *, plan_claim: str = "plan") -> CallerResolver:
+def jwt_resolver(
+    verifier: JWTVerifier,
+    *,
+    plan_claim: str = "plan",
+    customer_claim: str = "sub",
+    identity_links: Mapping[str, str] | None = None,
+) -> CallerResolver:
     async def resolve(request: Request) -> Caller:
         authorization = request.headers.get("authorization", "")
         if not authorization:
@@ -51,8 +61,13 @@ def jwt_resolver(verifier: JWTVerifier, *, plan_claim: str = "plan") -> CallerRe
         subject = access.claims.get("sub") if access is not None else None
         if access is None or not isinstance(subject, str) or not subject:
             raise UnauthenticatedError("Token no válido.")
+        customer = access.claims.get(customer_claim)
+        if identity_links:
+            customer = identity_links.get(customer) if isinstance(customer, str) else None
         return Caller(
-            f"sub:{subject}", plan_from_claim(access.claims.get(plan_claim)), subject=subject
+            f"sub:{subject}",
+            plan_from_claim(access.claims.get(plan_claim)),
+            subject=customer if isinstance(customer, str) and customer else None,
         )
 
     return resolve
@@ -87,4 +102,9 @@ def build_resolver(settings: EdgeSettings) -> CallerResolver:
             return anonymous(request)
 
         return resolve
-    return jwt_resolver(build_verifier(settings), plan_claim=settings.plan_claim)
+    return jwt_resolver(
+        build_verifier(settings),
+        plan_claim=settings.plan_claim,
+        customer_claim=settings.customer_claim,
+        identity_links=settings.identity_links,
+    )
