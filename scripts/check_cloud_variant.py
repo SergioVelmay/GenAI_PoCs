@@ -115,6 +115,11 @@ async def check_agents(cloud: str) -> None:
         a2a_token_source(a2a, Specialist.KNOWLEDGE)
         async with dynamodb_checkpointer(settings.dynamodb) as saver:
             print(f"  agentes: A2A con STS y {type(saver).__name__}")
+    if cloud == "azure":
+        from genaipocs_core.adapters.entra_tokens import managed_identity_token_fetcher
+
+        managed_identity_token_fetcher("00000000-0000-0000-0000-000000000000")
+        print("  agentes: A2A con la identidad gestionada de Entra ID")
     await check_retrieval(cloud)
 
 

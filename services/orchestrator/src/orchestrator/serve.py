@@ -8,7 +8,8 @@ PostgreSQL (compartidas con el orquestador, que es quien revisa) y conocimiento 
 retrieval (RETRIEVAL__*), solo en los especialistas que lo usan. Siempre con OAuth: sin
 `A2A__PUBLIC_KEY_FILE` o `A2A__JWKS_URI` el servicio no arranca. En Cloud Run (9.G4),
 `A2A__IDENTITY=gcp`: ID tokens de Google y `A2A__ALLOWED_CALLERS` con el email del orquestador. En
-AWS (13.7), `A2A__IDENTITY=aws`: JWT de STS y el ARN del rol del orquestador en la lista.
+AWS (13.7), `A2A__IDENTITY=aws`: JWT de STS y el ARN del rol del orquestador en la lista. En Azure
+(14 B), `A2A__IDENTITY=azure`: token de Entra ID y el object ID de su identidad gestionada.
 """
 
 from __future__ import annotations

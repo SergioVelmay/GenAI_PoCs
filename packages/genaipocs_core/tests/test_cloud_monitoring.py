@@ -11,6 +11,7 @@ from genaipocs_core.adapters.cloud_monitoring import (
     RUNBOOK_BASE,
     build_alert_policies,
     build_gcp_rules,
+    evaluation_interval_seconds,
     inline,
     inline_tests,
     lookback_seconds,
@@ -65,8 +66,24 @@ def test_long_queries_lose_the_retest_window_and_evaluate_every_five_minutes() -
 
     assert (page.severity, page.duration_s, page.evaluation_interval_s) == ("CRITICAL", 120, 60)
     assert (long.severity, long.duration_s, long.evaluation_interval_s) == ("WARNING", 0, 300)
-    assert (drift.duration_s, drift.evaluation_interval_s) == (0, 300)
+    assert (drift.duration_s, drift.evaluation_interval_s) == (0, 3600)
     assert "sin ventana de reintento" in long.documentation
+
+
+@pytest.mark.parametrize(
+    ("lookback_s", "interval_s"),
+    [
+        (0, 60),
+        (25 * 3600, 60),
+        (25 * 3600 + 1, 300),
+        (7 * 86400, 300),
+        (7 * 86400 + 1, 3600),
+        (8 * 86400, 3600),
+    ],
+)
+def test_evaluation_interval_grows_with_the_lookback(lookback_s: int, interval_s: int) -> None:
+    """Escalones de Cloud Monitoring: con 8 días de ventana rechaza 5 min (15.4)."""
+    assert evaluation_interval_seconds(lookback_s) == interval_s
 
 
 def test_policies_respect_cloud_monitoring_limits() -> None:

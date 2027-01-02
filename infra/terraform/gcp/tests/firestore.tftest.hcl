@@ -33,6 +33,9 @@ run "off_by_default" {
   command = plan
 
   variables {
+    # Los servicios de la 15.4 exigen Firestore y el tfvars local puede tenerlos activos.
+    retrieval_enabled = false
+    edge_enabled      = false
     firestore_enabled = false
   }
 

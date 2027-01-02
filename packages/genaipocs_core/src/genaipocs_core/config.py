@@ -803,6 +803,20 @@ def is_role_arn(value: str) -> bool:
     return _ROLE_ARN.fullmatch(value) is not None
 
 
+# Emisor de los tokens v1 de un tenant concreto de Entra ID (`common` no vale: cualquier tenant).
+_GUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_ENTRA_ISSUER = re.compile(rf"https://sts\.windows\.net/{_GUID}/")
+
+
+def is_entra_issuer(value: str) -> bool:
+    return _ENTRA_ISSUER.fullmatch(value) is not None
+
+
+def is_object_id(value: str) -> bool:
+    """Object ID de Entra (claim `oid`), en minúsculas como viene en el token."""
+    return re.fullmatch(_GUID, value) is not None
+
+
 class StsSettings(BaseModel):
     """Tokens de servicio en AWS sin claves (13.7): MCP__EXCHANGER=aws y A2A__IDENTITY=aws."""
 
@@ -904,7 +918,11 @@ class A2ASettings(BaseModel):
     # dev: JWT de servicio del emisor local (scope `cases:handle`, `sub` en la lista).
     # gcp (9.G4): ID tokens de Google (sin scope; `email` de la cuenta de servicio en la lista).
     # aws (13.7): JWT de STS (sin scope; ARN del rol del orquestador en la lista).
-    identity: Literal["dev", "gcp", "aws"] = "dev"
+    # azure (14 B): token de Entra ID de una identidad gestionada (`scope` es un app role; object
+    # ID de la identidad del orquestador en la lista).
+    identity: Literal["dev", "gcp", "aws", "azure"] = "dev"
+    # Solo azure y solo en el orquestador: client ID de su identidad asignada por el usuario.
+    managed_identity_client_id: str = ""
     issuer: str = "https://auth.genaipocs.local"
     jwks_uri: str = ""
     public_key_file: str = ""
