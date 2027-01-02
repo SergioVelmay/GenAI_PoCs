@@ -16,7 +16,7 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 | 14 B.8a | `0aba9be`, `3ba7397` y `ce68b44` | Retrieval contra PostgreSQL (DiskANN) y AI Search por private endpoints, con el golden contra lo desplegado |
 | 14 B.8b | `e0edf66`, `d4c5a0a` y `60cacea` | `ticketing_api`, servidores MCP y gateway con OBO sin secreto; primera llamada de 121,5 s y error a 7,7 s |
 | 14 B.6b | `82beb5c` | Agentes con colas y A2A, solo código: workers con KEDA, tres especialistas internos con Entra ID y permisos por papel. Sin desplegar |
-| 14 B.6c | ✅ | Agentes desplegados y medidos: 20 casos de 20, arranque en frío, ráfaga, rechazos con tokens reales y coste por caso. Falta el `apply` que retira los restos sin coste |
+| 14 B.6c | ✅ | Agentes desplegados y medidos: 20 casos de 20, arranque en frío, ráfaga, rechazos con tokens reales y coste por caso. |
 
 ## Parte sin coste (PR #42)
 
@@ -1173,15 +1173,16 @@ son fallos reales: el dato está en el corpus y el agente no lo encontró.
   Bus aún no se había propagado: `Unauthorized access. 'Listen' claim(s) are required`. La tarea que
   lee la cola murió y el proceso siguió en marcha, sin consumir y sin reiniciarse. No afectó a los
   casos porque KEDA bajó la réplica a cero y la siguiente ya tenía permiso. Con una réplica mínima
-  se habría quedado así. El arreglo va en código común: que el worker termine si muere una escucha.
+  se habría quedado así. El arreglo va en código común (PR #100): el worker termina con error si muere una escucha.
 - ⚠️ **Los permisos de PostgreSQL, de uno en uno.** Lanzados a la vez, tres fallaron con
   `tuple concurrently updated`; repetidos en serie, bien.
 - ⚠️ **Al apagarse, cada servicio pierde el último envío de métricas** (`Failed to export metrics
   batch`). El cierre ordenado por `SIGTERM` sí se ve en los registros de los dos workers.
 - ✅ **El barrido cerró la sesión solo.** El plazo venció a las 14:00 UTC sin que nadie limpiara. A
   las 14:00 borró las 13 apps, el private endpoint, el DNS y el entorno (terminó a las 14:24); la
-  red y PostgreSQL cayeron en la pasada de las 15:00. Quedaron los restos sin coste: roles, colas
-  vacías de consumidores y claves de configuración, que retira Terraform.
+  red y PostgreSQL cayeron en la pasada de las 15:00. Los restos sin coste (roles, colas y claves de
+  configuración) los retiró después Terraform: 43 destruidos y 3 cambiados en 664 s, casi todo por
+  Cosmos DB (8 min 25 s). El simulacro del barrido solo ve ya la capa base.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
