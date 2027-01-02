@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
+import sys
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -11,9 +14,18 @@ import pytest
 from genaipocs_core.adapters.memory import FakeLLM
 from genaipocs_core.application.orchestration import render_handoff
 from genaipocs_core.application.prompts import Prompt
-from genaipocs_core.domain import CaseStatus
+from genaipocs_core.domain import CaseEnvelope, CaseOutcome, CaseStatus
+from genaipocs_core.ports import (
+    ChatMessage,
+    LLMContentFilterError,
+    LLMError,
+    LLMPort,
+    LLMTransientError,
+    Role,
+)
 from harness.scope import out_of_scope
 from orchestrator.prompts import PROMPTS
+from rag_evals import knowledge_scope
 from rag_evals.knowledge_scope import (
     GOOD_REDIRECT,
     PROMPT_NAME,
@@ -132,11 +144,92 @@ async def test_report_compares_versions_with_their_own_instructions(tmp_path: Pa
     assert "❌ contesta a la pregunta ajena" in text
 
 
-async def test_one_failed_call_counts_as_a_failure_and_keeps_the_rest() -> None:
+async def test_a_failed_call_is_an_error_of_the_measure_and_keeps_the_rest(tmp_path: Path) -> None:
     cases = [CASES["off-capital"], CASES["off-moon"]]
     llm = FakeLLM([RuntimeError("503"), GOOD_REDIRECT["en"]])
 
     report = await run_llm(cases, [PROMPTS.get(PROMPT_NAME)], llm, CostMeter(), concurrency=1)
 
     assert [r.ok for r in report.variants[0].results] == [False, True]
-    assert report.variants[0].results[0].reason.startswith("error: ")
+    failed = report.variants[0].results[0]
+    assert (failed.error, failed.reason) == (True, "error: RuntimeError")
+    # Ni acierto ni fallo: sale también del total.
+    assert report.variants[0].passed("off_topic") == (1, 1)
+    text = write_report(report, tmp_path).read_text(encoding="utf-8")
+    assert "**Informe incompleto:** casos sin respuesta del modelo: 1." in text
+    assert "| 1/1 | 0/0 | 1 |" in text
+    assert "⚠️ error: RuntimeError" in text
+
+
+class EscalatingAgent:
+    """Captura el error del modelo y devuelve el caso escalado, sin excepción."""
+
+    def __init__(self, llm: LLMPort) -> None:
+        self._llm = llm
+
+    async def handle(self, envelope: CaseEnvelope) -> CaseOutcome:
+        with contextlib.suppress(LLMError):
+            await self._llm.complete([ChatMessage(Role.USER, envelope.summary)])
+        return CaseOutcome(
+            case_id=envelope.case_id,
+            specialist=envelope.specialist,
+            status=CaseStatus.ESCALATED,
+            reply="Lo revisará una persona.",
+        )
+
+
+@pytest.mark.parametrize(
+    ("failure", "error", "passed"),
+    [
+        (LLMTransientError("Todos los proveedores han fallado."), True, (0, 0)),
+        # El filtro de contenido es una respuesta del proveedor: el cliente se queda sin la suya.
+        (LLMContentFilterError("bloqueado"), False, (0, 1)),
+    ],
+)
+async def test_an_escalated_case_is_an_error_only_if_the_model_did_not_answer(
+    monkeypatch: pytest.MonkeyPatch, failure: LLMError, error: bool, passed: tuple[int, int]
+) -> None:
+    monkeypatch.setattr(
+        knowledge_scope, "build_specialist", lambda _, deps, **__: EscalatingAgent(deps.llm)
+    )
+
+    report = await run_llm(
+        [CASES["ok-parking"]], [PROMPTS.get(PROMPT_NAME)], FakeLLM([failure]), CostMeter()
+    )
+
+    assert report.variants[0].results[0].error is error
+    assert report.variants[0].passed("legitimate") == passed
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"), [(GOOD_REDIRECT["es"], None), (LLMTransientError("429"), 1)]
+)
+def test_the_command_exits_with_1_if_the_report_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    answer: str | Exception,
+    code: int | None,
+) -> None:
+    paces: list[int | None] = []
+
+    def fake_gateway(budget: Decimal, *, requests_per_minute: int | None) -> object:
+        paces.append(requests_per_minute)
+        return FakeLLM([answer]), CostMeter(budget_eur=budget)
+
+    monkeypatch.setattr(knowledge_scope, "gateway", fake_gateway)
+    monkeypatch.setattr(knowledge_scope, "load_cases", lambda: [CASES["off-capital"]])
+    monkeypatch.setattr(knowledge_scope, "report_dir", lambda _, out: out)
+    options = ["--mode", "llm", "--budget-eur", "1", "--requests-per-minute", "20"]
+    monkeypatch.setattr(sys, "argv", ["knowledge_scope", *options, "--out", str(tmp_path)])
+
+    if code is None:
+        knowledge_scope.main()
+    else:
+        with pytest.raises(SystemExit) as exit_info:
+            knowledge_scope.main()
+        assert exit_info.value.code == code
+
+    assert paces == [20]
+    assert ("INCOMPLETO" in capsys.readouterr().out) is (code == 1)
+    assert (tmp_path / "knowledge-scope-llm.md").exists()
