@@ -408,7 +408,7 @@ jobs:
     runs-on: ubuntu-26.04
     strategy:
       matrix:
-        module: [aws, aws-bootstrap, azure, azure-identity, azure-state, gcp]
+        module: [aws, aws-bootstrap, azure, azure-identity, azure-state, gcp, gcp-bootstrap]
     defaults:
       run:
         working-directory: infra/terraform/${{ matrix.module }}
@@ -692,9 +692,19 @@ jobs:
       - name: Firmar por digest (cosign sin claves)
         env:
           IMAGE: ${{ steps.name.outputs.ref }}@${{ steps.build.outputs.digest }}
+        # GHCR falla a veces con la imagen ya subida: «DENIED» al subir la firma o «no signatures
+        # found» justo después. Sin reintentos, la imagen se queda publicada y sin firmar.
         run: |
-          cosign sign --yes "$IMAGE"
-          cosign verify "$IMAGE" \
+          retry() {
+            for attempt in 1 2 3 4; do
+              "$@" && return 0
+              echo "Intento $attempt de 4 fallido: cosign $2" >&2
+              if [ "$attempt" -lt 4 ]; then sleep $((attempt * 15)); fi
+            done
+            return 1
+          }
+          retry cosign sign --yes "$IMAGE"
+          retry cosign verify "$IMAGE" \
             --certificate-identity-regexp "^${{ github.server_url }}/${{ github.repository }}/" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
           echo "Firmada y verificada: $IMAGE"

@@ -57,62 +57,30 @@ resource "google_service_account_iam_member" "app_impersonation" {
 }
 
 # ---------- Workload Identity Federation para GitHub Actions ----------
+# Desde la 15.5 vive en infra/terraform/gcp-bootstrap: la CI no puede gestionar su propia identidad.
+# Aquí solo se sueltan del estado, sin destruirlos (un pool borrado bloquea su ID 30 días). Antes de
+# aplicar esto, importarlos allí (docs/fase-15-gcp.md, 15.5).
 
-resource "google_service_account" "ci" {
-  count = var.ci_federation_enabled ? 1 : 0
-
-  account_id   = "${local.name}-ci"
-  display_name = "Genaipocs ${var.environment}: CI de GitHub Actions"
-  description  = "Despliegues de la fase 15. Sin roles hasta entonces."
-
-  depends_on = [google_project_service.enabled]
-}
-
-# Ojo: un pool borrado queda 30 días en papelera y su ID no se puede reutilizar mientras tanto.
-resource "google_iam_workload_identity_pool" "github" {
-  count = var.ci_federation_enabled ? 1 : 0
-
-  workload_identity_pool_id = "${local.name}-github"
-  display_name              = "GitHub Actions"
-  description               = "Tokens OIDC de GitHub Actions de ${var.github_repository}"
-
-  depends_on = [google_project_service.enabled]
-}
-
-resource "google_iam_workload_identity_pool_provider" "github" {
-  count = var.ci_federation_enabled ? 1 : 0
-
-  workload_identity_pool_id          = google_iam_workload_identity_pool.github[0].workload_identity_pool_id
-  workload_identity_pool_provider_id = "github-actions"
-  display_name                       = "GitHub Actions"
-
-  attribute_mapping = {
-    "google.subject"                = "assertion.sub"
-    "attribute.repository"          = "assertion.repository"
-    "attribute.repository_id"       = "assertion.repository_id"
-    "attribute.repository_owner_id" = "assertion.repository_owner_id"
-    "attribute.ref"                 = "assertion.ref"
-    "attribute.workflow_ref"        = "assertion.job_workflow_ref"
-  }
-
-  # Sin condición, cualquier repositorio de GitHub podría presentar un token válido a este pool.
-  # IDs numéricos (inmutables) y solo las refs permitidas: una PR o una rama cualquiera no
-  # consiguen credenciales aunque modifiquen el workflow.
-  attribute_condition = join(" && ", [
-    "assertion.repository_owner_id == '${var.github_owner_id}'",
-    "assertion.repository_id == '${var.github_repository_id}'",
-    "assertion.ref in [${join(", ", [for r in var.ci_allowed_refs : "'${r}'"])}]",
-  ])
-
-  oidc {
-    issuer_uri = "https://token.actions.githubusercontent.com"
+removed {
+  from = google_service_account.ci
+  lifecycle {
+    destroy = false
   }
 }
 
-resource "google_service_account_iam_member" "ci_federation" {
-  count = var.ci_federation_enabled ? 1 : 0
-
-  service_account_id = google_service_account.ci[0].name
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github[0].name}/attribute.repository_id/${var.github_repository_id}"
+removed {
+  from = google_iam_workload_identity_pool.github
+  lifecycle {
+    destroy = false
+  }
 }
+
+removed {
+  from = google_iam_workload_identity_pool_provider.github
+  lifecycle {
+    destroy = false
+  }
+}
+
+# El permiso antiguo valía para todo el repositorio: este sí se destruye. Lo sustituyen dos, uno por
+# cuenta y atados a su contexto (main y el environment gcp-apply).

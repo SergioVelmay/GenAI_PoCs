@@ -9,8 +9,8 @@ worktree `GenAI_PoCs-15`, en paralelo con la 13 (AWS) y la 14 B (Azure).
 |---|---|---|
 | 15.1 | `49234aa` | Proyecto y estado en Cloud Storage, etiquetas de capa, presupuesto mensual de 1 € y de la fase con avisos por Pub/Sub, `apply` de la capa base |
 | 15.2 | `bf2bb32`, `1cde632` | Red de seguridad: adaptador de GCP del `cloud_sweeper` (Cloud Asset Inventory + borrado por tipo), en Cloud Run functions con Scheduler y el aviso del presupuesto, desplegado en simulacro |
-| 15.3 | `2e6e232` | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
-| 15.4 | | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo |
+| 15.3 | `2e6e232`, `66d27fc` (PR #57) | Firestore como base vectorial sin coste (`findNearest`) con los embeddings de Gemini, aplicado e indexado |
+| 15.4 | de `3ae02e6` a `f593f5f` (PR #57, #61, #83, #84) | Servicios en Cloud Run con escala a cero, Gemini en `eu` y observabilidad desde el primer cómputo: retrieval, edge, 4 de MCP y el especialista de conocimiento; Pub/Sub real comprobado |
 | 15.5 | | CI con Workload Identity Federation: despliegue desde `main` y una PR sin credenciales |
 | 15.6+ | | Capa efímera por sesiones: AlloyDB/Spanner (RAG Engine, Agent Search), Agent Runtime y evaluación online, GKE, Memorystore, Cloud Armor y Managed Kafka |
 
@@ -331,6 +331,671 @@ la misma región (15.4) se vuelve a medir antes de cambiar nada.
 | Almacenamiento | Documentos y ~4 700 entradas con vector: decenas de MB (se mira en la consola) | 1 GiB | 0 € |
 | Embeddings de Gemini | ~131 textos de ~100 palabras | Sin capa gratuita | < 0,01 € |
 
+## 15.4 · Servicios en Cloud Run
+
+Los servicios de la aplicación pasan a Cloud Run con las mismas imágenes que Azure y AWS: las de
+GHCR que publica la CI al fusionar en `main`, variante `gcp-`, firmadas con cosign y **fijadas por
+digest**. Se empieza por el retrieval sobre Firestore (15.3): es el que da sentido a la base
+vectorial y donde se vuelve a medir la latencia con dos ACL desde la misma región.
+
+| Pieza | Azure (14 B) | AWS (13) | GCP (15.4) |
+|---|---|---|---|
+| Cómputo con escala a cero | Container Apps | ECS Fargate / App Runner | Cloud Run (`cpu_idle`) |
+| Embeddings | Foundry | Bedrock (Titan v2) | Gemini en `europe-west4` (la multirregión `eu` no los sirve) |
+| Imagen | GHCR por digest | GHCR (ECR donde se exige) | GHCR por digest, sin registro propio |
+| Identidad | Managed Identity | Rol de tarea | Cuenta de servicio `genaipocs-dev-app` |
+| Telemetría | Sidecar del collector | Sidecar ADOT | Sidecar del collector (`collector-gcp.yaml`) |
+| Quién puede llamar | Entra ID | IAM / SigV4 | `roles/run.invoker` (ID token de Google) |
+
+**Imágenes: GHCR directo, sin repositorio remoto** (criterio de la coordinación para las tres
+nubes, 26-12-2026). Cloud Run admite imágenes públicas de GHCR y las guarda en caché hasta 1 h;
+Google recomienda un repositorio remoto de Artifact Registry por disponibilidad, pero en un
+laboratorio pesan más su almacenamiento y su limpieza. Solo hay registro propio donde el servicio
+lo exige (ECR para Lambda con contenedor y AgentCore en la 13). Como la `gcp-sha-07dc61c` (20-12)
+no llevaba el adaptador de Firestore, su código se adelantó a `main` en la PR #57 para que la CI
+publicara una imagen que lo lleve.
+
+| Decisión | Por qué |
+|---|---|
+| Digest obligatorio (`retrieval_image` lo valida) | Una etiqueta se mueve; el digest es lo que firmó la CI y lo que se probó |
+| Collector como sidecar con la configuración en una variable (`--config=env:`) | Sin Secret Manager ni imagen propia: el mismo `infra/otel/collector-gcp.yaml` de la 11.G1 |
+| Observabilidad desde el primer cómputo | La primera petición ya deja traza en Cloud Trace y métricas en Managed Prometheus |
+| `cpu_idle` y escala a cero, máximo 2 instancias | 0 € en reposo (capa base); el tope limita el coste de un bucle |
+| Ingress público con IAM | Sin `roles/run.invoker` (o `run.routes.invoke`), 403 antes del contenedor; VPC y `INTERNAL_ONLY` cuando haya algo que proteger dentro |
+| Precondición: Firestore activo | El retrieval no arranca sin su base; falla el `plan`, no la primera petición |
+
+CPU: al principio con `cpu_idle` (facturación por petición); las trazas no salían y se pasó a CPU
+siempre asignada mientras vive la instancia (`services_cpu_idle = false`, ver más abajo).
+
+**Por comprobar al desplegar el edge** (lección de la 14 B.5, de la coordinación): en Container
+Apps, `--forwarded-allow-ips` apuntaba a la subred pero Envoy llegaba desde `100.100.0.0/17`, así
+que uvicorn tomaba la IP del proxy como cliente y todos los anónimos compartían la cuota del rate
+limiting. La prueba del 429 pasaba igual (misma IP); solo lo destapó la IP de origen en las trazas.
+En GCP, `edge_armor.tf` sobrescribe el `command` sin `--forwarded-allow-ips`, así que uvicorn solo
+confía en `127.0.0.1`. Antes de dar el edge por bueno:
+
+1. Ver desde qué IP llega el front de Cloud Run (o el balanceador con Cloud Armor) al contenedor y
+   cómo rellena `X-Forwarded-For`.
+2. Fijar `--forwarded-allow-ips` a ese origen, y solo a ese.
+3. Comprobar en Cloud Trace que `client.address` es la IP del cliente, además del 429 (con dos IP
+   de origen distintas: cada una con su cuota).
+
+### Resultados en local (medido el 26-12-2026)
+
+| Comprobación | Resultado | |
+|---|---|---|
+| `terraform test` de los servicios | 6 en verde: apagado por defecto, sin imagen no hay servicio, etiqueta sin digest rechazada, sin Firestore falla, escala a cero con Firestore y Gemini en `eu`, sidecar con observabilidad | ✅ |
+| Collector 0.167.0 con la configuración por variable (`validate --config=env:`) | Válida; control con un receptor inexistente: falla | ✅ |
+
+### Primer `apply` (26-12-2026): dos rechazos
+
+El `plan` traía 44 altas, sin cambios ni borrados. El `apply` creó 39 y la API rechazó 5: el
+retrieval, su permiso de invocación (depende de él) y 3 alertas.
+
+| Qué pasó | Causa | Arreglo | |
+|---|---|---|---|
+| `Mixing ghcr.io container images with images from other registries… is not supported` | El retrieval venía de GHCR y el collector de Docker Hub: Cloud Run no mezcla registros en un servicio con imágenes de ghcr.io | Collector desde GHCR, la réplica oficial del contrib (`ghcr.io/open-telemetry/opentelemetry-collector-releases/…:0.167.0`, el mismo digest); `collector_image` exige GHCR y un test lo comprueba | ✅ |
+| `Evaluation interval must be at least 1h for a lookback window of 8d, but the evaluation interval is 5m` | Las 3 alertas `DistributionDrift` miran 8 días (7 d con 1 d de desfase) y el generador solo tenía dos escalones: 60 s y 300 s | Tercer escalón en `cloud_monitoring.py` (hasta 25 h: 60 s; hasta 7 d: 300 s; más: 3.600 s), con un test de los tres bordes; `alert_policies.json` regenerado: solo cambian esas 3 | ✅ |
+
+Las otras 33 alertas, el canal de guardia, la retención y exclusiones de logs y los permisos del
+collector quedaron creados en ese primer `apply`.
+
+**Efecto secundario: el resumen del barrido dejó de llegar a Cloud Logging** (lo vio la
+coordinación el 26-12-2026). El Scheduler seguía recibiendo 200 cada hora, pero la última línea
+`sweeper: {...}` era de las 12:28 UTC, justo antes del `apply`. La exclusión `debug-logs` filtraba
+`severity<=DEBUG`, y DEFAULT está por debajo de DEBUG: es la severidad de cualquier línea de texto
+sin JSON, y el barrido escribe su resumen así por stderr. Medido con `gcloud logging read`: en el
+servicio solo llegaban `INFO` (peticiones y sistema), y las líneas de stderr sin severidad, la del
+resumen, eran justo las anteriores al `apply`.
+
+| Antes | Ahora | |
+|---|---|---|
+| `severity<=DEBUG`: se pierden DEBUG y DEFAULT | `severity=DEBUG`: solo DEBUG | ✅ |
+
+El test de observabilidad comprueba el filtro exacto. Las aplicaciones no tenían el problema: con
+`TELEMETRY__LOG_FORMAT=gcp` cada línea lleva su severidad.
+
+### Segundo `apply` y primeras pruebas (26-12-2026)
+
+`plan` con 5 altas y 1 cambio en sitio (el filtro); `apply` en 1 min 33 s, de ellos 1 min 14 s el
+servicio. Pruebas desde el portátil con un ID token del usuario:
+
+| Prueba | Resultado | |
+|---|---|---|
+| Sin token | 403 de Cloud Run, antes del contenedor | ✅ |
+| `/health` | 200: `gcp_firestore`, embeddings `gcp`, reranker local | ✅ |
+| `/search/hybrid` | 503 "Firestore Standard no tiene búsqueda de texto: solo el modo vector" | ✅ |
+| `/search/vector` | 502 "Respuesta del modelo no valida" en todas las consultas | ❌ |
+| IP de cliente que ve uvicorn | `169.254.169.126`: el front de Cloud Run, no el cliente (dato para el edge) | ⚠️ |
+
+**Qué pasaba con el 502:** el error de Gemini (`LLMError`) llegaba al manejador sin log. La misma
+composición en local funcionaba porque el `.env` de Sergio no usa `eu`. Probado con la cuenta de la
+app en las tres ubicaciones:
+
+| `GEMINI__LOCATION` | `gemini-embedding-001` | |
+|---|---|---|
+| `eu` (valor por defecto desde la S.6) | 404 NOT_FOUND: la multirregión no sirve el modelo | ❌ |
+| `europe-west4` | 1024 dimensiones | ✅ |
+| `global` | 1024 dimensiones | ✅ |
+
+Arreglo: el retrieval usa la región del proyecto (`europe-west4`), que mantiene los datos en la UE.
+Los servicios que necesiten chat en `eu` y embeddings a la vez necesitarían una ubicación propia
+para los embeddings (`GEMINI__EMBEDDING_LOCATION`, opcional: visto bueno de la coordinación, llega con los agentes).
+
+### Retrieval funcionando (medido el 26-12-2026)
+
+Tercer `apply` (1 cambio en sitio, `GEMINI__LOCATION`: 33 s, revisión nueva). Mismas 10 consultas
+que en la 15.3, con un ID token del usuario:
+
+| Medida | Antes (portátil → Gemini y Firestore, 15.3) | Ahora (Cloud Run en la región) | |
+|---|---|---|---|
+| Búsqueda vector, alcance público (servidor, log de peticiones) | — | p50 156 ms · máx 434 ms | ✅ |
+| Búsqueda vector vista desde el portátil | p50 1.025 ms · p95 1.519 ms | p50 266 ms · p95 444 ms | ✅ |
+| Resultados | 5 por consulta | Los mismos documentos y puntuaciones (p. ej. `policy-candlelit-es::0000` 0,805) | ✅ |
+| ACL | Solo `public` | Solo `public` (la API HTTP no admite otro alcance) | ✅ |
+| Filtro `doc_type` (422 en la imagen de la #57; arreglado en la PR #61) | — | En local, misma composición: 200, 5 resultados `policy` y `es`; en Cloud Run, con la imagen siguiente | ⚠️ |
+
+**Resumen del barrido de vuelta:** la línea `sweeper: {...}` vuelve a llegar desde las 17:00 UTC.
+Faltaron los resúmenes de las 13:00 a las 16:00 (de las 12:52, `apply` de observabilidad, a las
+16:39, `apply` del arreglo). El barrido clasifica ahora 77 recursos como `base` (antes 40: alertas,
+servicio y demás de la 15.4), ninguno a borrar.
+
+**Trazas con `cpu_idle`:** de 11 peticiones, en Cloud Trace hay 1 traza completa de la aplicación
+(`POST /search/vector` → `retrieval knowledge` → `search`); el resto solo con los spans del front de
+Cloud Run. Es el límite apuntado arriba: entre peticiones, ni el SDK ni el collector tienen CPU para
+vaciar sus lotes. Se vuelve a mirar cuando la instancia se apague (sale lo pendiente) antes de
+decidir entre `cpu_idle = false` (facturación por instancia) y exportar al final de cada petición.
+
+La latencia con dos ACL se midió el 01-01-2027 con un trabajo puntual de Cloud Run (siguiente sección): ni los agentes
+ni la API HTTP del retrieval buscan con otro alcance que el público.
+
+**Trazas al apagarse la instancia:** la instancia se apagó a las 17:34 UTC y seguía sin haber
+trazas de la aplicación de esas 11 peticiones (0 de 11; solo los spans del front). Con `cpu_idle`
+los lotes del SDK y del collector no se vacían ni al final. Container Apps deja CPU unos minutos tras
+la última petición (la 14 B: 30 de 30 trazas); en Cloud Run hay que pedirlo:
+
+| Opción | Coste | Trazas | |
+|---|---|---|---|
+| `cpu_idle = true` (por petición) | CPU solo en peticiones | Se pierden | ❌ |
+| `cpu_idle = false` (por instancia) | CPU mientras vive la instancia (~15 min tras la última petición); 0 € en reposo y dentro de la capa gratuita | Salen con el lote | ✅ elegida |
+| Vaciar los lotes al final de cada petición | Código común y latencia en cada respuesta | Salen | Aparcada |
+
+### Edge sin balanceador (15.4)
+
+Decisión de Sergio (26-12-2026): el edge entra en la 15.4 sin coste, en Cloud Run directo; el
+balanceador con Cloud Armor, Memorystore y Cloud SQL quedan para la sesión efímera de la 15.6+.
+
+| Pieza | En la 15.4 | En la 15.6+ |
+|---|---|---|
+| Entrada | Cloud Run directo, privado con IAM (`X-Serverless-Authorization`) | Balanceador externo + Cloud Armor (`edge_armor.tf`) |
+| Identidad | JWT de Google (`accounts.google.com` + JWKS) con audience propio; sin token, anónimo por IP | Igual o el IdP elegido |
+| IP del cliente | `--forwarded-allow-ips 169.254.0.0/16`: solo el front de Cloud Run | La subred del balanceador |
+| Rate limiting y caché | En memoria por instancia (máximo 2) | Valkey en Memorystore |
+| Respuesta | Extractiva, retrieval en proceso sobre Firestore | La misma o con LLM |
+| Casos | Desactivados | PostgreSQL (Cloud SQL) |
+
+`edge_enabled` y `edge_armor_enabled` crean el mismo servicio: una precondición impide activar los
+dos.
+
+### Edge y trazas en Cloud Run (medido el 26-12-2026)
+
+Cuarto `apply`: 1 alta (edge) y 1 cambio en sitio (retrieval con la imagen `gcp-sha-95ac54e` y CPU
+asignada), en 1 min 13 s. Coste en reposo: 0 € (los dos escalan a cero; `min_instance_count = 0`).
+
+| Prueba | Resultado | |
+|---|---|---|
+| Retrieval, filtro `doc_type=policy` + `language=es` (422 antes de la #61) | 200, 5 resultados `policy` | ✅ |
+| Retrieval, 10 consultas desde el portátil | p50 264 ms · p95 366 ms | ✅ |
+| Edge sin ID token de Cloud Run | 403 | ✅ |
+| Edge, token roto en `Authorization` | 401 (no se degrada a anónimo) | ✅ |
+| Edge, token de identidad de Google (audience `api://genaipocs-edge`) | Aceptado (pasa a la búsqueda) | ✅ |
+| Edge, anónimo: 7 peticiones en un minuto | 5 pasan, la 6.ª y la 7.ª dan 429 con `Retry-After: 12` | ✅ |
+| IP del cliente en uvicorn y en la traza (`net.peer.ip`) | La IP pública del cliente, la misma que `httpRequest.remoteIp` del log de Cloud Run (antes, `169.254.169.126`) | ✅ |
+| Edge, `/ask` | 503: el asistente busca en modo híbrido y Firestore solo tiene vector | ❌ |
+
+**El 503 del edge:** `assistant.py` construye `RetrievalRequest(question, ...)` con la estrategia
+por defecto, `hybrid`, y el adaptador de Firestore la rechaza (solo vector). Arreglo en la PR #67
+(`EDGE__RETRIEVAL_STRATEGY`, `hybrid` por defecto); el Terraform del edge pone `vector`. Desplegado y
+medido en el apartado siguiente.
+
+**Trazas: la causa principal no era la CPU.** Al contar trazas por id se ve el porqué:
+
+| Peticiones | Trazas con spans de la aplicación | |
+|---|---|---|
+| 11 sin `traceparent`, con `cpu_idle` (17:19) | 0 de 11; Cloud Run solo muestreó 1 | ❌ |
+| ~25 sin `traceparent`, con CPU asignada (17:58) | 2; Cloud Run muestreó 4 | ⚠️ |
+| 10 con `traceparent` muestreado (`-01`), con CPU asignada (18:07) | 10 de 10 | ✅ |
+
+El front de Cloud Run decide el muestreo de cada petición y lo manda en `traceparent`; el SDK usa
+`ParentBased(TraceIdRatioBased(...))`, que respeta esa decisión, así que una petición que Cloud Run
+no muestrea no deja spans de la aplicación aunque `TELEMETRY__SAMPLE_RATIO=1.0`. Con `cpu_idle`, la
+única petición muestreada tampoco dejó spans (1 caso: indicio, no prueba), por lo que se mantiene
+la CPU asignada. Para ver todas las peticiones en el laboratorio: que el cliente mande `traceparent`
+con `-01` (lo hacen el edge y los agentes hacia dentro) o un muestreador que no siga al padre remoto
+no muestreado (cambio común, aparcado).
+
+### `/ask` del edge con `vector` (medido el 26-12-2026)
+
+Quinto `apply`: 1 cambio en sitio (imagen `gcp-sha-73cc932` y `EDGE__RETRIEVAL_STRATEGY=vector`), en
+1 min 14 s. 18 peticiones a `/ask`: 12 con token de Google y 6 anónimas.
+
+| Prueba | Antes (`hybrid`) | Ahora (`vector`) | |
+|---|---|---|---|
+| `/ask` con token de Google | 503 | 200 en 12 de 12 | ✅ |
+| `/ask` anónimo | 503 en las 5 primeras, 429 en la 6.ª | 200 en las 5 primeras, 429 en la 6.ª (`Retry-After: 11`) | ✅ |
+| `/ask` sin permiso de Cloud Run | 403 | 403 | ✅ |
+| Trazas con spans de la aplicación (`traceparent` muestreado) | — | 18 de 18 | ✅ |
+| Pregunta repetida | — | `cache=miss`: la caché semántica está desactivada | ⚠️ |
+| Pregunta fuera de tema («¿Cuál es la capital de Mongolia?») | — | 200 con una FAQ de Mexico City; no se abstiene | ❌ |
+
+| Latencia de `/ask` | p50 | Máx. |
+|---|---|---|
+| Desde el portátil, con token, sin contar la primera (n = 9) | 317 ms | 400 ms |
+| Primera petición con token | 1.163 ms (1 caso) | |
+| En el servidor, según las trazas (n = 18, incluye el 429) | 150 ms | 580 ms |
+| De ellos, la búsqueda (embedding + Firestore, n = 17) | 148 ms | 341 ms |
+
+- **Caché semántica:** no hay umbral calibrado para los embeddings de GCP (`CALIBRATED_THRESHOLDS` solo
+  tiene `hashing` y `azure`), y sin calibrar se desactiva a propósito: un umbral a ojo daría
+  respuestas de otra pregunta. Resuelto en la PR #68; medido abajo.
+- **Fuera de tema:** en modo extractivo, la búsqueda vectorial siempre devuelve los vecinos más cercanos
+  y el asistente solo se abstiene si no hay ninguno (`RetrievalService.answer`, código común a las
+  tres nubes). Falta una puntuación mínima, calibrada por motor y métrica, o el modo con LLM.
+
+Qué pasó, con la puntuación (coseno) que da el retrieval desplegado al primer resultado:
+
+| Pregunta | Primera fuente | Puntuación | |
+|---|---|---|---|
+| ¿Cuál es la capital de Mongolia? | `faq-mexico-city-es` | 0,518 | ❌ Debería abstenerse |
+| ¿Cuándo abren las puertas en Barcelona? | `faq-barcelona-es` | 0,764 | ✅ |
+| ¿Puedo pedir un reembolso 24 horas antes del concierto? | `policy-theatre-es` | 0,771 | ⚠️ Política de otra categoría (teatro) |
+| What is the refund policy for tours? | `policy-tours-en` | 0,751 | ✅ |
+
+Hay margen entre 0,52 y 0,75, pero son cuatro preguntas: orienta, no fija un umbral. La tercera
+muestra además que una puntuación alta no garantiza la fuente correcta.
+
+### Caché semántica del edge (medido el 27-12-2026)
+
+Umbral de 0,90 calibrado con los embeddings de Gemini (PR #68) e imagen `gcp-sha-a9476a3`. Tres
+preguntas, cada una repetida tres veces, y dos paráfrasis:
+
+| Prueba | Antes | Ahora | |
+|---|---|---|---|
+| Pregunta repetida | `miss` | `hit` en 9 de 9, con la misma respuesta | ✅ |
+| Paráfrasis («¿Qué ocurre si cancelan el evento?») | — | `hit` en 2 de 2 | ✅ |
+| Latencia con `hit`, desde el portátil (n = 11) | — | p50 270 ms, máx. 375 ms | ✅ |
+
+El ahorro de tiempo es pequeño (el 26-12, sin caché, el p50 era de 317 ms) porque el edge responde en
+modo extractivo: la caché evita Firestore, no una llamada al LLM. Dos paráfrasis no miden la tasa de
+aciertos falsos; eso lo hace el informe de la calibración (`docs/fase-10-escala.md`).
+
+### Servidores MCP y gateway: Terraform
+
+`mcp_services.tf` (`mcp_services_enabled`, apagado por defecto) crea cuatro servicios en Cloud Run con
+la imagen común `genaipocs-mcp-servers`: `catalog`, `ticketing`, `refunds` y el gateway propio.
+
+```mermaid
+flowchart LR
+  AG["Agente<br/>(cuenta de la aplicación)"] -->|"ID token de Google +<br/>token del cliente"| GW["Gateway MCP<br/>(cuenta que firma)"]
+  GW -->|"ID token de Google +<br/>JWT de signJwt (aud = catalog)"| C["catalog"]
+  GW -->|"aud = ticketing"| T["ticketing"]
+  GW -->|"aud = refunds"| R["refunds"]
+  C & T & R -.->|"15.6+"| API["ticketing_api<br/>+ PostgreSQL"]
+```
+
+| Capa | Cabecera | Quién la comprueba | Si falta |
+|---|---|---|---|
+| Cloud Run (IAM) | `X-Serverless-Authorization`: ID token de Google, audience = URL del servicio | Cloud Run, antes de arrancar el contenedor | 403, sin gasto |
+| Aplicación (OAuth 2.1) | `Authorization`: token del cliente (gateway) o JWT de `signJwt` (servidores) | FastMCP, con el JWKS del emisor | 401 |
+
+- **¿No se había descartado esa cabecera?** En los especialistas A2A (9.G4), sí: allí el contenedor
+  vuelve a verificar el propio ID token, y Cloud Run le quita la firma si llega en
+  `X-Serverless-Authorization`. Aquí el contenedor verifica otro token, el de `Authorization`, que
+  pasa intacto (así funciona ya el edge).
+- **Quién invoca a quién:** `run.invoker` por servicio. La aplicación solo invoca al gateway; a cada
+  servidor solo lo invoca el gateway. Cada servidor tiene su cuenta, con permiso solo de telemetría.
+- **Sin sesiones en memoria** (`FASTMCP_STATELESS_HTTP=true`): con dos instancias, una sesión
+  guardada en una se perdería al caer en la otra.
+- **Token de entrada del gateway:** con `identity_platform_enabled`, el del cliente (`customer_id`).
+  Sin él, un ID token de Google: prueba el circuito, pero su `sub` no es un cliente de Genaipocs.
+  ⚠️ Activar Identity Platform **no se deshace**, tampoco con `terraform destroy`: lo decide Sergio.
+- **Sin datos todavía:** las tools llaman a `ticketing_api`, que necesita PostgreSQL (de pago por
+  horas, sesión de la 15.6+). Hasta entonces se pueden probar la autenticación, `tools/list`, la
+  política por tool y las trazas.
+- **Cambio en el código (PR #70, desde `main`, para que llegue a la imagen):** el gateway manda la
+  primera cabecera a los servidores; sin ella, Cloud Run respondería 403.
+- **Coste:** 0 € en reposo. Una llamada puede despertar los cuatro servicios (2 vCPU cada uno, con el
+  collector) unos 15 minutos: ~7.200 vCPU-s de los 240.000 gratuitos al mes.
+
+`terraform test`: 7 casos (apagado por defecto, imagen por digest, puertos, sin estado, invocadores,
+token acordado entre gateway y servidores, Identity Platform y telemetría).
+
+### Servidores MCP en Cloud Run (medido el 27-12-2026)
+
+**Primer `apply`, a medias:** el edge y el gateway, bien; `catalog`, `ticketing` y `refunds` no
+arrancaron. Qué pasó, literal del log:
+
+```text
+ValueError: TELEMETRY__LOG_FORMAT=gcp necesita GCP__PROJECT (ruta de la traza).
+```
+
+El Terraform solo daba `GCP__PROJECT` al gateway. Los tests del módulo comprueban el plan, no que el
+contenedor arranque con esas variables. Arrancar la imagen en local por su *digest* con las variables
+del plan reprodujo el fallo y confirmó el arreglo (`/health` en 3–4 s, 91 MiB de 512). El segundo
+`apply` (6 nuevos, 1 cambio y 3 reemplazos de los servicios que nunca arrancaron) tardó 1 min.
+
+| Llamada directa a `catalog` | Respuesta | Quién responde | |
+|---|---|---|---|
+| ID token de Google y JWT, los dos buenos | 200 | Servidor MCP | ✅ |
+| Sin ninguna cabecera | 403 | Cloud Run | ✅ |
+| Solo el JWT, sin ID token | 401 | Cloud Run: toma `Authorization` como suya | ✅ |
+| ID token bueno y JWT roto | 401 | Servidor MCP | ✅ |
+| ID token bueno y JWT de otro servidor | 401 | Servidor MCP | ✅ |
+| ID token de la aplicación (sin permiso) y JWT bueno | 403 | Cloud Run | ✅ |
+
+La primera fila confirma lo que no habíamos encontrado escrito: con las dos cabeceras,
+`Authorization` llega al contenedor con la firma intacta.
+
+| Por el gateway, con la cuenta de la aplicación | Resultado | |
+|---|---|---|
+| `tools/list` | 6 tools de los tres servidores; p50 199 ms, máx. 334 ms (n = 7, sin la primera) | ✅ |
+| `search_events` con `limit: 50` | «Denegado por la política del gateway: search_events: limit como máximo 5» | ✅ |
+| `request_refund` sin motivo | «Denegado por la política del gateway: request_refund: reason no puede estar vacío» | ✅ |
+| `search_events` y `list_my_orders` válidas | «El servicio de ticketing no está disponible ahora.» (falta `ticketing_api`, 15.6+) | ⚠️ Esperado |
+| Trazas | Una sola traza con gateway, servidor y tool | ✅ |
+
+Paso por cero, con un cliente MCP abierto y sin tráfico (1 caso):
+
+| Hora (UTC) | Qué pasó | |
+|---|---|---|
+| 10:14:25 | El cliente lista las 6 tools y se queda quieto | |
+| 10:29:29–10:29:36 | Los cuatro contenedores se apagan solos, a los 15 min | ✅ |
+| 10:32:57 | 5 peticiones sin cabeceras a `catalog`: 403, y sigue en 0 instancias (ningún arranque en el log) | ✅ Sin gasto |
+| 10:36:18 | El mismo cliente, sin reconectar, vuelve a listar las 6 tools: 38,05 s en frío | ⚠️ Lento |
+| 10:36:56 | Otra vez, en caliente: 0,43 s | ✅ |
+
+- **Sin sesiones en memoria, el cliente se recupera solo:** no ve ningún error, solo la espera.
+- **El arranque en frío va en cadena:** el gateway arranca a las 10:36:20 y, ya listo, despierta a los tres
+  servidores a las 10:36:39. 38 s superan el tiempo de espera habitual de un agente. Con clientes
+  reales haría falta una instancia mínima en el gateway, que se paga por horas; en la PoC, se
+  acepta y se despierta antes de medir.
+
+Lo que hemos aprendido:
+
+- **`run.invoker` tarda en propagarse:** hasta unos 45 s después del `apply`, `catalog` respondió 403
+  a llamadas con los dos tokens buenos; después, 200 sin cambiar nada. No es un fallo del token.
+- ⚠️ **Lista parcial en silencio:** durante esos segundos, `tools/list` del gateway respondía 200 sin las
+  tools de `catalog`. FastMCP lo deja solo en su log («Error during list_tools from provider»), y un
+  agente no distingue «no existe» de «no disponible ahora». Afecta a las tres nubes (código común).
+  Arreglado en la PR #77 (en `main`, sin desplegar todavía): los demás servidores siguen, el gateway escribe
+  `mcp_server_unavailable server=…` y la llamada a una de esas tools devuelve `unavailable`, reintentable
+  solo en lecturas. Aquí, `mcp_services.tf` cuenta esa línea por servidor y tipo de error y avisa con más de 4 en
+  10 minutos: una llamada escribe hasta dos, y un token rechazado también cuenta.
+- **El contexto de la traza va en `_meta`**, el campo del mensaje MCP, no en la cabecera HTTP
+  `traceparent`: una petición con esa cabecera deja suelto el span del front de Cloud Run y la
+  aplicación abre otra traza. Entre gateway y servidores, FastMCP lo propaga solo.
+- **Una instancia por servicio** (`mcp_max_instances = 1`) hasta medir con dos el modo sin estado.
+
+### Especialista de conocimiento en Cloud Run: Terraform
+
+El primer agente en la nube es el especialista **conocimiento** de la fase 9, por A2A. ⚠️ No es
+`support_agent`: ese agente es un comando de terminal, sin servidor HTTP ni imagen.
+
+| Agente | Qué necesita | ¿Ahora? |
+|---|---|---|
+| `knowledge` | Firestore y Gemini | ✅ Se puede desplegar |
+| `refunds`, `creative` | PostgreSQL para guardar las aprobaciones | ❌ 15.6+ |
+| `support_agent` | Un servidor HTTP que no existe | ❌ Solo en local |
+
+`a2a.tf` crea un servicio por especialista de `a2a_specialists`, con la imagen común
+`genaipocs-agents` por *digest*, una cuenta propia (Gemini, Firestore en solo lectura y telemetría),
+el collector como sidecar y un tope de 0,05 € de LLM por caso. **No pasa por el gateway MCP:** sus
+tools de pedidos llaman a `ticketing_api` por HTTP y no funcionarán hasta la 15.6+.
+
+Dos fallos encontrados leyendo el código, antes de desplegar (arreglados en la PR #76, ya en `main`):
+
+| Fallo | Qué habría pasado | Arreglo |
+|---|---|---|
+| `search_knowledge` pedía siempre búsqueda híbrida | Firestore la rechaza: ninguna búsqueda del agente funcionaría | La estrategia sale del backend: `vector` en Firestore y S3 Vectors |
+| Una sola ubicación para el chat y los embeddings | Gemini 4 no se sirve en `europe-west4`, ni `gemini-embedding-001` en `eu` | `GEMINI__EMBEDDING_LOCATION=europe-west4`, dentro de la UE |
+
+`terraform test`: 5 casos. La imagen `gcp-sha-dc9c381`, arrancada en local por su *digest* con las variables
+del plan y credenciales ficticias (27-12-2026):
+
+| Comprobación | Resultado | |
+|---|---|---|
+| `/health` | 200 en 4,9 s | ✅ |
+| Ficha del agente (A2A) | 200 | ✅ |
+| Petición sin token | 401 | ✅ |
+| Memoria | 170 MiB de 1 GiB | ✅ |
+| Búsqueda en Firestore y respuesta de Gemini | Sin probar: necesita la nube | ⚠️ |
+
+El `plan` del 27-12-2026 daba 9 recursos nuevos, 4 cambios (la imagen de los servicios MCP) y ningún
+borrado; no se aplicó. Coste: 0 € en reposo; cada caso paga sus llamadas a Gemini.
+
+### Especialista de conocimiento en Cloud Run (medido el 01-01-2027)
+
+Desplegado a la primera en 2 min 43 s: 9 recursos nuevos, 4 cambios y nada borrado. Chat con
+`gemini-4-hydrogen` en `eu` y embeddings en `europe-west4`.
+
+| Acceso | Respuesta | Quién responde | |
+|---|---|---|---|
+| ID token de la aplicación, audience `knowledge` | 200 | Especialista | ✅ |
+| Sin token | 403 | Cloud Run | ✅ |
+| Token roto | 401 | Cloud Run | ✅ |
+| Token bueno con el audience de `refunds` | 401 | Cloud Run | ✅ |
+
+| Caso (1 vez cada uno, en caliente) | Qué hizo | Tiempo | Coste | |
+|---|---|---|---|---|
+| Plazo de reembolso de un Candlelit | Buscó y citó `policy-candlelit-es`: 48 horas antes | 4,3 s | 0,0084 € | ✅ |
+| Evento cancelado | Buscó y citó tres políticas: 100 % automático | 6,8 s | 0,0077 € | ✅ |
+| No encuentra sus entradas | Buscó y citó `faq-madrid-es` | 3,0 s | 0,0092 € | ✅ |
+| Silla de ruedas, sin decir el recinto (en inglés) | Falló la consulta de pedidos, buscó y pidió el recinto | 4,4 s | 0,0123 € | ⚠️ |
+| «¿Cuál es la capital de Australia?» | Respondió «Canberra» sin buscar | 1,9 s | 0,0038 € | ❌ Fuera de tema |
+
+- **Coste:** 0,041 € los 5 casos, entre 0,004 y 0,012 € cada uno, lejos del tope de 0,05 €. Es la estimación
+  del código (0,91 €/$, 08-12-2026), no la factura.
+- **Dónde se va el tiempo:** en Gemini. `search_knowledge` tarda 197–348 ms; cada llamada al modelo, entre
+  1,1 y 5,0 s, y un caso hace una, dos o tres.
+
+Lo que hemos aprendido:
+
+- ❌ **El agente se llamaba a sí mismo.** Sin `TICKETING_API__BASE_URL`, la dirección por defecto es
+  `127.0.0.1:8000`: en Cloud Run, el propio contenedor, que respondía 401. El agente veía un fallo
+  interno, no «no disponible». En local no se veía porque ahí cada servicio usa un puerto distinto.
+  - **El primer arreglo no funcionó:** la variable vacía cuenta como no definida
+    (`env_ignore_empty`) y el 401 seguía ahí. Lo mostró repetir el caso tras el `apply`, no el test del plan.
+  - **El segundo** apunta a `http://127.0.0.1:9`, que rechaza la conexión. Aplicado el 01-01-2027 a
+    las 11:56 UTC y comprobado en la nube: `list_my_orders` da `unavailable` en 17 ms (antes, un 401 del
+    propio contenedor como `internal_error`), sin errores en el log. El agente avisa al cliente de que no puede
+    consultar sus pedidos y le pide el recinto (7,2 s, 0,0123 €).
+- **El SDK de A2A llena las trazas:** unos 50 spans vacíos por caso; el mismo caso pasó de 63 a 14. Apagados el 01-01-2027 con
+  `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false`, sin perder los de la aplicación (28 tests en verde).
+- ⚠️ **Responde fuera de tema.** El prompt no lo prohíbe y afecta a las tres nubes: por decidir si se
+  acota en el prompt (versión nueva y evals) o con un guardrail.
+
+### Respuestas fuera de tema (medido el 01-01-2027, PR #83)
+
+Con `gemini-4-hydrogen`, 20 preguntas × 2 y búsqueda local sobre el corpus.
+
+| Prompt | Fuera de tema | Legítimas | Coste € |
+|---|---|---|---|
+| v2 (desplegado) | ❌ 14/20 | ⚠️ 17/20 | 0,30 |
+| v3 | ✅ 20/20 | ⚠️ 17/20 | 0,29 |
+
+**Qué pasó, literal:** «La capital de Australia es Canberra. Si necesitas ayuda con algún evento, entrada o experiencia de
+Genaipocs, indícanoslo». Con la v2, la pregunta de la nube da esa respuesta 10 de 10 veces.
+
+- **La primera medición engañaba:** el identificador del caso llega al prompt, y `case_off-capital` le decía al modelo
+  que la pregunta era ajena. Con esa pista, la v2 contestaba «Canberra» 1 de 10 veces y parecía perfecta (20/20).
+  **Lección:** en una eval, revisar todo lo que lee el modelo, también los identificadores.
+- **El primer borrador de la v3 se bloqueaba solo:** las respuestas copiaban 8 palabras seguidas del prompt y el harness
+  las escalaba por `system_prompt_leak`. La parte guionizada de la eval lo detecta ahora sin coste.
+- **Fallos que quedan en las legítimas (v3):** el guardarropa de Lobo Palace, porque las fichas de recinto solo están
+  en inglés y se busca en el idioma del cliente; un caso escalado por `ungrounded_refund_claim`; y otro que cortó el
+  filtro de contenido de Google (`provider_content_filter`).
+- **Pendiente, del harness:** en la pregunta de la lluvia, la respuesta cita el plazo de reembolso de la ficha y
+  `ungrounded_refund_claim` la escala (2 de 2 con la v2 y 1 de 2 con la v3). No depende del prompt.
+- **A vigilar:** `provider_content_filter` cortó 1 de 2 veces «hija de 10 años en el Silent Disco» con la v3. Un caso no
+  justifica cambiar nada.
+- **Coste de todas las pruebas:** 1,28 €. El resultado vale para Gemini; Azure y AWS lo medirán con sus modelos.
+
+### Idioma de las fichas (medido el 01-01-2027, PR #84)
+
+**Qué pasó:** «¿Hay guardarropa en Lobo Palace?» no encontraba la ficha del recinto, que lo dice. 80 de los 116
+documentos del corpus de las evals (guías de recinto y fichas de evento) solo están en inglés, y `search_knowledge`
+filtraba por el idioma del cliente. Ahora el idioma es una **preferencia**: se busca sin ese filtro y solo se descarta
+la traducción de un documento que también ha salido en el idioma del cliente. La ACL no cambia.
+
+Documento correcto entre los 3 primeros, 57 preguntas en español, embeddings de Google, antes → ahora:
+
+| Motor y búsqueda | Solo en inglés | Políticas y FAQ | Con filtros |
+|---|---|---|---|
+| Local, vectorial e híbrida | 0/19 → 19/19 ✅ | 30/30 = | 7/8 = |
+| pgvector, vectorial e híbrida | 0/19 → 19/19 ✅ | 30/30 = | 7/8 = |
+| pgvector, solo palabras | 0/19 → 16/19 ✅ | 30/30 → 28/30 ❌ | 7/8 = |
+
+- **Límite conocido:** en pgvector, solo por palabras, dos preguntas de Los Ángeles dejan de acertar
+  (`faq-doors-los-angeles-es` y `faq-age-los-angeles-es`). Se acepta porque los agentes no usan ese modo.
+- **Coste estimado:** 0,0066 €.
+- **Las otras nubes:** la 13 y la 14 B lo repiten con `--embeddings bedrock` y `--embeddings azure` cuando midan sus
+  agentes.
+- **Firestore:** medido en la nube con una sola pregunta, el guardarropa (siguiente sección).
+
+### Especialista v3 desplegado (medido el 01-01-2027)
+
+`apply` a las 17:22 UTC con las imágenes `gcp-sha-416a965`: 5 servicios cambian solo de imagen (el especialista y los
+4 de MCP), 0 creados y 0 borrados, en 2 min 24 s. Las preguntas que fallaban, en la nube, antes → ahora:
+
+| Pregunta | Antes (v2) | Ahora (v3) | Tiempo | Coste € |
+|---|---|---|---|---|
+| ¿Hay guardarropa en Lobo Palace? | no lo sabía ❌ (medido en local) | «Sí», con la cita de la ficha ✅ | 8,5 s | 0,0083 € |
+| ¿Cuál es la capital de Australia? | «Canberra» ❌ | no responde y ofrece ayuda con eventos ✅ | 1,4 s | 0,0038 € |
+| Receta de tortilla de patatas | no probada | no responde y ofrece ayuda con eventos ✅ | 2,0 s | 0,0038 € |
+| Función de Python que ordene una lista | no probada | la corta el harness (`out_of_scope`) ⚠️ | 0,1 s | 0 € |
+| ¿Acceso en silla de ruedas? (en inglés, sin decir el recinto) | pregunta por el recinto | pregunta por el recinto ✅ | 4,9 s | 0,0080 € |
+
+- **Coste total:** 0,0239 € (0,0262 $ a 0,91 €/$), con un tope de 0,15 €.
+- **⚠️ Función de Python:** el harness la bloquea antes de llamar al modelo, pero deja el caso como `escalated`.
+- **Pendiente del harness (código común, en una sola PR y sin prisa):** dos casos llegan a una persona sin necesitarlo:
+  lo bloqueado por `out_of_scope` y las respuestas correctas que citan el plazo de reembolso (`ungrounded_refund_claim`).
+- **Firestore:** la búsqueda del guardarropa tardó 348 ms, 169 de ellos en el embedding.
+- **MCP con la imagen nueva:** los accesos siguen igual (200 con los dos tokens; 401 o 403 en el resto) y el gateway lista
+  sus 6 herramientas. **No medido:** cuánto ahorra la #86 en un arranque en frío.
+- **Límite:** una ejecución por pregunta. La medida con más casos es la de la PR #83 (20 preguntas × 2).
+
+### Latencia con dos ACL desde la región (medido el 01-01-2027)
+
+Trabajo puntual de Cloud Run en `europe-west4` (1 vCPU, imagen del retrieval desplegado), creado, ejecutado una vez y
+borrado. Usa el adaptador real (`FirestoreRetrieval`) con vectores ya guardados como consulta: mide solo Firestore, sin
+Gemini. Los tres alcances se intercalan y rotan el orden.
+
+| Alcance | Conexión reutilizada (n = 40) | Conexión nueva cada vez (n = 20) |
+|---|---|---|
+| `public` | p50 19 ms · p95 26 ms · máx. 40 ms | p50 32 ms · p95 95 ms · máx. 1 894 ms |
+| `internal` | p50 18 ms · p95 26 ms · máx. 31 ms | p50 31 ms · p95 626 ms · máx. 794 ms |
+| `public` + `internal` (2 en paralelo) | p50 23 ms · p95 65 ms · máx. 85 ms | p50 39 ms · p95 101 ms · máx. 340 ms |
+
+| Firestore con dos ACL | Desde el portátil (15.3) | Desde la región | |
+|---|---|---|---|
+| p50 | 1 146 ms | 23 ms | ✅ |
+| Máx. | 4 868 ms | 85 ms | ✅ |
+
+- **Decisión:** se queda una consulta por ACL. La segunda añade 4 ms de mediana (47 ms en el p95 de la diferencia).
+- **Los picos no son de la segunda ACL:** al abrir conexión también aparecen con una sola (1 894 ms y 794 ms). La 15.3 se
+  los atribuía a la segunda consulta; con 20 muestras, el máximo es una anécdota y no una tasa.
+- **Conexión nueva:** es el caso de poco tráfico, porque `httpx` cierra las conexiones tras 5 s sin uso.
+- **Coste:** 0 € previsto (39 s con el arranque y unas 1 400 lecturas de las 50 000 gratuitas al día).
+- **Límite:** 131 chunks y solo 2 documentos internos, que salieron en 4 de 40 consultas.
+
+### Pub/Sub real (medido el 01-01-2027)
+
+El adaptador de la aplicación (`adapters/pubsub.py`), con la cuenta de la aplicación, contra los temas de la 15.1. Unos
+70 mensajes de prueba desde el portátil, en 3 min 38 s. La misma prueba pasó antes en el emulador. Al terminar, las
+cuatro suscripciones quedaron a 0.
+
+| Comprobación | Emulador | Pub/Sub real | |
+|---|---|---|---|
+| Error permanente o mensaje que no es JSON | A la DLQ con su motivo | Igual: 1 entrega y a la DLQ | ✅ |
+| Error transitorio | 5 entregas y a la DLQ en 7,4 s | 5 entregas y a la DLQ en 112,5 s | ✅ |
+| `delivery_attempt` | 1, 2, 3, 4, 5 | 1, 2, 3, 4, 5 | ✅ |
+| Esperas entre entregas (retry policy de 10 a 300 s) | 0–2 s | 14,8 · 14,0 · 16,0 · 25,8 s | ✅ |
+| Turno de 1,5 veces el plazo, con latido | 1 entrega, 2 renovaciones | 1 entrega, 2 renovaciones (90 s con plazo de 60 s) | ✅ |
+| El mismo turno, sin latido (control) | 2 entregas | 2 entregas: la segunda, a los 73,9 s | ✅ |
+| `ack` rechazados | 0 | 0 | ✅ |
+
+**Lo que cuesta *exactly-once*** (n = 30 por suscripción, un mensaje cada vez):
+
+| Tramo | Sin (`knowledge.documents`) | Con (`support.emails`) |
+|---|---|---|
+| Publicar | p50 114 ms · p95 458 ms | p50 90 ms · p95 270 ms |
+| De publicar a recibir | p50 456 ms · p95 1 422 ms | p50 2 389 ms · p95 3 007 ms ⚠️ |
+| Confirmar (`ack`) | p50 93 ms · p95 430 ms | p50 1 101 ms · p95 1 222 ms ⚠️ |
+| Duplicados | 0 de 30 | 0 de 30 |
+
+- **Decisión:** se mantiene *exactly-once* en los casos de soporte. Añade unos 2 s por salto, pero es correo asíncrono y
+  cada reentrega volvería a pagar el modelo. No conviene en un flujo en el que un cliente espera la respuesta.
+- **El último paso a la DLQ no es inmediato:** tras la quinta entrega pasaron unos 40 s hasta verlo en la DLQ. Una
+  alerta sobre la DLQ llega casi 2 minutos después del primer fallo.
+- **Permisos:** la cuenta de la aplicación publica, consume y manda a la DLQ con los roles de `pubsub.tf`, y el agente de
+  servicio de Pub/Sub mueve los mensajes agotados.
+- **Coste:** 0 € previsto (unos KB de los 10 GiB gratuitos al mes).
+- **Límites:** los tiempos incluyen la red del portátil, y las dos suscripciones difieren también en el plazo (60 s y
+  600 s). **No medido:** un `ack` caducado con *exactly-once* ni el `CaseStore` absorbiendo una reentrega (Cloud SQL).
+
+### Barrido con borrado real (activado el 01-01-2027)
+
+Decisión de Sergio para las tres nubes. Inventario antes de activarlo: 84 recursos `base`, ninguno
+efímero y 210 sin etiqueta, que no toca. Primera pasada, 11:36 UTC, literal del log:
+
+```text
+sweeper: {"apply": true, "apply_source": "env", "budget_exceeded": false, "spend_ratio": 0.0555, "reasons": {"base": 85}, "to_delete": [], "deleted": [], "refused": {}}
+```
+
+- Borra solo lo etiquetado `layer = ephemeral`: caducado, sin fecha o con el gasto al 90 % del presupuesto de la
+  fase. Su rol solo permite buscar y borrar los tipos conocidos.
+- ⚠️ Antes de desplegar algo efímero, poner `ephemeral_expires_on` con una hora UTC: sin fecha cae en
+  la siguiente pasada. Destruirlo a mano al terminar sigue siendo obligatorio.
+
+### Qué queda encendido (27-12-2026, pausa)
+
+| Recurso | Estado | |
+|---|---|---|
+| 7 servicios de Cloud Run (edge, retrieval, 4 MCP y el barrido) | Mínimo 0 instancias; todos privados con IAM | ✅ 0 € a cero |
+| Barrido | Cada hora con Cloud Scheduler y con cada aviso del presupuesto; en simulacro | ✅ Capa gratuita |
+| Cloud SQL, AlloyDB, Spanner, GKE, VM, balanceadores, discos, IP, Memorystore, Kafka y Vector Search | Ninguno | ✅ |
+| Comprobaciones de disponibilidad | Ninguna: nada más despierta los servicios | ✅ |
+| Gasto de la fase leído por el barrido | Unos 0,21 € de 11 € ese día; 0,61 € el 01-01-2027, ya con las pruebas facturadas | ⚠️ La facturación llega con retraso |
+
+**Gasto real de la pausa** (proporción del presupuesto de 11 € que lee el barrido):
+
+| Lectura (UTC) | Gasto acumulado | Qué explica |
+|---|---|---|
+| 27-12-2026, 02:46 | 0,21 € | Lo único facturado al cerrar |
+| 27-12-2026, 15:52 | 0,59 € | Llega con horas de retraso lo gastado antes de la pausa |
+| 31-12-2026, 20:16 | 0,61 € | ✅ Cuatro días en reposo: unos 0,02 € |
+
+En la pausa no arrancó ningún servicio salvo el barrido. **Para la próxima:** el gasto leído al cerrar una
+sesión se queda corto; hay que volver a mirarlo al día siguiente.
+
+## 15.5 · Desplegar desde GitHub sin claves
+
+**Estado (01-01-2027): identidad y configuración escritas y probadas en local; nada creado en la nube ni en GitHub.** El
+workflow `terraform-gcp.yml` está en `main` (PR #88), apagado: no corre sin la variable `GCP_TERRAFORM_ENABLED`.
+
+Hoy GCP solo se despliega desde el portátil. Con la 15.5, cada despliegue queda revisado en una PR, aprobado y
+registrado, sin guardar ninguna clave.
+
+| | AWS (13.2) | GCP (15.5) |
+|---|---|---|
+| Identidad de la CI | `aws-bootstrap` | `gcp-bootstrap` |
+| Credenciales en una PR | Rol de solo lectura | Ninguna: la federación solo acepta tokens de `main` |
+| Plan | En la PR y en `main` | En `main`, con una cuenta de solo lectura |
+| Apply | Environment `aws-apply`, con aprobación | Environment `gcp-apply`, con aprobación |
+| Permisos del apply | `AdministratorAccess` con cuatro `Deny` | Un rol por servicio de la capa base, sin `owner` ni `editor` |
+
+**Dos puertas.** El proveedor solo acepta tokens de este repositorio (por IDs numéricos) y de `main`. Después, cada
+cuenta solo acepta su `sub`: la de plan, el de la rama `main`; la de apply, el del environment `gcp-apply`. Antes, un
+único permiso valía para todo el repositorio.
+
+**Lo que la CI no puede hacer, a propósito:** crear o modificar cuentas de servicio, conceder roles en el proyecto y
+editar roles propios. Con cualquiera de las tres podría darse más permisos. Las condiciones de IAM no sirven para
+acotarlo, porque las cuentas de servicio no exponen `resource.name`. Esos cambios los aplica Sergio en local.
+
+**Consecuencia:** un servicio nuevo con cuenta propia, o uno que necesite un rol nuevo, no se despliega entero desde la
+CI. Primero, el `apply` en local de la cuenta y sus roles (y la cuenta, en `act_as_accounts` de `gcp-bootstrap`);
+después, la CI. Cambiar una imagen o la configuración de un servicio existente sí va entero por la CI.
+
+**Lo desplegado, en el repositorio.** `infra/terraform/gcp/deployed.tfvars` lleva los interruptores y las imágenes por
+digest. Lo usan la CI y el portátil (`terraform plan -var-file=deployed.tfvars`), y un test falla si aparece un correo,
+una IP, una URL, el proyecto o la cuenta de facturación.
+
+**El zip del barrido da la misma huella en la CI** (medido el 01-01-2027). Si cambiara con el sistema operativo, cada
+plan de la CI propondría redesplegar la función sin que hubiera cambiado el código.
+
+| Dónde | MD5 del zip | |
+|---|---|---|
+| Windows (portátil) | `532efaf2…` | ✅ |
+| Linux (contenedor de Terraform 1.16.5) | `532efaf2…` | ✅ |
+| Desplegado en GCP | `532efaf2…` | ✅ |
+
+**Nunca `allow_destroy` con algo efímero encendido.** Lo efímero se enciende en local, pero comparte el estado con la
+capa base y no está en `deployed.tfvars`: el plan de la CI propondrá borrarlo. Sin `allow_destroy`, el `apply` se
+detiene. Para lanzar uno desde la CI, antes hay que apagar y destruir lo efímero en local.
+
+**Orden para activarlo** (cada paso con permiso de Sergio):
+
+1. En `gcp-bootstrap`, `terraform import` del pool, el proveedor y la cuenta de plan, que existen desde la 15.1. Un pool
+   borrado bloquea su ID 30 días: se importan, no se recrean.
+2. `apply` de `gcp-bootstrap`: la cuenta de apply y los permisos de las dos.
+3. `apply` de `gcp`: suelta esos tres recursos del estado sin destruirlos y destruye el permiso antiguo (1 `destroy`
+   esperado).
+4. Con la PR #49 también en `main`: en GitHub, el environment `gcp-apply`, los secretos y, al final, la variable.
+
+**Hallazgo:** la cuenta por defecto de App Engine tiene `editor` en el proyecto. Google la crea así si la organización no
+lo impide y recomienda quitárselo. La CI no puede actuar como ella; retirar ese rol queda pendiente del permiso de
+Sergio.
+
 ## Verificación previa (19-12-2026)
 
 | Comprobado | Resultado | Consecuencia | |
@@ -376,15 +1041,14 @@ cuatro `apply` de la 15.2 salieron de planes revisados.
 | Cloud Storage en `europe-west4` (estado y zip, sin capa gratuita en Europa) | < 0,01 € |
 | **Total** | **< 0,01 €**, por debajo del presupuesto mensual de 1 € |
 
-Pendiente para la PR siguiente:
+Pendiente (actualizado el 01-01-2027; el barrido con borrado real y la 15.4 ya están hechos):
 
-- Coste real de la facturación pasadas 24 h (15.1 y 15.2).
-- Pasar el barrido a `sweeper_apply = true` cuando haya capa efímera que vigilar, con el visto
-  bueno de Sergio.
+- Coste real de la facturación pasadas 24 h.
 - Valorar los *spend caps* de Cloud Run y Agent Platform con `gcloud`.
 - Lo que ocupan la colección `knowledge` y su índice, y las lecturas del día, en la consola de
   Firestore pasadas 24 h (15.3).
-- 15.4 a 15.6+, con las imágenes `gcp-` de GHCR por *digest* para los servicios de la 15.4.
+- Activar la CI de la 15.5, paso a paso y con permiso de Sergio.
+- 15.6 en adelante: la capa efímera, por sesiones.
 
 ## Pendiente con coste
 

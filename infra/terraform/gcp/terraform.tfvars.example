@@ -37,10 +37,6 @@ sweeper_apply   = false
 # Quién puede suplantar la cuenta de servicio de la aplicación desde local.
 developer_members = ["user:tu-correo@example.com"]
 
-# Workload Identity Federation para GitHub Actions (gratis). Solo main obtiene credenciales.
-ci_federation_enabled = true
-ci_allowed_refs       = ["refs/heads/main"]
-
 # Colección de Agent Retrieval del carril B (3.G2). Efímera: true solo durante la sesión de
 # validación y false al terminar (borra la colección y sus datos).
 vector_search_enabled = false
@@ -72,9 +68,10 @@ agent_gateway_enabled = false
 agent_gateway_region  = "europe-west1"
 
 # Especialistas A2A en Cloud Run (9.G4): pago por petición y escala a cero. Necesitan la imagen
-# de services/orchestrator/Dockerfile en Artifact Registry (fase 15); output a2a_env.
+# común genaipocs-agents de GHCR, por digest (15.4); output a2a_env. Sin Cloud SQL, solo knowledge.
 a2a_enabled = false
-a2a_image   = "" # europe-west4-docker.pkg.dev/<proyecto>/agents/orchestrator:<tag>
+a2a_image   = "" # ghcr.io/sergiovelmay/genaipocs-agents@sha256:<digest>
+# a2a_specialists = ["knowledge"]
 
 # Espera humana con SLA en Workflows + Eventarc sobre case.outcomes (9.G5): pago por paso, ~0 $
 # en reposo. Al vencer el plazo, el dominio caduca la aprobación y escala el caso.
@@ -94,7 +91,7 @@ queue_worker_image    = "" # europe-west4-docker.pkg.dev/<proyecto>/agents/orche
 # Edge en Cloud Run tras un ALB externo con Cloud Armor (10.G4): coste fijo del balanceador.
 # Sin edge_domain, HTTP en el 80 solo para validar; output edge_url.
 edge_armor_enabled = false
-edge_image         = "" # europe-west4-docker.pkg.dev/<proyecto>/edge/edge-api:<tag>
+edge_image         = "" # ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:<digest> (también para edge_enabled, 15.4)
 edge_domain        = ""
 
 # Agente en Agent Runtime (7.G4). true = motor standalone con Sessions + Memory Bank (pago por
@@ -150,3 +147,15 @@ log_retention_days    = 30
 vector_db_enabled      = false
 vector_db_subscription = "STANDARD"
 vector_db_client_cidr  = "" # Tu IP pública /32
+
+# Servicios en Cloud Run (15.4): imágenes `gcp-` de GHCR fijadas por digest. Escala a cero (0 € en
+# reposo). El digest sale de la CI de main (publish-images) o de `docker buildx imagetools inspect`.
+# retrieval_enabled = true
+# retrieval_image   = "ghcr.io/sergiovelmay/genaipocs-retrieval@sha256:<digest>"
+# Edge sin balanceador (15.4): Cloud Run directo, privado con IAM. Con Cloud Armor, edge_armor_enabled.
+# edge_enabled = true
+# edge_image   = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:<digest>"
+# Servidores MCP y gateway propio (15.4), privados con IAM. Las tools necesitan ticketing_api (15.6+).
+# mcp_services_enabled = true
+# mcp_image            = "ghcr.io/sergiovelmay/genaipocs-mcp-servers@sha256:<digest>"
+# ticketing_api_url    = ""

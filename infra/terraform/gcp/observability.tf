@@ -29,8 +29,10 @@ locals {
       "httpRequest.requestUrl=~\"/(health|ready|ping)$\"",
     ])
     # Con TELEMETRY__LOG_LEVEL=DEBUG en una réplica para depurar, el volumen se multiplica: el
-    # detalle se mira en la traza, no en los logs.
-    debug-logs = "severity<=DEBUG"
+    # detalle se mira en la traza, no en los logs. Solo DEBUG, nunca `severity<=DEBUG`: DEFAULT
+    # está por debajo, y es la severidad de cualquier línea de texto sin JSON (stdout o stderr);
+    # así se perdía el resumen del barrido (15.4).
+    debug-logs = "severity=DEBUG"
   }
 }
 

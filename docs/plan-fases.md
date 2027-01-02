@@ -271,7 +271,8 @@ Decidido el 08-12-2026 en el checkpoint P→13. Sustituye al presupuesto anterio
   capa base, los presupuestos y el barrido de cada nube entraron en `main` (13.1–13.3 en la PR #40,
   14 B.1–14 B.4 en la #42, 15.1–15.2 en la #41) con todo lo de pago apagado y el `plan` sin
   cambios. Lo efímero sigue en una PR nueva desde la misma rama (#52 de la 13, #50 de la 14 B y #49
-  de la 15). El coste real de la capa base se confirma con dos o tres días de datos de facturación.
+  de la 15). En la 15, la #49 se cierra con la 15.3, la 15.4 y la parte local de la 15.5; activar la
+  CI y la 15.6 en adelante van en otra PR nueva. El coste real de la capa base se confirma con dos o tres días de datos de facturación.
 - **Política de limpieza con Terraform** para todo lo que no sea gratuito o no tenga coste 0. Se
   diseña y se prueba en la 14 A con la tabla de costes, y cada fase de despliegue la implementa
   en su primera subfase:

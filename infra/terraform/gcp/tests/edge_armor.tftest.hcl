@@ -30,6 +30,8 @@ mock_provider "google" {
 mock_provider "google-beta" {}
 
 variables {
+  # El edge sin balanceador (15.4) es el mismo servicio: el tfvars local puede tenerlo activo.
+  edge_enabled    = false
   project_id      = "genaipocs-test"
   billing_account = "000000-000000-000000"
   budget_email    = "alertas@genaipocs.example"
@@ -54,7 +56,7 @@ run "edge_behind_armor_over_http_without_domain" {
 
   variables {
     edge_armor_enabled = true
-    edge_image         = "europe-west4-docker.pkg.dev/genaipocs-test/edge/edge-api:test"
+    edge_image         = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   }
 
   assert {
@@ -108,7 +110,7 @@ run "https_with_a_domain" {
 
   variables {
     edge_armor_enabled = true
-    edge_image         = "europe-west4-docker.pkg.dev/genaipocs-test/edge/edge-api:test"
+    edge_image         = "ghcr.io/sergiovelmay/genaipocs-edge-api@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     edge_domain        = "edge.genaipocs.example"
   }
 

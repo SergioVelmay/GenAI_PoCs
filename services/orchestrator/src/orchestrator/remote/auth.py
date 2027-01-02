@@ -12,6 +12,11 @@
 - **AWS (13.7, `A2A__IDENTITY=aws`)**: JWT de STS (`GetWebIdentityToken`) del rol de la tarea del
   orquestador, con un `aud` por especialista. El emisor es de toda la cuenta y tampoco hay `scope`:
   autoriza la lista, con el ARN del rol (`sub`).
+- **Azure (14 B, `A2A__IDENTITY=azure`)**: token de aplicación (v1) de Entra ID de la identidad
+  gestionada del orquestador, con un `aud` por especialista (una App Registration cada uno). El
+  permiso es un *app role* (claim `roles`) y el llamante, el `oid` de la identidad. Se exigen los
+  dos: Entra da token a cualquier aplicación del tenant aunque no tenga el rol asignado. Un token
+  delegado (con `scp`, en nombre de un usuario) no entra.
 - Solo se aceptan llamantes de una lista: el traspaso trae el `customer_id` y únicamente el
   orquestador puede afirmarlo. Si el flujo naciera de un cliente autenticado, se pasaría un
   token OBO y se exigiría `sub == envelope.customer_id`.
@@ -22,7 +27,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,7 +37,13 @@ from fastmcp.server.auth.providers.jwt import JWTVerifier
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from genaipocs_core.adapters.id_token_source import TokenSource
-from genaipocs_core.config import STS_ISSUER_SUFFIX, A2ASettings, is_role_arn
+from genaipocs_core.config import (
+    STS_ISSUER_SUFFIX,
+    A2ASettings,
+    is_entra_issuer,
+    is_object_id,
+    is_role_arn,
+)
 from genaipocs_mcp.auth import DevTokenIssuer, StrictJWTVerifier
 from genaipocs_mcp.aws import StsJWTVerifier
 
@@ -47,10 +58,22 @@ class CallerPolicy:
     """Quién puede llamar al especialista, una vez el token es válido (firma, `iss`, `aud`)."""
 
     allowed: frozenset[str]
-    # Claim con la identidad del llamante: `sub` (JWT de servicio) o `email` (ID token de Google).
+    # Claim con la identidad del llamante: `sub` (JWT de servicio), `email` (ID token de Google) u
+    # `oid` (Entra ID).
     claim: str = "sub"
     # Scope exigido; None = el emisor no emite scopes (Google): autoriza la lista y el IAM.
     scope: str | None = "cases:handle"
+    # App role exigido (claim `roles` de Entra ID). Solo tokens de aplicación: los delegados, los
+    # que llevan `scp`, actúan en nombre de un usuario y no entran aunque traigan el rol.
+    role: str | None = None
+
+    def permits(self, claims: dict[str, Any], scopes: Sequence[str]) -> bool:
+        """El token trae el permiso; quién lo trae lo decide la lista."""
+        if self.role is not None:
+            roles = claims.get("roles")
+            if "scp" in claims or not isinstance(roles, list) or self.role not in roles:
+                return False
+        return self.scope is None or self.scope in scopes
 
     def caller(self, claims: dict[str, Any]) -> str | None:
         caller = claims.get(self.claim)
@@ -73,6 +96,12 @@ def caller_policy(settings: A2ASettings) -> CallerPolicy:
         if not allowed or not all(is_role_arn(caller) for caller in allowed):
             raise ValueError("Con A2A__IDENTITY=aws, A2A__ALLOWED_CALLERS son ARN de roles de IAM.")
         return CallerPolicy(allowed, scope=None)
+    if settings.identity == "azure":
+        if not allowed or not all(is_object_id(caller) for caller in allowed):
+            raise ValueError(
+                "Con A2A__IDENTITY=azure, A2A__ALLOWED_CALLERS son object ID de identidades."
+            )
+        return CallerPolicy(allowed, claim="oid", scope=None, role=settings.scope)
     return CallerPolicy(allowed, scope=settings.scope)
 
 
@@ -88,6 +117,13 @@ def build_verifier(settings: A2ASettings, specialist: str) -> JWTVerifier:
         settings.issuer.endswith(STS_ISSUER_SUFFIX) and settings.jwks_uri
     ):
         raise ValueError("Con A2A__IDENTITY=aws, A2A__ISSUER y A2A__JWKS_URI son los de STS.")
+    if settings.identity == "azure" and not (
+        is_entra_issuer(settings.issuer) and settings.jwks_uri
+    ):
+        raise ValueError(
+            "Con A2A__IDENTITY=azure, A2A__ISSUER (https://sts.windows.net/<tenant>/) y "
+            "A2A__JWKS_URI son los del tenant."
+        )
     verifier_type = StsJWTVerifier if settings.identity == "aws" else StrictJWTVerifier
     if bool(settings.jwks_uri) == bool(settings.public_key_file):
         raise ValueError("Configura A2A__JWKS_URI (nube) o A2A__PUBLIC_KEY_FILE (local), no ambos.")
@@ -127,7 +163,7 @@ class BearerAuthMiddleware:
             return
         policy = self._policy
         caller = policy.caller(access.claims)
-        if (policy.scope and policy.scope not in access.scopes) or caller not in policy.allowed:
+        if not policy.permits(access.claims, access.scopes) or caller not in policy.allowed:
             await _deny(send, 403, "insufficient_scope")
             return
         scope.setdefault("state", {})["caller"] = caller
