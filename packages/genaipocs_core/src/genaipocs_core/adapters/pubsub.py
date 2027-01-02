@@ -61,6 +61,7 @@ from google.pubsub_v1.types import (
 )
 
 from genaipocs_core.adapters.gcp_auth import gcp_credentials
+from genaipocs_core.adapters.listeners import Listeners, isolated
 from genaipocs_core.application.telemetry import metrics
 from genaipocs_core.config import GcpSettings, PubSubSettings
 from genaipocs_core.ports import Message, MessageHandler, PermanentMessageError
@@ -131,7 +132,7 @@ class PubSubMessageBus:
         self._sleep = sleep
         self._clock = clock
         self._declared: set[str] = set()
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._listeners = Listeners()
         # `ack`/`nack` que Pub/Sub no aceptó: el mensaje puede volver a entregarse.
         self.ack_failures = 0
         # Renovaciones del plazo hechas y rechazadas (latido, 10.G1).
@@ -215,16 +216,15 @@ class PubSubMessageBus:
         config = await self._subscriber.get_subscription(subscription=subscription)
         dead_letter_topic = _dead_letter_topic(subscription, config)
         ack_deadline_s = config.ack_deadline_seconds or DEFAULT_ACK_DEADLINE_S
-        task = asyncio.create_task(
-            self._poll(topic, subscription, dead_letter_topic, handler, ack_deadline_s)
+        self._listeners.start(
+            topic, self._poll(topic, subscription, dead_letter_topic, handler, ack_deadline_s)
         )
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+
+    async def watch(self) -> None:
+        await self._listeners.watch()
 
     async def close(self) -> None:
-        for task in self._tasks:
-            task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self._listeners.close()
         # El transporte generado no anota `close`.
         await self._publisher.transport.close()  # type: ignore[no-untyped-call]
         await self._subscriber.transport.close()  # type: ignore[no-untyped-call]
@@ -249,13 +249,17 @@ class PubSubMessageBus:
                 continue
             await asyncio.gather(
                 *(
-                    self._handle(
+                    isolated(
                         topic,
-                        subscription,
-                        dead_letter_topic,
-                        raw,
-                        handler,
-                        ack_deadline_s=ack_deadline_s,
+                        raw.message.message_id,
+                        self._handle(
+                            topic,
+                            subscription,
+                            dead_letter_topic,
+                            raw,
+                            handler,
+                            ack_deadline_s=ack_deadline_s,
+                        ),
                     )
                     for raw in response.received_messages
                 )

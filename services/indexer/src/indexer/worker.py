@@ -37,7 +37,8 @@ async def run() -> None:
             config.engine,
             config.prefetch,
         )
-        await asyncio.Event().wait()
+        # Si la escucha muere, el proceso termina con error y la plataforma lo reinicia.
+        await bus.watch()
 
 
 def main() -> None:

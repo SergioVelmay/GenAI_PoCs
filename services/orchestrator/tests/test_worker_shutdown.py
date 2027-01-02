@@ -1,4 +1,5 @@
-"""El worker se para con SIGTERM: cierra la cola, para el relay y deja vaciar la telemetría."""
+"""El worker se para con SIGTERM o si muere una escucha: cierra la cola, para el relay y deja vaciar
+la telemetría."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 
 from genaipocs_core.adapters.memory import InMemoryMessageBus, InMemoryOutbox
+from genaipocs_core.ports import ListenerStoppedError
 from orchestrator import worker
 
 
@@ -104,6 +106,78 @@ async def test_the_deadline_covers_the_whole_close_not_only_its_first_step(
 
     assert loop.time() - begin < 1
     assert closed == ["outbox"]
+
+
+@pytest.fixture
+def bus(
+    started: tuple[asyncio.Event, list[str], dict[str, float]], monkeypatch: pytest.MonkeyPatch
+) -> InMemoryMessageBus:
+    """El bus del worker, a mano para simular que muere una de sus escuchas."""
+    _, closed, delays = started
+    memory = InMemoryMessageBus()
+
+    @asynccontextmanager
+    async def opened(*_: Any, **__: Any) -> AsyncIterator[InMemoryMessageBus]:
+        yield memory
+        await asyncio.sleep(delays.get("bus", 0))
+        closed.append("bus")
+
+    monkeypatch.setattr(worker, "open_message_bus", opened)
+    return memory
+
+
+async def test_a_dead_listener_closes_everything_and_fails(
+    started: tuple[asyncio.Event, list[str], dict[str, float]], bus: InMemoryMessageBus
+) -> None:
+    _, closed, _ = started
+    bus.listeners.fail("support.emails", PermissionError("sin permiso sobre la cola"))
+
+    async with asyncio.timeout(5):
+        with pytest.raises(ListenerStoppedError, match=r"support\.emails"):
+            await worker.run(["triage", "relay"])
+
+    assert closed == ["outbox", "bus", "deps"]
+
+
+async def test_a_dead_listener_fails_even_if_the_close_hangs(
+    started: tuple[asyncio.Event, list[str], dict[str, float]],
+    bus: InMemoryMessageBus,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started[2]["bus"] = 60
+    monkeypatch.setattr(worker, "SHUTDOWN_SECONDS", 0.05)
+    bus.listeners.fail("support.emails", None)
+
+    async with asyncio.timeout(5):
+        with pytest.raises(ListenerStoppedError):
+            await worker.run(["triage"])
+
+
+async def test_with_both_at_once_sigterm_wins(
+    started: tuple[asyncio.Event, list[str], dict[str, float]], bus: InMemoryMessageBus
+) -> None:
+    started[0].set()
+    bus.listeners.fail("support.emails", None)
+
+    async with asyncio.timeout(5):
+        await worker.run(["triage"])
+
+
+def test_the_process_ends_with_an_error_after_flushing_the_telemetry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flushed = list[bool]()
+
+    async def run(_: list[str]) -> None:
+        raise ListenerStoppedError("support.emails")
+
+    monkeypatch.setattr("sys.argv", ["worker", "triage"])
+    monkeypatch.setattr(worker, "run", run)
+    monkeypatch.setattr(worker, "shutdown_telemetry", lambda: flushed.append(True))
+
+    with pytest.raises(ListenerStoppedError):  # Sin capturar, Python sale con código 1.
+        worker.main()
+    assert flushed
 
 
 def test_the_telemetry_is_flushed_before_waiting_for_what_is_left(

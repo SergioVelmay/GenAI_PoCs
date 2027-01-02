@@ -27,6 +27,7 @@ from genaipocs_core.application.orchestration import SpecialistAgent, TriageAgen
 from genaipocs_core.application.outbox import OutboxRelay
 from genaipocs_core.config import get_settings
 from genaipocs_core.domain import Specialist
+from genaipocs_core.ports import MessageBusPort
 from orchestrator.async_flow import CaseReviewService, subscribe_workers
 from orchestrator.bootstrap import open_outbox, open_remote_specialists, open_specialist_deps
 from orchestrator.settings import OrchestratorSettings
@@ -49,6 +50,20 @@ def stop_on_sigterm(loop: asyncio.AbstractEventLoop) -> asyncio.Event:
     with contextlib.suppress(NotImplementedError):  # Windows: se para con Ctrl+C.
         loop.add_signal_handler(signal.SIGTERM, stop.set)
     return stop
+
+
+async def until_stopped(terminated: asyncio.Event, bus: MessageBusPort) -> BaseException | None:
+    """Espera a lo primero que ocurra: SIGTERM (`None`) o una escucha muerta (su error)."""
+    signalled = asyncio.create_task(terminated.wait())
+    listening = asyncio.create_task(bus.watch())
+    waiting = {signalled, listening}
+    try:
+        done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in waiting:
+            task.cancel()
+    # Con las dos a la vez manda SIGTERM: la réplica se iba a parar igualmente.
+    return None if signalled in done else listening.exception()
 
 
 async def run(roles: list[str]) -> None:
@@ -106,16 +121,25 @@ async def run(roles: list[str]) -> None:
             stack.callback(stop.set)
             logger.info("Relay del outbox activo (lotes de %d).", config.relay_batch_size)
         logger.info("Ctrl+C para parar.")
-        await terminated.wait()
-        logger.info("SIGTERM: se cierran las colas; lo que quede a medias vuelve a la cola.")
+        failure = await until_stopped(terminated, bus)
+        logger.log(
+            logging.ERROR if failure else logging.INFO,
+            "%s: se cierran las colas; lo que quede a medias vuelve a la cola.",
+            failure or "SIGTERM",
+        )
         # `asyncio.wait` no espera al vencer. `wait_for` cancelaría el primer cierre y esperaría a
         # los demás sin plazo: la pila captura la cancelación y sigue cerrando.
         closing = asyncio.create_task(stack.pop_all().aclose())
         done, _ = await asyncio.wait({closing}, timeout=SHUTDOWN_SECONDS)
         if not done:
             logger.warning("El cierre pasa de %.0f s: se deja a medias.", SHUTDOWN_SECONDS)
-            return
-        closing.result()  # Un fallo al cerrar no se calla.
+        elif (error := closing.exception()) is not None:
+            if failure is None:
+                raise error  # Un fallo al cerrar no se calla.
+            logger.error("Además, el cierre ha fallado: %r", error)
+        if failure is not None:
+            # Salida distinta de 0: la plataforma reinicia el contenedor.
+            raise failure
 
 
 def main() -> None:

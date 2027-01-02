@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import boto3
 
+from genaipocs_core.adapters.listeners import Listeners, isolated
 from genaipocs_core.config import SqsSettings
 from genaipocs_core.ports import Message, MessageHandler, PermanentMessageError
 from genaipocs_core.ports.messaging import PROPAGATED_HEADERS, propagated_headers
@@ -56,7 +57,7 @@ class SqsMessageBus:
         self._batch_size = min(batch_size, 10)  # Límite de ReceiveMessage.
         self._retry_delay_s = retry_delay_s
         self._urls: dict[str, str] = {}
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._listeners = Listeners()
 
     @classmethod
     def from_settings(
@@ -114,14 +115,13 @@ class SqsMessageBus:
     async def subscribe(self, topic: str, handler: MessageHandler) -> None:
         url = await self._queue_url(queue_name(topic))
         dlq_url = await self._dead_letter_url(url)
-        task = asyncio.create_task(self._poll(topic, url, dlq_url, handler))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._listeners.start(topic, self._poll(topic, url, dlq_url, handler))
+
+    async def watch(self) -> None:
+        await self._listeners.watch()
 
     async def close(self) -> None:
-        for task in self._tasks:
-            task.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self._listeners.close()
 
     async def _poll(self, topic: str, url: str, dlq_url: str, handler: MessageHandler) -> None:
         while True:
@@ -134,7 +134,14 @@ class SqsMessageBus:
                 MessageAttributeNames=["All"],
             )
             batch = response.get("Messages", [])
-            await asyncio.gather(*(self._handle(topic, url, dlq_url, m, handler) for m in batch))
+            await asyncio.gather(
+                *(
+                    isolated(
+                        topic, m.get("MessageId"), self._handle(topic, url, dlq_url, m, handler)
+                    )
+                    for m in batch
+                )
+            )
 
     async def _handle(
         self,

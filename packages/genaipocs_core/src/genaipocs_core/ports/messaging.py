@@ -43,6 +43,14 @@ class PermanentMessageError(Exception):
     """
 
 
+class ListenerStoppedError(RuntimeError):
+    """La escucha de un topic ha muerto: el proceso ya no consume y tiene que terminar."""
+
+    def __init__(self, topic: str) -> None:
+        super().__init__(f"La escucha de {topic} se ha parado.")
+        self.topic = topic
+
+
 type MessageHandler = Callable[[Message], Awaitable[None]]
 
 
@@ -58,5 +66,13 @@ class MessageBusPort(Protocol):
     ) -> Message: ...
 
     async def subscribe(self, topic: str, handler: MessageHandler) -> None: ...
+
+    async def watch(self) -> None:
+        """Espera mientras las escuchas estén vivas; si una muere, lanza `ListenerStoppedError`.
+
+        Un worker espera aquí: sin esto seguiría en marcha sin consumir. Cerrar el bus no es un
+        fallo: quien espera se cancela.
+        """
+        ...
 
     async def close(self) -> None: ...

@@ -31,6 +31,7 @@ from genaipocs_core.ports.llm import (
     ToolSpec,
 )
 from genaipocs_core.ports.messaging import (
+    ListenerStoppedError,
     Message,
     MessageBusPort,
     MessageHandler,
@@ -92,6 +93,7 @@ __all__ = [
     "LLMTracer",
     "LLMTransientError",
     "LedgerEntry",
+    "ListenerStoppedError",
     "Message",
     "MessageBusPort",
     "MessageHandler",
