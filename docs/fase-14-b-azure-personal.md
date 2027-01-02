@@ -16,6 +16,7 @@ alcance del [checkpoint S→13](fase-13-s-checkpoint.md). Rama `fase/14-b`, en s
 | 14 B.8a | `0aba9be`, `3ba7397` y `ce68b44` | Retrieval contra PostgreSQL (DiskANN) y AI Search por private endpoints, con el golden contra lo desplegado |
 | 14 B.8b | `e0edf66`, `d4c5a0a` y `60cacea` | `ticketing_api`, servidores MCP y gateway con OBO sin secreto; primera llamada de 121,5 s y error a 7,7 s |
 | 14 B.6b | `82beb5c` | Agentes con colas y A2A, solo código: workers con KEDA, tres especialistas internos con Entra ID y permisos por papel. Sin desplegar |
+| 14 B.6c | En curso | Paso 1, sin coste: identidad del orquestador y su rol `cases:handle` en Entra ID. Falta desplegar y medir los agentes |
 
 ## Parte sin coste (PR #42)
 
@@ -496,6 +497,12 @@ rechaza el servidor de PostgreSQL, no el código.
 `infra/terraform/azure-identity/a2a.tf`): una audiencia por especialista, el app role
 `cases:handle`, que solo admite aplicaciones, y el object ID del orquestador en la lista. Sin el rol,
 Entra no emite ni el token.
+
+⚠️ **Límite del relay con cero réplicas:** si el edge diera de alta los casos, su primer evento quedaría
+en el outbox con `ca-triage` apagado: nadie lo publicaría en `support.emails` y KEDA no tendría mensaje
+que lo despertase. Hoy no ocurre, porque en Azure el edge tiene `EDGE__CASES_BACKEND=disabled` y los
+casos entran directamente por la cola. Antes de activarlo hace falta un relay que no dependa de esa
+cola, como la tarea propia que prepara la fase 13.
 
 **Orden del despliegue:** 1) identidad del orquestador (`a2a_identity_enabled`, 0 €); 2) app role en
 `azure-identity`, **antes del primer token**: Azure guarda en caché los de las identidades
@@ -1045,6 +1052,28 @@ Cost Management, suscripción personal, del 19 al 31-12-2026, en euros (moneda d
 La capa base sale a unos 0,12 € al mes, frente al tope de 1 €. PostgreSQL B1ms, Container Apps y el
 balanceador no aparecen en el gasto: lo más probable es que entren en capas gratuitas, pero no está
 comprobado, así que los `plan` los siguen contando a precio de tarifa.
+
+### 14 B.6c, paso 1: identidad del orquestador y su rol en Entra ID (medido el 02-01-2027)
+
+Sin coste y en la capa base: se queda creada entre sesiones.
+
+| Paso | Recursos | Duración | |
+|---|---|---|---|
+| `apply` de `azure` (`a2a_identity_enabled`) | 1 creado: la identidad asignada por el usuario; 2 cambios en sitio, los ya conocidos | 66 s | ✅ |
+| `apply` de `azure-identity` | 9 creados: 3 aplicaciones, 3 *service principals* y 3 asignaciones de `cases:handle` | 13 s | ✅ |
+
+Comprobado en Microsoft Graph, igual en los tres especialistas:
+
+| Comprobación | Resultado | |
+|---|---|---|
+| Contraseñas y certificados de la aplicación | 0 y 0 | ✅ |
+| Asignación obligatoria (`appRoleAssignmentRequired`) | `true` | ✅ |
+| Quién tiene el rol | 1 *service principal*: el del orquestador | ✅ |
+| Token pedido por un usuario con la CLI de Azure | `AADSTS65001`: no se emite | ⚠️ |
+
+⚠️ **Límite de la última fila:** Entra lo corta por falta de consentimiento de la CLI, antes de mirar
+el rol. El rechazo por no tener el rol hay que medirlo con otra identidad gestionada, al desplegar
+los agentes.
 
 ## 3. Comparativa Azure ↔ AWS ↔ GCP ↔ framework
 
