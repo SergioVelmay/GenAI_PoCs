@@ -43,8 +43,8 @@ resource "azurerm_postgresql_flexible_server" "vector_db" {
     ignore_changes = [zone]
 
     precondition {
-      condition     = can(cidrhost(var.vector_db_client_cidr, 0)) && var.vector_db_client_cidr != "0.0.0.0/0"
-      error_message = "vector_db_client_cidr debe ser tu IP pública con máscara (p. ej. 203.0.113.7/32), nunca 0.0.0.0/0."
+      condition     = length(local.vector_db_cidrs) > 0 && alltrue([for cidr in values(local.vector_db_cidrs) : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+      error_message = "client_cidrs o vector_db_client_cidr debe tener tu IP pública con máscara (p. ej. 203.0.113.7/32), nunca 0.0.0.0/0."
     }
 
     precondition {
@@ -69,6 +69,10 @@ resource "azurerm_postgresql_flexible_server_configuration" "extensions" {
   name      = "azure.extensions"
   server_id = azurerm_postgresql_flexible_server.vector_db[0].id
   value     = "VECTOR,PG_DISKANN"
+
+  # De una en una: administrador → base de datos → extensiones → reglas → private endpoint. En
+  # paralelo, Azure rechazó una regla con `ServerIsBusy` y el `apply` acabó en error (01-01-2027).
+  depends_on = [azurerm_postgresql_flexible_server_database.genaipocs]
 }
 
 resource "azurerm_postgresql_flexible_server_database" "genaipocs" {
@@ -84,11 +88,14 @@ resource "azurerm_postgresql_flexible_server_database" "genaipocs" {
   depends_on = [azurerm_postgresql_flexible_server_active_directory_administrator.me]
 }
 
-# La regla de firewall es un rango, no un CIDR: primera y última dirección.
+# 14 B.8a: las otras redes de quien despliega (casa y móvil).
+# Una regla por red, con su nombre (casa, movil). Es un rango, no un CIDR: primera y última dirección.
 resource "azurerm_postgresql_flexible_server_firewall_rule" "client" {
-  count            = local.vector_db
-  name             = "client"
+  for_each         = local.vector_db == 1 ? local.vector_db_cidrs : {}
+  name             = each.key
   server_id        = azurerm_postgresql_flexible_server.vector_db[0].id
-  start_ip_address = cidrhost(var.vector_db_client_cidr, 0)
-  end_ip_address   = cidrhost(var.vector_db_client_cidr, -1)
+  start_ip_address = cidrhost(each.value, 0)
+  end_ip_address   = cidrhost(each.value, -1)
+
+  depends_on = [azurerm_postgresql_flexible_server_configuration.extensions]
 }

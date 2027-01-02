@@ -23,6 +23,13 @@ locals {
   # Tokens v1: `aud` es el App ID URI (lo que espera `MCP__AUDIENCE_TEMPLATE`) e `iss` es
   # https://sts.windows.net/<tenant>/. En v2, `aud` sería el client_id de cada aplicación.
   token_version = 1
+  # 14 B.7: la política por defecto de Entra exige que un App ID URI nuevo lleve el ID del tenant,
+  # un dominio verificado o el app ID (400 InvalidUniqueTenantIdentifierAsPerAppPolicy con
+  # api://genaipocs-mcp/<servidor>). Con el tenant: api://<tenant>/genaipocs-mcp/<servidor>, y
+  # MCP__AUDIENCE_TEMPLATE sale del output mcp_audience_template.
+  tenant_id          = data.azuread_client_config.current.tenant_id
+  mcp_uri_prefix     = "api://${local.tenant_id}/genaipocs-mcp"
+  gateway_app_id_uri = var.gateway_app_id_uri != "" ? var.gateway_app_id_uri : "api://${local.tenant_id}/genaipocs-mcp-gateway"
 }
 
 data "azuread_client_config" "current" {}
@@ -30,7 +37,7 @@ data "azuread_client_config" "current" {}
 resource "azuread_application" "server" {
   for_each         = local.server_scopes
   display_name     = "genaipocs-mcp-${each.key}"
-  identifier_uris  = ["api://genaipocs-mcp/${each.key}"]
+  identifier_uris  = ["${local.mcp_uri_prefix}/${each.key}"]
   sign_in_audience = "AzureADMyOrg"
   owners           = [data.azuread_client_config.current.object_id]
 
@@ -38,7 +45,7 @@ resource "azuread_application" "server" {
     requested_access_token_version = local.token_version
 
     oauth2_permission_scope {
-      id                         = uuidv5("url", "api://genaipocs-mcp/${each.key}/${each.value}")
+      id                         = uuidv5("url", "${local.mcp_uri_prefix}/${each.key}/${each.value}")
       value                      = each.value
       type                       = "Admin"
       enabled                    = true
@@ -58,7 +65,7 @@ resource "azuread_service_principal" "server" {
 # a cada servidor como permiso delegado.
 resource "azuread_application" "gateway" {
   display_name     = "genaipocs-mcp-gateway"
-  identifier_uris  = [var.gateway_app_id_uri]
+  identifier_uris  = [local.gateway_app_id_uri]
   sign_in_audience = "AzureADMyOrg"
   owners           = [data.azuread_client_config.current.object_id]
 
@@ -68,7 +75,7 @@ resource "azuread_application" "gateway" {
     dynamic "oauth2_permission_scope" {
       for_each = local.server_scopes
       content {
-        id                         = uuidv5("url", "${var.gateway_app_id_uri}/${oauth2_permission_scope.value}")
+        id                         = uuidv5("url", "${local.gateway_app_id_uri}/${oauth2_permission_scope.value}")
         value                      = oauth2_permission_scope.value
         type                       = "User"
         enabled                    = true
@@ -107,7 +114,7 @@ resource "azuread_service_principal_delegated_permission_grant" "gateway_to_serv
 }
 
 # Secreto del gateway, corto: solo para la prueba de extremo a extremo desde local. En Container
-# Apps (14 B), credencial federada con la identidad gestionada y sin secreto.
+# Apps, la credencial federada de abajo, sin secreto.
 resource "azuread_application_password" "gateway" {
   count          = var.gateway_secret_enabled ? 1 : 0
   application_id = azuread_application.gateway.id
@@ -117,6 +124,19 @@ resource "azuread_application_password" "gateway" {
   lifecycle {
     ignore_changes = [end_date]
   }
+}
+
+# 14 B.8b: credencial federada del gateway en Container Apps. Entra acepta como aserción de cliente
+# un token de su propio emisor cuyo `sub` es el object ID de la identidad gestionada **asignada por
+# el usuario** (la del sistema no se admite). Sin secreto que rotar ni que filtrar.
+resource "azuread_application_federated_identity_credential" "gateway" {
+  count          = var.gateway_federated_principal_id != "" ? 1 : 0
+  application_id = azuread_application.gateway.id
+  display_name   = "container-apps-mcp-gateway"
+  description    = "Gateway MCP en Container Apps: identidad gestionada del módulo azure."
+  issuer         = "https://login.microsoftonline.com/${local.tenant_id}/v2.0"
+  subject        = var.gateway_federated_principal_id
+  audiences      = ["api://AzureADTokenExchange"]
 }
 
 # Clientes que pueden pedir el token del gateway sin pantalla de consentimiento (la prueba usa

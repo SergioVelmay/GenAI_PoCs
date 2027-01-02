@@ -32,6 +32,9 @@ search_location = "francecentral" # swedencentral no admite servicios nuevos de 
 # Efímero: true al empezar una sesión de trabajo y false al terminar (se cobra por hora).
 # Al recrearlo: provision_search_index.py --apply y reindexar (ver docs/pendientes-cloud.md).
 search_enabled = false
+# 14 B.8a: con lista, AI Search solo admite esas IPs por su endpoint público (el retrieval de
+# Container Apps entra por el private endpoint). Vacío = público sin lista.
+# search_allowed_cidrs = ["203.0.113.7/32", "198.51.100.9/32"]
 
 # Fase 2: Foundry (cuenta AI Services + proyecto + despliegues). Sin coste fijo, pago por token.
 foundry_enabled        = true
@@ -62,9 +65,12 @@ event_log_enabled = false
 # Fase 6.4: APIM como MCP gateway (~50 $/mes). Requiere los servidores MCP en HTTPS (fase 14).
 apim_enabled = false
 
-# Fase 10.6: workers de casos en Container Apps con KEDA (0 réplicas sin mensajes). Requiere la
-# imagen del orquestador en un registro (fase 14).
+# 10.6 y 14 B: workers de triaje y de casos con KEDA (0 réplicas sin mensajes) y especialistas A2A.
+# Exige container_apps_enabled, vector_db_enabled, mcp_apps_enabled y la identidad del orquestador,
+# que es gratis y se queda: su object ID (output a2a_identity_principal_id) va a azure-identity.
+a2a_identity_enabled  = false
 queue_workers_enabled = false
+# agents_conversation_budget_eur = 0.05 # Tope de euros por caso.
 # queue_worker_image  = "ghcr.io/<owner>/genaipocs-agents@sha256:<digest>"
 
 # 14 B.5: edge_api y retrieval en Container Apps (escala a cero) en una VNet con service endpoint
@@ -74,9 +80,20 @@ container_apps_enabled = false
 # container_images = {
 #   edge_api  = "ghcr.io/<owner>/genaipocs-edge-api@sha256:<digest>"
 #   retrieval = "ghcr.io/<owner>/genaipocs-retrieval@sha256:<digest>"
+#   ticketing_api = "ghcr.io/<owner>/genaipocs-ticketing-api@sha256:<digest>" # 14 B.8b
+#   mcp_servers   = "ghcr.io/<owner>/genaipocs-mcp-servers@sha256:<digest>"   # 14 B.8b
 # }
 # container_apps_allowed_cidrs = ["203.0.113.7/32"] # Tu IP hasta Front Door + WAF (14 B.9).
 # edge_answer_mode             = "extractive"       # generative: /ask/stream con el modelo (coste).
+
+# 14 B.8b: ticketing_api, servidores MCP y gateway en Container Apps, con OBO sin secreto. Exige
+# container_apps_enabled y vector_db_enabled. La identidad del gateway es gratis y se queda: su
+# object ID (output mcp_gateway_identity_principal_id) va a azure-identity.
+mcp_gateway_identity_enabled = false
+mcp_apps_enabled             = false
+# mcp_gateway_client_id = "<output gateway_client_id de azure-identity>"
+# mcp_demo_customer_id  = "cus_0000001" # Cliente de quien despliega (vínculo de su oid).
+# mcp_min_replicas      = 1             # 0 = escala a cero; 1 = sin arranque en frío (0,11 €/h en reposo; ~13 h gratis al mes).
 
 # 14 A.7: solo las colas del flujo asíncrono (support.emails, case.triaged.*, case.outcomes), para
 # ejecutar los workers desde el portátil con Entra ID (por operación, ~0 € en reposo).
@@ -119,11 +136,15 @@ vector_db_enabled              = false
 vector_db_client_cidr          = "" # Tu IP pública /32
 vector_db_admin_principal_name = "" # Tu UPN (correo de Entra ID)
 vector_db_location             = "" # Vacío = la del grupo; otra si no hay capacidad (14 A.5)
+# 14 B.8a: otras redes tuyas con regla de firewall, y el índice ANN del retrieval desplegado.
+# vector_db_extra_client_cidrs = ["198.51.100.9/32"]
+# vector_db_vector_index       = "diskann"
 
 # Pasada 4.P5: Cosmos DB for NoSQL serverless (pago por RU), solo Entra ID, con el contenedor de
 # CosmosRetrieval. Output cosmos.
 cosmos_enabled           = false
 cosmos_client_cidr       = "" # Tu IP pública /32
+# cosmos_extra_client_cidrs = ["198.51.100.9/32"] # 14 B.5: otra red tuya (casa y móvil)
 cosmos_full_text_preview = true # Full-text en español (preview)
 # 14 B.4: capa gratuita (1000 RU/s y 25 GB, una por suscripción; aprovisionada). false = serverless.
 cosmos_free_tier = false
@@ -152,3 +173,9 @@ app_config_values = {
 app_config_secret_refs = {
   # "LANGFUSE:SECRET_KEY" = "langfuse-secret-key"
 }
+
+# 14 B.8b: tus redes con nombre, para todos los servicios a la vez (en lugar de las variables *_cidr*).
+# client_cidrs = {
+#   casa  = "203.0.113.7/32"
+#   movil = "203.0.113.8/32"
+# }

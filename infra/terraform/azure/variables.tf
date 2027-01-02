@@ -390,9 +390,25 @@ variable "event_log_enabled" {
 }
 
 variable "queue_workers_enabled" {
-  description = "Fase 10.6: workers de casos en Container Apps con autoescalado KEDA por la cola support.emails."
+  description = "Agentes en Container Apps (10.6 y 14 B): workers de triaje y de casos con autoescalado KEDA por cola, y los tres especialistas A2A. Exige container_apps_enabled, vector_db_enabled, mcp_apps_enabled (ticketing_api) y a2a_identity_enabled. Cada caso llama al modelo (coste)."
   type        = bool
   default     = false
+}
+
+variable "a2a_identity_enabled" {
+  description = "Identidad asignada por el usuario del orquestador (sin coste, capa base): con ella pide los tokens de los especialistas A2A. Su object ID va a a2a_orchestrator_principal_id de azure-identity."
+  type        = bool
+  default     = false
+}
+
+variable "agents_conversation_budget_eur" {
+  description = "GUARDRAILS__CONVERSATION_BUDGET_EUR de los agentes desplegados: tope de euros por caso (LLM06)."
+  type        = number
+  default     = 0.05
+  validation {
+    condition     = var.agents_conversation_budget_eur > 0
+    error_message = "Un tope mayor que 0."
+  }
 }
 
 variable "orchestrator_queues_enabled" {
@@ -408,13 +424,13 @@ variable "queue_worker_image" {
 }
 
 variable "queue_worker_max_replicas" {
-  description = "Techo de réplicas: el que permite la cuota TPM del modelo (scripts/capacity_plan.py)."
+  description = "Techo de réplicas de cada worker: el que permiten la cuota TPM del modelo (scripts/capacity_plan.py) y las 50 conexiones de un PostgreSQL B1ms."
   type        = number
-  default     = 4
+  default     = 2
 }
 
 variable "queue_worker_messages_per_replica" {
-  description = "messageCount de KEDA: mensajes en cola por réplica antes de añadir otra."
+  description = "messageCount de KEDA: mensajes en cada cola por réplica antes de añadir otra."
   type        = number
   default     = 8
 }
@@ -430,8 +446,10 @@ variable "container_apps_enabled" {
 variable "container_images" {
   description = "Imágenes de los servicios (GHCR, públicas), fijadas por digest: ghcr.io/<owner>/genaipocs-edge-api@sha256:..."
   type = object({
-    edge_api  = string
-    retrieval = string
+    edge_api      = string
+    retrieval     = string
+    ticketing_api = optional(string, "") # 14 B.8b
+    mcp_servers   = optional(string, "") # 14 B.8b: los tres servidores y el gateway.
   })
   default = { edge_api = "", retrieval = "" }
 }
@@ -460,6 +478,46 @@ variable "container_apps_max_replicas" {
   description = "Techo de réplicas por servicio (escala por peticiones concurrentes; mínimo 0)."
   type        = number
   default     = 2
+}
+
+# ---------- 14 B.8b: ticketing_api y MCP en Container Apps ----------
+
+variable "mcp_apps_enabled" {
+  description = "14 B.8b: ticketing_api, los tres servidores MCP y el gateway en Container Apps. Exige container_apps_enabled, vector_db_enabled y la identidad del gateway. Efímero."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_gateway_identity_enabled" {
+  description = "Identidad asignada por el usuario del gateway MCP (sin coste, capa base): su token es la credencial del OBO. Su object ID va a gateway_federated_principal_id de azure-identity."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_gateway_client_id" {
+  description = "Client ID de la App Registration del gateway (output gateway_client_id de azure-identity)."
+  type        = string
+  default     = ""
+}
+
+variable "mcp_demo_customer_id" {
+  description = "Cliente de Genaipocs de quien despliega: vínculo de su oid de Entra en MCP__IDENTITY_LINKS (cus_0000001)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.mcp_demo_customer_id == "" || can(regex("^cus_[0-9]+$", var.mcp_demo_customer_id))
+    error_message = "Un ID de cliente: cus_0000001."
+  }
+}
+
+variable "mcp_min_replicas" {
+  description = "Réplicas mínimas de ticketing_api, los MCP y su gateway: 0 (escala a cero; primera respuesta a los 181 s, medido el 01-01-2027) o 1 (sin arranque en frío en cadena). Con 1, las cinco réplicas cuestan 0,11 €/h en reposo y 0,37 €/h como máximo, tras ~13 h gratis al mes."
+  type        = number
+  default     = 0
+  validation {
+    condition     = contains([0, 1], var.mcp_min_replicas)
+    error_message = "0 o 1."
+  }
 }
 
 variable "edge_answer_mode" {
@@ -547,6 +605,17 @@ variable "review_sla_seconds" {
   }
 }
 
+variable "case_review_entra_client_id" {
+  description = "14 B.7: client ID de genaipocs-case-review (output case_review_client_id de azure-identity). Con valor, Entra ID delante de decide (autenticación de App Service) en lugar de la clave de función; vacío, la clave."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.case_review_entra_client_id == "" || can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.case_review_entra_client_id))
+    error_message = "Un client ID de Entra (GUID en minúsculas) o vacío."
+  }
+}
+
 # ---------- Fase 14 A.9: red de seguridad de costes (sweeper.tf y etiquetas de main.tf) ----------
 
 variable "ephemeral_expires_on" {
@@ -627,10 +696,50 @@ variable "vector_db_location" {
   }
 }
 
+variable "client_cidrs" {
+  description = "14 B.8b: redes de quien despliega, con nombre (casa, movil). Se suman a las variables de IPs de cada servicio en PostgreSQL, Cosmos DB, AI Search y la ingress de Container Apps; el nombre se ve en PostgreSQL y en Container Apps (los otros dos solo admiten la IP)."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for name, cidr in var.client_cidrs : can(regex("^[a-z][a-z0-9-]{0,30}$", name)) && can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "client_cidrs: nombre en minúsculas y sin tildes (casa, movil) y su IP con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
+}
+
 variable "vector_db_client_cidr" {
   description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única con regla de firewall mientras no haya red privada (fase 14)."
   type        = string
   default     = ""
+}
+
+variable "vector_db_extra_client_cidrs" {
+  description = "14 B.8a: otras IPs de quien despliega (casa y móvil) con regla de firewall en PostgreSQL, además de vector_db_client_cidr."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.vector_db_extra_client_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "vector_db_extra_client_cidrs: IPs con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
+}
+
+variable "vector_db_vector_index" {
+  description = "14 B.8a: POSTGRES__VECTOR_INDEX del retrieval desplegado (hnsw de la migración o diskann de scripts/provision_vector_index.py)."
+  type        = string
+  default     = "diskann"
+  validation {
+    condition     = contains(["hnsw", "diskann"], var.vector_db_vector_index)
+    error_message = "vector_db_vector_index: hnsw o diskann."
+  }
+}
+
+variable "search_allowed_cidrs" {
+  description = "14 B.8a: IPs que llegan a AI Search por su endpoint público (quien despliega). Vacío = público sin lista (lo anterior); el retrieval de Container Apps entra por el private endpoint."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.search_allowed_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "search_allowed_cidrs: IPs con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
 }
 
 variable "vector_db_admin_principal_name" {
@@ -655,6 +764,16 @@ variable "cosmos_client_cidr" {
   description = "Pasada 4.P5: tu IP pública con máscara (203.0.113.7/32), la única en el ip_range_filter de la cuenta mientras no haya red privada (fase 14)."
   type        = string
   default     = ""
+}
+
+variable "cosmos_extra_client_cidrs" {
+  description = "14 B.5: otras IPs de quien despliega (otra red, p. ej. casa y móvil) que se suman a cosmos_client_cidr en el ip_range_filter."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.cosmos_extra_client_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "CIDRs válidos con máscara (203.0.113.7/32), nunca 0.0.0.0/0."
+  }
 }
 
 variable "cosmos_full_text_preview" {

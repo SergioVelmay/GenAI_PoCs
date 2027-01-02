@@ -110,7 +110,7 @@ run "orchestrator_queues_cover_the_whole_async_flow_without_workers" {
   }
 
   assert {
-    condition     = length(azurerm_container_app.triage_worker) == 0 && length(azurerm_function_app_flex_consumption.review) == 0
+    condition     = length(azurerm_container_app.service) == 0 && length(azurerm_function_app_flex_consumption.review) == 0
     error_message = "Las colas solas no crean workers ni la Function App de revisión."
   }
 }
