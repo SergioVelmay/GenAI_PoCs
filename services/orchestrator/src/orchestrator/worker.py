@@ -108,10 +108,14 @@ async def run(roles: list[str]) -> None:
         logger.info("Ctrl+C para parar.")
         await terminated.wait()
         logger.info("SIGTERM: se cierran las colas; lo que quede a medias vuelve a la cola.")
-        try:
-            await asyncio.wait_for(stack.aclose(), SHUTDOWN_SECONDS)
-        except TimeoutError:
+        # `asyncio.wait` no espera al vencer. `wait_for` cancelaría el primer cierre y esperaría a
+        # los demás sin plazo: la pila captura la cancelación y sigue cerrando.
+        closing = asyncio.create_task(stack.pop_all().aclose())
+        done, _ = await asyncio.wait({closing}, timeout=SHUTDOWN_SECONDS)
+        if not done:
             logger.warning("El cierre pasa de %.0f s: se deja a medias.", SHUTDOWN_SECONDS)
+            return
+        closing.result()  # Un fallo al cerrar no se calla.
 
 
 def main() -> None:

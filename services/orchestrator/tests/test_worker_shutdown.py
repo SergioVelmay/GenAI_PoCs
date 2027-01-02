@@ -49,9 +49,11 @@ def started(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Event, list[str], 
 
     @asynccontextmanager
     async def opened(name: str, resource: Any) -> AsyncIterator[Any]:
-        yield resource
-        await asyncio.sleep(delays.get(name, 0))
-        closed.append(name)
+        try:
+            yield resource
+        finally:  # También con una cancelación, como los cierres de verdad.
+            await asyncio.sleep(delays.get(name, 0))
+            closed.append(name)
 
     async def subscribe(*_: Any, **__: Any) -> list[str]:
         return ["support.emails"]
@@ -88,16 +90,44 @@ async def test_the_queue_closes_before_what_the_cases_use(
     assert closed == ["outbox", "bus", "deps"]
 
 
-async def test_a_slow_close_does_not_eat_the_time_to_flush_the_telemetry(
+async def test_the_deadline_covers_the_whole_close_not_only_its_first_step(
     started: tuple[asyncio.Event, list[str], dict[str, float]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Una cola colgada y una base de datos lenta a la vez: ni juntas pasan del plazo."""
     stop, closed, delays = started
-    delays["bus"] = 60
-    monkeypatch.setattr(worker, "SHUTDOWN_SECONDS", 0.05)
+    delays.update(bus=60, deps=2)
+    monkeypatch.setattr(worker, "SHUTDOWN_SECONDS", 0.1)
+    loop = asyncio.get_running_loop()
 
+    begin = loop.time()
     await _run_until_stopped(stop)
 
-    assert "bus" not in closed
+    assert loop.time() - begin < 1
+    assert closed == ["outbox"]
+
+
+def test_the_telemetry_is_flushed_before_waiting_for_what_is_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order, left = list[str](), set[asyncio.Task[None]]()
+
+    async def hung_close() -> None:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            order.append("pendiente cancelado")
+
+    async def run(_: list[str]) -> None:
+        left.add(asyncio.create_task(hung_close()))
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr("sys.argv", ["worker", "relay"])
+    monkeypatch.setattr(worker, "run", run)
+    monkeypatch.setattr(worker, "shutdown_telemetry", lambda: order.append("telemetría"))
+
+    worker.main()
+
+    assert order == ["telemetría", "pendiente cancelado"]
 
 
 def test_the_deadline_fits_in_the_shortest_grace_period() -> None:
