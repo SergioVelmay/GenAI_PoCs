@@ -7,16 +7,6 @@ output "app_service_account" {
   value       = google_service_account.app.email
 }
 
-output "ci_service_account" {
-  description = "service_account de google-github-actions/auth (fase 15)."
-  value       = var.ci_federation_enabled ? google_service_account.ci[0].email : null
-}
-
-output "ci_workload_identity_provider" {
-  description = "workload_identity_provider de google-github-actions/auth (fase 15)."
-  value       = var.ci_federation_enabled ? google_iam_workload_identity_pool_provider.github[0].name : null
-}
-
 output "budget_alerts_topic" {
   description = "Tema de los avisos de los presupuestos (15.1): lo lee el barrido (15.2)."
   value       = google_pubsub_topic.budget_alerts.id
@@ -251,5 +241,23 @@ output "firestore" {
   value = var.firestore_enabled ? {
     database   = google_firestore_database.default[0].name
     collection = local.firestore_collection
+  } : null
+}
+
+output "retrieval" {
+  description = "URL del retrieval en Cloud Run (15.4); se llama con un ID token de Google. null si no está desplegado."
+  value = local.retrieval == 1 ? {
+    url   = google_cloud_run_v2_service.retrieval[0].uri
+    image = var.retrieval_image
+  } : null
+}
+
+output "mcp_services" {
+  description = "URL /mcp del gateway y de los servidores MCP (15.4), y el audience del token de entrada. Al gateway se llama con dos tokens: X-Serverless-Authorization (Cloud Run) y Authorization."
+  value = local.mcp_services == 1 ? {
+    urls             = { for s, url in local.mcp_urls : s => "${url}/mcp" }
+    inbound_issuer   = local.mcp_inbound.issuer
+    inbound_audience = local.mcp_inbound.audience
+    image            = var.mcp_image
   } : null
 }

@@ -346,13 +346,35 @@ variable "a2a_enabled" {
 }
 
 variable "a2a_image" {
-  description = "Imagen de services/orchestrator/Dockerfile en Artifact Registry (fase 15). Vacío = sin servicios."
+  description = "Imagen común de los especialistas: ghcr.io/<owner>/genaipocs-agents@sha256:<digest> (variante gcp-). Vacío = sin servicios."
   type        = string
   default     = ""
 
   validation {
-    condition     = var.a2a_image == "" || can(regex("^[a-z0-9-]+-docker\\.pkg\\.dev/", var.a2a_image))
-    error_message = "Cloud Run despliega aquí imágenes de Artifact Registry (<región>-docker.pkg.dev/...)."
+    condition     = var.a2a_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-agents(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.a2a_image))
+    error_message = "a2a_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "a2a_specialists" {
+  description = "Especialistas que se despliegan. refunds y creative necesitan PostgreSQL (aprobaciones); knowledge, solo Firestore."
+  type        = set(string)
+  default     = ["refunds", "creative", "knowledge"]
+
+  validation {
+    condition     = length(setsubtract(var.a2a_specialists, ["refunds", "creative", "knowledge"])) == 0
+    error_message = "Especialistas válidos: refunds, creative y knowledge."
+  }
+}
+
+variable "a2a_conversation_budget_eur" {
+  description = "Tope de gasto en LLM por caso, en euros (GUARDRAILS__CONVERSATION_BUDGET_EUR)."
+  type        = number
+  default     = 0.05
+
+  validation {
+    condition     = var.a2a_conversation_budget_eur > 0 && var.a2a_conversation_budget_eur <= 1
+    error_message = "Entre 0 (excluido) y 1 € por caso."
   }
 }
 
@@ -505,38 +527,6 @@ variable "developer_members" {
   }
 }
 
-variable "ci_federation_enabled" {
-  description = "Workload Identity Federation para GitHub Actions (gratis). La CI la usará en la fase 15."
-  type        = bool
-  default     = true
-}
-
-variable "github_repository" {
-  description = "owner/repo que puede federarse."
-  type        = string
-  default     = "SergioVelmay/GenAI_PoCs"
-}
-
-# Los nombres se pueden renombrar o volver a registrar; los IDs numéricos, no. La condición del
-# proveedor usa los IDs para que un repositorio homónimo creado tras un renombrado no herede acceso.
-variable "github_repository_id" {
-  description = "gh api repos/<owner>/<repo> --jq .id"
-  type        = string
-  default     = "1405357932"
-}
-
-variable "github_owner_id" {
-  description = "gh api repos/<owner>/<repo> --jq .owner.id"
-  type        = string
-  default     = "42042494"
-}
-
-variable "ci_allowed_refs" {
-  description = "Refs de Git cuyos workflows pueden obtener credenciales de GCP. Las PR no: código sin revisar."
-  type        = list(string)
-  default     = ["refs/heads/main"]
-}
-
 # ---------- Estado compartido del edge (memorystore.tf, 10.G2) ----------
 
 variable "memorystore_enabled" {
@@ -615,9 +605,20 @@ variable "edge_armor_enabled" {
 }
 
 variable "edge_image" {
-  description = "Imagen del edge (services/edge_api) en Artifact Registry (fase 15)."
+  description = "Imagen del edge: ghcr.io/<owner>/genaipocs-edge-api@sha256:<digest> (variante gcp-). Vacío = sin edge."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.edge_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-edge-api(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.edge_image))
+    error_message = "edge_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "edge_enabled" {
+  description = "Edge en Cloud Run directo, sin balanceador (15.4, capa base, 0 € en reposo). Con Cloud Armor: edge_armor_enabled (efímero)."
+  type        = bool
+  default     = false
 }
 
 variable "edge_domain" {
@@ -827,4 +828,90 @@ variable "vector_db_client_cidr" {
   description = "Pasada 4.P3: tu IP pública con máscara (203.0.113.7/32), la única red externa autorizada en AlloyDB."
   type        = string
   default     = ""
+}
+
+# ---------- Servicios en Cloud Run (15.4) ----------
+
+variable "retrieval_enabled" {
+  description = "Retrieval en Cloud Run sobre Firestore (15.4). Escala a cero: 0 € en reposo."
+  type        = bool
+  default     = false
+}
+
+variable "retrieval_image" {
+  description = "Imagen del retrieval: ghcr.io/<owner>/genaipocs-retrieval@sha256:<digest> (variante gcp-). Vacío = sin servicio."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.retrieval_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-retrieval(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.retrieval_image))
+    error_message = "retrieval_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "mcp_services_enabled" {
+  description = "Servidores MCP y gateway propio en Cloud Run (15.4, capa base, 0 € en reposo). Privados con IAM."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_image" {
+  description = "Imagen común de los servidores MCP: ghcr.io/<owner>/genaipocs-mcp-servers@sha256:<digest> (variante gcp-). Vacío = sin servicios."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mcp_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/genaipocs-mcp-servers(:[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$", var.mcp_image))
+    error_message = "mcp_image debe ser la imagen de GHCR fijada por digest (…@sha256:<64 hex>)."
+  }
+}
+
+variable "ticketing_api_url" {
+  description = "URL de ticketing_api para las tools MCP (15.6+: necesita PostgreSQL). Vacío = las tools responden que el servicio no está disponible."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ticketing_api_url == "" || startswith(var.ticketing_api_url, "https://")
+    error_message = "ticketing_api_url debe ser https://."
+  }
+}
+
+variable "collector_image" {
+  description = "Imagen del collector de OpenTelemetry (contrib) para el sidecar, fijada por digest. De GHCR: Cloud Run no mezcla imágenes de ghcr.io con las de otros registros en un servicio."
+  type        = string
+  default     = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
+
+  validation {
+    condition     = can(regex("^ghcr\\.io/.+@sha256:[0-9a-f]{64}$", var.collector_image))
+    error_message = "collector_image debe venir de GHCR (como las imágenes de los servicios) y fijada por digest."
+  }
+}
+
+variable "services_cpu_idle" {
+  description = "CPU solo durante las peticiones (true) o siempre asignada mientras vive la instancia (false). Con true se pierden las trazas: el SDK y el collector no vacían sus lotes (15.4)."
+  type        = bool
+  default     = false
+}
+
+variable "mcp_max_instances" {
+  description = "Máximo de instancias de cada servicio MCP. 1 hasta medir con 2 el modo sin estado de FastMCP: con sesiones en memoria, una petición puede caer en la instancia que no la tiene."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.mcp_max_instances >= 1 && var.mcp_max_instances <= 10
+    error_message = "mcp_max_instances va de 1 a 10."
+  }
+}
+
+variable "services_max_instances" {
+  description = "Máximo de instancias por servicio de Cloud Run (tope de coste y de concurrencia)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.services_max_instances >= 1 && var.services_max_instances <= 10
+    error_message = "services_max_instances va de 1 a 10."
+  }
 }
