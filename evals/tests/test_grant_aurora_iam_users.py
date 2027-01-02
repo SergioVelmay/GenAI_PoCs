@@ -37,15 +37,30 @@ def test_nobody_can_delete_or_take_all_tables() -> None:
 
 def test_agents_only_touch_the_approvals() -> None:
     for user in ("agent_refunds", "agent_creative", "agent_knowledge"):
-        assert script.USER_GRANTS[user] == ("SELECT, INSERT, UPDATE ON approval_requests",)
+        # Sin UPDATE: piden la aprobación, no la deciden.
+        assert script.USER_GRANTS[user] == ("SELECT, INSERT ON approval_requests",)
+
+
+def test_only_the_relay_reads_and_publishes_the_outbox() -> None:
+    readers = {
+        user
+        for user, grants in script.USER_GRANTS.items()
+        if any("outbox_events" in grant and grant != script._ADD_EVENT for grant in grants)
+    }
+    assert readers == {"worker_relay"}
 
 
 def test_users_match_the_ones_terraform_allows_to_connect() -> None:
-    terraform = (ROOT / "infra/terraform/aws/services_agents.tf").read_text(encoding="utf-8")
-    agents = re.search(r"a2a_agents\s*=\s*\{([^}]*)\}", terraform)
-    assert agents is not None
-    names = re.findall(r"(\w+)\s*=", agents.group(1))
-    assert set(script.USER_GRANTS) == {"ticketing_api", *(f"agent_{name}" for name in names)}
+    def keys(file: str, local: str) -> list[str]:
+        terraform = (ROOT / "infra/terraform/aws" / file).read_text(encoding="utf-8")
+        block = re.search(local + r"\s*=\s*\{([^}]*)\}", terraform)
+        assert block is not None
+        return [name.replace("-", "_") for name in re.findall(r"([\w-]+)\s*=", block.group(1))]
+
+    agents = [f"agent_{name}" for name in keys("services_agents.tf", "a2a_agents")]
+    workers = keys("queue_workers.tf", "worker_commands")
+    assert len(workers) == 3
+    assert set(script.USER_GRANTS) == {"ticketing_api", "edge", *agents, *workers}
 
 
 @pytest.mark.parametrize("name", ["x; DROP TABLE orders", "Mayus", "con-guion", ""])

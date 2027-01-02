@@ -1,37 +1,126 @@
-# Fase 10.6: workers de casos en ECS Fargate con autoescalado por la cola SQS support.emails.
-# Desactivado por defecto (queue_workers_enabled). Coste: con desired_count 0 y sin mensajes no
-# hay tareas; cada tarea de 0,5 vCPU / 1 GB cuesta ~0,025 $/h mientras existe. Container
-# Insights (métrica RunningTaskCount) se cobra por métrica. La imagen la publica la fase 13 (ECR).
+# Fase 13.7, tercera parte: los casos de la web, de punta a punta por colas SQS. Desactivado por defecto
+# (queue_workers_enabled; exige agents_enabled). Sustituye a los workers de la 10.6, que tenían clúster
+# propio, un solo rol y una imagen en ECR.
 #
-# Política (la misma idea que KEDA y que scripts/queue_autoscaler.py): mensajes por tarea
-# (backlog per task) = visibles / tareas en marcha, con objetivo queue_worker_messages_per_task.
-# Con 0 tareas la división no vale: el IF usa la cola entera para arrancar la primera.
+#   edge ──caso + evento (una transacción)──▶ Aurora ◀──outbox── worker-relay ──▶ colas SQS
+#   support-emails ──▶ worker-triage (Bedrock) ──outbox──▶ case-triaged-{refunds,creative,knowledge}
+#   case-triaged-* ──▶ worker-cases ──A2A con JWT de STS──▶ agent-{refunds,creative,knowledge}
+#
+#   Azure (14 B.6b)                    AWS (13.7)                            GCP (15)
+#   Container Apps + KEDA              ECS + Application Auto Scaling        Worker pool + CREMA
+#   Regla azure-servicebus             Alarmas de CloudWatch sobre SQS       Backlog de Pub/Sub
+#
+# - **El relay va aparte y siempre encendido.** edge también escribe en el outbox: si el relay viviera en
+#   los workers, con ellos a cero nadie publicaría el primer caso ni habría nada que los despertara.
+# - **Escalado por pasos, de 0 a queue_worker_max_tasks.** Sube de una en una si hay mensajes que nadie ha
+#   cogido y baja a cero cuando no quedan ni en espera ni en curso durante 3 minutos: nunca corta un caso
+#   a medias. AWS recomienda *target tracking* con mensajes por tarea; con un techo de 2 no aporta, tarda
+#   15 minutos en bajar y puede quitar una tarea ocupada. Su métrica RunningTaskCount pide Container
+#   Insights, que aquí está apagado.
+# - **Mínimo privilegio:** cada worker lee solo sus colas y solo el relay publica en ellas. En Aurora,
+#   cada uno entra con su usuario (scripts/grant_aurora_iam_users.py).
+# - **Los especialistas pasan a ser internos:** ya no los llama quien prueba, sino worker-cases.
+# - **Coste:** el relay, ~0,02 €/h con su IPv4; los otros dos, lo mismo por tarea mientras hay casos.
+#   Mientras el relay sondea el outbox, Aurora no se pausa. SQS: el primer millón de peticiones, gratis.
 
 locals {
-  queue_workers = var.queue_workers_enabled ? 1 : 0
-  # La VPC por defecto la usan los workers, el clúster MSK del log (3.P7) y los servicios (13.7).
-  default_vpc = var.queue_workers_enabled || var.event_log_enabled || var.vector_db_enabled || var.services_enabled ? 1 : 0
+  queue_workers_on = local.agents_on && var.queue_workers_enabled
+  queue_workers    = local.queue_workers_on ? 1 : 0
+  # La VPC por defecto la usan el clúster MSK del log (3.P7), Aurora y los servicios (13.7).
+  default_vpc = var.event_log_enabled || var.vector_db_enabled || var.services_enabled ? 1 : 0
+
+  worker_commands = {
+    worker-triage = ["triage"]
+    worker-cases  = ["refunds", "creative", "knowledge"]
+    worker-relay  = ["relay"]
+  }
+  worker_tasks = local.queue_workers_on ? { for name, command in local.worker_commands :
+    name => merge(local.small_service, { image = var.agents_image, command = command })
+  } : {}
+
+  # Cola (nombre lógico del topic: sqs.queue_name cambia los puntos por guiones) y quién la lee.
+  # case-outcomes no la lee nadie aquí: la consume la espera humana (case_review.tf), que la crea si
+  # está activa.
+  case_queues = merge(
+    { support-emails = "worker-triage" },
+    { for agent in keys(local.a2a_agents) : "case-triaged-${agent}" => "worker-cases" },
+    { case-outcomes = "" },
+  )
+  case_queues_created = { for queue, reader in local.case_queues : queue => reader if local.queue_workers_on && !(queue == "case-outcomes" && var.case_review_enabled) }
+  sqs_arn_prefix      = "arn:aws:sqs:${var.region}:${data.aws_caller_identity.current.account_id}"
+
+  # Los que escalan con sus colas. El relay no: siempre hay uno.
+  scaled_workers = { for name in distinct(compact(values(local.case_queues))) :
+    name => sort([for queue, reader in local.case_queues : queue if reader == name]) if local.queue_workers_on
+  }
+
+  worker_common_env = {
+    ORCHESTRATOR__BROKER   = "sqs"
+    ORCHESTRATOR__PREFETCH = "2"
+    SQS__REGION            = var.region
+  }
+  model_env = {
+    LLM_PROVIDER                 = "aws"
+    BEDROCK__CHAT_MODEL_ID       = var.agents_chat_model_id
+    BEDROCK__CHEAP_CHAT_MODEL_ID = var.agents_cheap_model_id
+    BEDROCK__REGION              = var.region
+  }
+  # Los casos no tienen a nadie esperando en la web: mejor esperar cuota que fallar y repetir el caso.
+  # Cada tarea limita su ritmo, porque la cuota de Bedrock es de toda la cuenta.
+  patient_llm_env = {
+    LLM_GATEWAY__REQUESTS_PER_MINUTE = tostring(max(1, floor(var.bedrock_requests_per_minute / max(1, var.queue_worker_max_tasks))))
+    LLM_GATEWAY__MAX_QUEUE_SECONDS   = "60"
+  }
+
+  worker_env = local.queue_workers_on ? {
+    worker-triage = merge(local.worker_common_env, local.model_env, local.patient_llm_env, local.postgres_env["worker-triage"])
+    # El modelo lo llama cada especialista en su contenedor; aquí solo se construye el cliente.
+    worker-cases = merge(local.worker_common_env, local.model_env, local.postgres_env["worker-cases"], {
+      ORCHESTRATOR__SPECIALISTS            = "a2a"
+      A2A__IDENTITY                        = "aws"
+      A2A__URLS                            = jsonencode({ for agent in keys(local.a2a_agents) : agent => "http://agent-${agent}.${local.internal_domain}:8000" })
+      STS__REGION                          = var.region
+      OTEL_INSTRUMENTATION_A2A_SDK_ENABLED = "false"
+    })
+    worker-relay = merge(local.worker_common_env, local.postgres_env["worker-relay"])
+  } : {}
+
+  # Leer una cola es también apartar en su DLQ lo irrecuperable (lo hace el adaptador).
+  worker_queue_statements = merge(
+    { for name in distinct(compact(values(local.case_queues))) : name => [
+      {
+        Sid      = "Consume"
+        Effect   = "Allow"
+        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes", "sqs:GetQueueUrl"]
+        Resource = [for queue, reader in local.case_queues : "${local.sqs_arn_prefix}:${queue}" if reader == name]
+      },
+      {
+        Sid      = "DeadLetter"
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage", "sqs:GetQueueUrl"]
+        Resource = [for queue, reader in local.case_queues : "${local.sqs_arn_prefix}:${queue}-dlq" if reader == name]
+      }
+    ] },
+    { worker-relay = [
+      {
+        Sid      = "Publish"
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage", "sqs:GetQueueUrl"]
+        Resource = [for queue in keys(local.case_queues) : "${local.sqs_arn_prefix}:${queue}"]
+      }
+    ] },
+  )
 }
 
-resource "aws_sqs_queue" "support_emails_dlq" {
-  count                     = local.queue_workers
-  name                      = "support-emails-dlq"
-  message_retention_seconds = 1209600
-  sqs_managed_sse_enabled   = true
-}
+resource "terraform_data" "queue_workers_requirements" {
+  count = var.queue_workers_enabled ? 1 : 0
 
-# Topic lógico `support.emails` sin prefijo, como la cola de indexación (main.tf).
-resource "aws_sqs_queue" "support_emails" {
-  count                      = local.queue_workers
-  name                       = "support-emails"
-  visibility_timeout_seconds = 300 # Un caso con LLM tarda segundos o minutos.
-  receive_wait_time_seconds  = 10
-  sqs_managed_sse_enabled    = true
-
-  redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.support_emails_dlq[0].arn
-    maxReceiveCount     = var.max_deliveries
-  })
+  lifecycle {
+    precondition {
+      condition     = var.services_enabled && var.agents_enabled
+      error_message = "queue_workers_enabled exige services_enabled y agents_enabled: los casos entran por edge y los resuelven los agentes."
+    }
+  }
 }
 
 data "aws_vpc" "default" {
@@ -47,30 +136,6 @@ data "aws_subnets" "default" {
   }
 }
 
-resource "aws_security_group" "queue_workers" {
-  count       = local.queue_workers
-  name        = "${local.name}-queue-workers"
-  description = "Workers de casos: sin entrada, solo salida (SQS, Bedrock, base de datos)."
-  vpc_id      = data.aws_vpc.default[0].id
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-}
-
-resource "aws_ecs_cluster" "workers" {
-  count = local.queue_workers
-  name  = "${local.name}-workers"
-
-  setting {
-    name  = "containerInsights"
-    value = "enabled" # Publica RunningTaskCount, que usa la política de escalado.
-  }
-}
-
 data "aws_iam_policy_document" "ecs_tasks_trust" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -81,167 +146,194 @@ data "aws_iam_policy_document" "ecs_tasks_trust" {
   }
 }
 
-resource "aws_iam_role" "queue_worker_execution" {
-  count              = local.queue_workers
-  name               = "${local.name}-queue-worker-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+# ---------- Colas ----------
+
+resource "aws_sqs_queue" "cases_dlq" {
+  for_each                  = local.case_queues_created
+  name                      = "${each.key}-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
 }
 
-resource "aws_iam_role_policy_attachment" "queue_worker_execution" {
-  count      = local.queue_workers
-  role       = aws_iam_role.queue_worker_execution[0].name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+resource "aws_sqs_queue" "cases" {
+  for_each = local.case_queues_created
+  name     = each.key
+  # Un caso tarda segundos; worker-cases espera al especialista 120 s como mucho (A2A__TIMEOUT_S).
+  visibility_timeout_seconds = 300
+  receive_wait_time_seconds  = 10
+  # Un día: nadie lee case-outcomes sin la espera humana, y los casos son sintéticos.
+  message_retention_seconds = 86400
+  sqs_managed_sse_enabled   = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.cases_dlq[each.key].arn
+    maxReceiveCount     = var.max_deliveries
+  })
 }
 
-# Rol de la tarea: consumir support.emails y publicar en las colas de los especialistas.
-# Las colas llevan el nombre lógico del topic, sin `<project>-<environment>` (sqs.queue_name):
-# `support-emails`, `case-triaged-*`, `case-outcomes`, `case-reviews`... y sus DLQ (el worker
-# copia ahí los mensajes irrecuperables). Antes, `${local.name}-*` no casaba con ninguna.
-data "aws_iam_policy_document" "queue_worker_task" {
-  count = local.queue_workers
-  statement {
-    actions = [
-      "sqs:ReceiveMessage",
-      "sqs:DeleteMessage",
-      "sqs:ChangeMessageVisibility",
-      "sqs:GetQueueAttributes",
-      "sqs:GetQueueUrl",
-      "sqs:SendMessage",
-    ]
-    resources = [
-      for queue in ["support-emails*", "case-*"] :
-      "arn:aws:sqs:${var.region}:${data.aws_caller_identity.current.account_id}:${queue}"
-    ]
-  }
-}
+# ---------- Servicios ----------
+# Aparte de aws_ecs_service.services: sin balanceador ni DNS (nadie los llama), y el número de tareas lo
+# decide el escalado y no Terraform.
 
-resource "aws_iam_role" "queue_worker_task" {
-  count              = local.queue_workers
-  name               = "${local.name}-queue-worker-task"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
-}
+resource "aws_ecs_service" "workers" {
+  for_each = local.worker_tasks
 
-resource "aws_iam_role_policy" "queue_worker_task" {
-  count  = local.queue_workers
-  role   = aws_iam_role.queue_worker_task[0].id
-  policy = data.aws_iam_policy_document.queue_worker_task[0].json
-}
-
-resource "aws_ecs_task_definition" "triage_worker" {
-  count                    = local.queue_workers
-  family                   = "${local.name}-triage-worker"
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = "512"
-  memory                   = "1024"
-  execution_role_arn       = aws_iam_role.queue_worker_execution[0].arn
-  task_role_arn            = aws_iam_role.queue_worker_task[0].arn
-
-  container_definitions = jsonencode([
-    {
-      name       = "triage"
-      image      = var.queue_worker_image
-      essential  = true
-      entryPoint = ["python", "-m", "orchestrator.worker"]
-      command    = ["triage", "relay"]
-      environment = [
-        { name = "ORCHESTRATOR__BROKER", value = "sqs" },
-        { name = "SQS__REGION", value = var.region },
-      ]
-    }
-  ])
-
-  lifecycle {
-    precondition {
-      condition     = var.queue_worker_image != ""
-      error_message = "queue_workers_enabled exige queue_worker_image (imagen del orquestador en ECR)."
-    }
-  }
-}
-
-resource "aws_ecs_service" "triage_worker" {
-  count           = local.queue_workers
-  name            = "triage-worker"
-  cluster         = aws_ecs_cluster.workers[0].id
-  task_definition = aws_ecs_task_definition.triage_worker[0].arn
+  name            = each.key
+  cluster         = aws_ecs_cluster.services[0].id
+  task_definition = aws_ecs_task_definition.services[each.key].arn
   launch_type     = "FARGATE"
-  desired_count   = 0
+  desired_count   = contains(keys(local.scaled_workers), each.key) ? 0 : 1
+  tags            = local.ephemeral_tags
+  propagate_tags  = "SERVICE"
+
+  wait_for_steady_state = true
 
   network_configuration {
-    subnets          = data.aws_subnets.default[0].ids
-    security_groups  = [aws_security_group.queue_workers[0].id]
-    assign_public_ip = true # VPC por defecto sin NAT: IP pública para salir (fase 13: privada + NAT/endpoints).
+    subnets          = local.services_subnets
+    security_groups  = [aws_security_group.services_tasks[0].id]
+    assign_public_ip = true
   }
 
-  # El número de tareas lo decide el autoescalado, no Terraform.
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
   lifecycle {
     ignore_changes = [desired_count]
   }
+
+  timeouts {
+    create = "10m"
+    update = "10m"
+    delete = "15m"
+  }
+
+  depends_on = [
+    aws_sqs_queue.cases,
+    aws_iam_role_policy.services_execution,
+    aws_iam_role_policy.agent_services,
+    aws_iam_role_policy.orchestrator,
+    aws_iam_role_policy_attachment.services_collector,
+  ]
 }
 
-resource "aws_appautoscaling_target" "triage_worker" {
-  count              = local.queue_workers
+# ---------- Escalado ----------
+
+resource "aws_appautoscaling_target" "workers" {
+  for_each           = local.scaled_workers
   service_namespace  = "ecs"
-  resource_id        = "service/${aws_ecs_cluster.workers[0].name}/${aws_ecs_service.triage_worker[0].name}"
+  resource_id        = "service/${aws_ecs_cluster.services[0].name}/${aws_ecs_service.workers[each.key].name}"
   scalable_dimension = "ecs:service:DesiredCount"
   min_capacity       = 0
   # Techo útil = la cuota del modelo (scripts/capacity_plan.py): más tareas solo dan 429.
   max_capacity = var.queue_worker_max_tasks
 }
 
-resource "aws_appautoscaling_policy" "triage_backlog_per_task" {
-  count              = local.queue_workers
-  name               = "support-emails-backlog-per-task"
-  policy_type        = "TargetTrackingScaling"
-  service_namespace  = aws_appautoscaling_target.triage_worker[0].service_namespace
-  resource_id        = aws_appautoscaling_target.triage_worker[0].resource_id
-  scalable_dimension = aws_appautoscaling_target.triage_worker[0].scalable_dimension
+resource "aws_appautoscaling_policy" "workers_out" {
+  for_each           = local.scaled_workers
+  name               = "${each.key}-out"
+  policy_type        = "StepScaling"
+  service_namespace  = aws_appautoscaling_target.workers[each.key].service_namespace
+  resource_id        = aws_appautoscaling_target.workers[each.key].resource_id
+  scalable_dimension = aws_appautoscaling_target.workers[each.key].scalable_dimension
 
-  target_tracking_scaling_policy_configuration {
-    target_value       = var.queue_worker_messages_per_task
-    scale_out_cooldown = 30  # Subir rápido...
-    scale_in_cooldown  = 120 # ...y bajar despacio (sin oscilar entre ráfagas).
+  step_scaling_policy_configuration {
+    adjustment_type         = "ChangeInCapacity"
+    metric_aggregation_type = "Maximum"
+    # Lo que tarda en arrancar una tarea y en notarse en la métrica: sin esto, un solo caso pediría dos.
+    cooldown = 120
 
-    customized_metric_specification {
-      metrics {
-        id          = "visible"
-        return_data = false
-        metric_stat {
-          stat = "Average"
-          metric {
-            namespace   = "AWS/SQS"
-            metric_name = "ApproximateNumberOfMessagesVisible"
-            dimensions {
-              name  = "QueueName"
-              value = aws_sqs_queue.support_emails[0].name
-            }
-          }
-        }
+    step_adjustment {
+      metric_interval_lower_bound = 0
+      scaling_adjustment          = 1
+    }
+  }
+}
+
+resource "aws_appautoscaling_policy" "workers_in" {
+  for_each           = local.scaled_workers
+  name               = "${each.key}-in"
+  policy_type        = "StepScaling"
+  service_namespace  = aws_appautoscaling_target.workers[each.key].service_namespace
+  resource_id        = aws_appautoscaling_target.workers[each.key].resource_id
+  scalable_dimension = aws_appautoscaling_target.workers[each.key].scalable_dimension
+
+  step_scaling_policy_configuration {
+    adjustment_type         = "ExactCapacity"
+    metric_aggregation_type = "Maximum"
+    cooldown                = 60
+
+    step_adjustment {
+      metric_interval_upper_bound = 0
+      scaling_adjustment          = 0
+    }
+  }
+}
+
+# Las dos alarmas suman las colas del worker. En una suma de CloudWatch, un dato que falta cuenta como 0.
+resource "aws_cloudwatch_metric_alarm" "workers_waiting" {
+  for_each            = local.scaled_workers
+  alarm_name          = "${local.name}-${each.key}-waiting"
+  alarm_description   = "Hay casos que ninguna tarea ha cogido: una tarea más."
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_appautoscaling_policy.workers_out[each.key].arn]
+
+  metric_query {
+    id          = "waiting"
+    label       = "Casos en espera"
+    expression  = join(" + ", [for index, queue in each.value : "FILL(v${index}, 0)"])
+    return_data = true
+  }
+
+  dynamic "metric_query" {
+    for_each = each.value
+    content {
+      id = "v${metric_query.key}"
+      metric {
+        namespace   = "AWS/SQS"
+        metric_name = "ApproximateNumberOfMessagesVisible"
+        dimensions  = { QueueName = metric_query.value }
+        period      = 60
+        stat        = "Maximum"
       }
-      metrics {
-        id          = "running"
-        return_data = false
-        metric_stat {
-          stat = "Average"
-          metric {
-            namespace   = "ECS/ContainerInsights"
-            metric_name = "RunningTaskCount"
-            dimensions {
-              name  = "ClusterName"
-              value = aws_ecs_cluster.workers[0].name
-            }
-            dimensions {
-              name  = "ServiceName"
-              value = aws_ecs_service.triage_worker[0].name
-            }
-          }
-        }
-      }
-      metrics {
-        id          = "backlog_per_task"
-        label       = "Mensajes por tarea"
-        expression  = "IF(running > 0, visible / running, visible)"
-        return_data = true
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "workers_idle" {
+  for_each            = local.scaled_workers
+  alarm_name          = "${local.name}-${each.key}-idle"
+  alarm_description   = "Ni casos en espera ni en curso durante 3 minutos: a cero."
+  comparison_operator = "LessThanOrEqualToThreshold"
+  threshold           = 0
+  evaluation_periods  = 3
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_appautoscaling_policy.workers_in[each.key].arn]
+
+  metric_query {
+    id          = "pending"
+    label       = "Casos en espera o en curso"
+    expression  = join(" + ", [for index, queue in each.value : "v${index} + n${index}"])
+    return_data = true
+  }
+
+  dynamic "metric_query" {
+    for_each = merge([for index, queue in each.value : {
+      "v${index}" = { queue = queue, metric = "ApproximateNumberOfMessagesVisible" }
+      "n${index}" = { queue = queue, metric = "ApproximateNumberOfMessagesNotVisible" }
+    }]...)
+    content {
+      id = metric_query.key
+      metric {
+        namespace   = "AWS/SQS"
+        metric_name = metric_query.value.metric
+        dimensions  = { QueueName = metric_query.value.queue }
+        period      = 60
+        stat        = "Maximum"
       }
     }
   }

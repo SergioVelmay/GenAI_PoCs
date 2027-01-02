@@ -56,13 +56,11 @@ run "every_agent_role_gets_only_detect_pii" {
     comprehend_pii_enabled  = true
     agentcore_enabled       = true
     agentcore_container_uri = "000000000000.dkr.ecr.eu-north-1.amazonaws.com/genaipocs-booking:test"
-    queue_workers_enabled   = true
-    queue_worker_image      = "000000000000.dkr.ecr.eu-north-1.amazonaws.com/genaipocs-orchestrator:test"
   }
 
   assert {
-    condition     = toset(keys(aws_iam_role_policy.comprehend_pii)) == toset(["agentcore_runtime", "queue_worker_task"])
-    error_message = "El permiso va al runtime del agente y a los workers de la cola."
+    condition     = toset(keys(aws_iam_role_policy.comprehend_pii)) == toset(["agentcore_runtime"])
+    error_message = "El permiso va al runtime del agente (los especialistas A2A, apagados aquí)."
   }
 
   assert {

@@ -293,27 +293,21 @@ variable "agent_registry_auto_approve" {
 }
 
 variable "queue_workers_enabled" {
-  description = "Fase 10.6: workers de casos en ECS Fargate con autoescalado por la cola SQS support-emails."
+  description = "Fase 13.7, tercera parte: casos por colas SQS con workers en ECS Fargate que escalan de 0 (queue_workers.tf). Exige agents_enabled. Cobra por hora."
   type        = bool
   default     = false
 }
 
-variable "queue_worker_image" {
-  description = "Imagen del orquestador (services/orchestrator/Dockerfile) en ECR (fase 13)."
-  type        = string
-  default     = ""
-}
-
 variable "queue_worker_max_tasks" {
-  description = "Techo de tareas: el que permite la cuota del modelo (scripts/capacity_plan.py)."
+  description = "Techo de tareas de cada worker: el que permite la cuota del modelo (scripts/capacity_plan.py)."
   type        = number
-  default     = 4
+  default     = 2
 }
 
-variable "queue_worker_messages_per_task" {
-  description = "Objetivo de la política: mensajes visibles por tarea en marcha (backlog per task)."
+variable "bedrock_requests_per_minute" {
+  description = "Cuota de Bedrock de la cuenta para el modelo de los agentes (fija en el plan Free). Cada tarea limita su ritmo a su parte."
   type        = number
-  default     = 8
+  default     = 20
 }
 
 # ---------- Fase 11.7: observabilidad (observability.tf) ----------

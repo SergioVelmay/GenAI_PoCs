@@ -42,8 +42,10 @@ locals {
     edge      = merge(local.service_defaults, { image = var.edge_image, listener_port = 80, count = 2, command = local.forwarded_allow_ips })
     retrieval = merge(local.service_defaults, { image = var.retrieval_image, listener_port = 8080, command = local.forwarded_allow_ips })
   }, local.agent_services) : {}
-  services_command = { for name, service in local.services : name => lookup(local.agent_commands, name, service.command) }
-  services_public  = { for name, service in local.services : name => service if service.listener_port > 0 }
+  services_command = { for name, service in local.services_and_workers : name => lookup(local.agent_commands, name, service.command) }
+  # Más los workers (queue_workers.tf), que comparten clúster, logs y definición de tarea.
+  services_and_workers = merge(local.services, local.worker_tasks)
+  services_public      = { for name, service in local.services : name => service if service.listener_port > 0 }
   # Los que buscan en S3 Vectors: cada uno, con el permiso de lectura del índice.
   services_with_retrieval = toset([for name in ["edge", "retrieval", "agent-refunds", "agent-knowledge"] : name if contains(keys(local.services), name)])
   services_count          = var.services_enabled ? 1 : 0
@@ -72,10 +74,11 @@ locals {
   }
 
   services_env = {
-    for service in keys(local.services) : service => merge(
+    for service in keys(local.services_and_workers) : service => merge(
       local.services_telemetry_env,
       contains(local.services_with_retrieval, service) ? local.s3_vectors_retrieval_env : {},
       lookup(local.agent_services_env, service, {}),
+      lookup(local.worker_env, service, {}),
       {
         ENVIRONMENT             = var.environment
         TELEMETRY__SERVICE_NAME = "genaipocs-${service}"
@@ -86,11 +89,14 @@ locals {
         EDGE__JWKS_URI      = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.services[0].id}/.well-known/jwks.json"
         EDGE__AUDIENCE      = aws_cognito_user_pool_client.services[0].id
         EDGE__PLAN_CLAIM    = "custom:plan"
-        EDGE__CASES_BACKEND = "disabled" # Necesitan los workers: tercera parte de la 13.7.
-        EDGE__ANSWER_MODE   = "extractive"
+        EDGE__CASES_BACKEND = local.queue_workers_on ? "postgres" : "disabled" # Sin workers, nadie los atiende.
+        # El `sub` de Cognito no es el cliente de Genaipocs.
+        EDGE__CUSTOMER_CLAIM = "custom:customer_id"
+        EDGE__ANSWER_MODE    = "extractive"
         # S3 Vectors solo hace vector: con hybrid (por defecto) cada /ask da 503.
         EDGE__RETRIEVAL_STRATEGY = "vector"
       } : {},
+      service == "edge" ? try(local.postgres_env["edge"], {}) : {},
     )
   }
 
@@ -285,8 +291,8 @@ resource "aws_cognito_user_pool_client" "services" {
 
   explicit_auth_flows           = ["ALLOW_ADMIN_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
   prevent_user_existence_errors = "ENABLED"
-  # Nadie puede subirse el plan: el cliente lo lee, pero no lo escribe.
-  read_attributes  = ["custom:plan"]
+  # Nadie puede subirse el plan ni elegir de qué cliente es: se leen, pero no se escriben.
+  read_attributes  = ["custom:customer_id", "custom:plan"]
   write_attributes = ["email"]
 
   id_token_validity      = 15
@@ -323,8 +329,9 @@ resource "aws_iam_role_policy" "services_execution" {
   policy = data.aws_iam_policy_document.services_execution[0].json
 }
 
+# worker-cases usa el del orquestador (services_agents.tf): es a quien esperan los especialistas.
 resource "aws_iam_role" "services_task" {
-  for_each           = local.services
+  for_each           = { for name, task in local.services_and_workers : name => task if name != "worker-cases" }
   name               = "${local.name}-${each.key}-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
@@ -352,15 +359,15 @@ resource "aws_iam_role_policy" "services_retrieval" {
 }
 
 resource "aws_iam_role_policy_attachment" "services_collector" {
-  for_each   = var.observability_enabled ? local.services : {}
-  role       = aws_iam_role.services_task[each.key].name
+  for_each   = var.observability_enabled ? local.services_and_workers : {}
+  role       = local.task_roles[each.key].name
   policy_arn = aws_iam_policy.otel_collector[0].arn
 }
 
 # ---------- ECS Fargate ----------
 
 resource "aws_cloudwatch_log_group" "services" {
-  for_each          = local.services
+  for_each          = local.services_and_workers
   name              = "/genaipocs/${var.environment}/${each.key}"
   retention_in_days = 3
 }
@@ -378,7 +385,7 @@ resource "aws_ecs_cluster" "services" {
 }
 
 resource "aws_ecs_task_definition" "services" {
-  for_each = local.services
+  for_each = local.services_and_workers
 
   family                   = "${local.name}-${each.key}"
   requires_compatibilities = ["FARGATE"]
@@ -386,7 +393,7 @@ resource "aws_ecs_task_definition" "services" {
   cpu                      = each.value.cpu
   memory                   = each.value.memory
   execution_role_arn       = aws_iam_role.services_execution[0].arn
-  task_role_arn            = aws_iam_role.services_task[each.key].arn
+  task_role_arn            = local.task_roles[each.key].arn
 
   # Graviton: un 20 % más barato que x86. Las imágenes de la CI son multiarquitectura.
   runtime_platform {
@@ -400,7 +407,7 @@ resource "aws_ecs_task_definition" "services" {
         name                   = each.key
         image                  = each.value.image
         essential              = true
-        portMappings           = [{ containerPort = each.value.port, protocol = "tcp" }]
+        portMappings           = contains(keys(local.worker_tasks), each.key) ? [] : [{ containerPort = each.value.port, protocol = "tcp" }]
         environment            = [for key, value in local.services_env[each.key] : { name = key, value = value }]
         readonlyRootFilesystem = true
         # ECS manda SIGTERM: uvicorn cierra las peticiones y el SDK vacía sus trazas (13.5: con
@@ -416,8 +423,11 @@ resource "aws_ecs_task_definition" "services" {
         }
       },
       length(local.services_command[each.key]) > 0 ? { command = local.services_command[each.key] } : {},
-      # Sin balanceador, es ECS quien mira si responde, y solo entonces lo publica en el DNS.
-      each.value.listener_port > 0 ? {} : {
+      # La imagen de los agentes arranca `orchestrator.serve`; los workers, el consumidor de colas.
+      contains(keys(local.worker_tasks), each.key) ? { entryPoint = ["python", "-m", "orchestrator.worker"] } : {},
+      # Sin balanceador, es ECS quien mira si responde, y solo entonces lo publica en el DNS. Un worker
+      # no escucha en ningún puerto: si falla, su proceso termina y ECS lanza otro.
+      each.value.listener_port > 0 || contains(keys(local.worker_tasks), each.key) ? {} : {
         healthCheck = {
           command     = ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:${each.value.port}/health', timeout=3)"]
           interval    = 10

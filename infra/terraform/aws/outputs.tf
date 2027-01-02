@@ -198,6 +198,8 @@ output "services" {
     mcp_client_id         = local.agents_on ? aws_cognito_user_pool_client.mcp[0].id : null
     orchestrator_role_arn = local.agents_on ? aws_iam_role.orchestrator[0].arn : null
     postgres_users        = values(local.postgres_users)
+    # Tercera parte (vacío si queue_workers_enabled = false).
+    queues = { for queue, resource in aws_sqs_queue.cases : queue => resource.url }
   } : null
 }
 

@@ -9,7 +9,8 @@
 # siguiente, Terraform destruye el anterior, así que se prueban la creación y el borrado.
 #
 # Fuera de este test (huecos del emulador 1.0.569, ver docs/fase-13-g-checkpoint.md):
-# - queue_workers: PutScalingPolicy con metric math devuelve 501 NotImplemented.
+# - queue_workers: exige los servicios de la 13.7 (ECS, balanceador, Aurora); sus planes, en
+#   tests/queue_workers.tftest.hcl, y las colas se probaron contra el emulador en la 13.7.
 # - Targets del MCP gateway: el emulador hace el tool discovery contra la URL, como AWS, y aquí
 #   no hay servidores MCP en HTTPS públicos (se prueba el gateway sin targets).
 

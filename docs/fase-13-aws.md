@@ -955,6 +955,62 @@ El coste es la estimación por horas y consumo, sin leer aún en la factura. Tod
 borrado: 100 recursos, ninguno de la capa base. X-Ray volvió a su destino y se borraron
 los dos grupos de logs, que solo tenían trazas de esta sesión.
 
+### 13.7 · Casos por colas SQS: preparado y probado en local (02-01-2027)
+
+Un cliente abre un caso en la web y recibe un 202 al instante. El triaje y el especialista, que tardan
+segundos, trabajan detrás de una cola, y los workers bajan a cero cuando no hay casos.
+
+```mermaid
+flowchart LR
+  U["Cliente"] -->|"POST /cases"| E["edge"]
+  E -->|"caso + evento, una transacción"| A[("Aurora")]
+  A -->|outbox| R["worker-relay<br/>siempre 1 tarea"]
+  R --> Q1[["support-emails"]] --> T["worker-triage<br/>0 a 2 tareas"]
+  R --> Q2[["case-triaged-*<br/>3 colas"]] --> C["worker-cases<br/>0 a 2 tareas"]
+  T -->|evento| A
+  C -->|evento| A
+  C -->|"A2A con JWT de STS"| S["3 especialistas<br/>(internos)"]
+```
+
+**Decisiones:**
+
+| Decisión | Por qué |
+|---|---|
+| El relay va aparte y siempre encendido | edge también escribe en el outbox: con los workers a cero, nadie publicaría el primer caso ni los despertaría |
+| Escalado por pasos, no *target tracking* (**cambia lo previsto en la 10.6**) | Con un techo de 2 tareas, los mensajes por tarea no aportan; *target tracking* baja despacio y puede quitar una tarea ocupada |
+| Sube si hay casos que nadie ha cogido | Un caso ya en curso no pide otra tarea |
+| Baja a cero tras 3 minutos sin casos en espera **ni en curso** | Nunca se corta un caso a medias por escalado |
+| Techo de 2 tareas y 10 peticiones por minuto en cada una | La cuota de Bedrock es fija: 20 por minuto en toda la cuenta |
+| Solo el relay publica en las colas | Un worker comprometido no puede inventar casos para otro |
+| Los especialistas dejan el balanceador | Ya no los llama quien prueba, sino `worker-cases`, cuyo rol no puede asumir nadie más |
+
+**Comparativa:**
+
+| | Azure (14 B) | AWS (13.7) | GCP (15) |
+|---|---|---|---|
+| Quién escala | KEDA, integrado en Container Apps | Application Auto Scaling con alarmas de CloudWatch | CREMA |
+| Señal | Cola de Service Bus | Visibles y en curso de SQS, cada minuto | Backlog de Pub/Sub |
+| A cero | ✅ | ✅ | ✅ |
+| Relay | Dentro de los workers | Tarea propia | Por decidir |
+
+**Probado en local y sin coste** (contenedor de solo lectura, PostgreSQL y AWS Emulator):
+
+| Prueba | Resultado |
+|---|---|
+| Caso dado de alta con el código de edge | ✅ El relay lo publica en `support-emails` al primer intento |
+| Relay y triaje con las variables de Terraform | ✅ Arrancan y se conectan |
+| `worker-cases` | ⚠️ Arranca hasta pedir el token a STS, que solo existe en AWS |
+| Parada con SIGTERM, con 30 s de plazo | ✅ Relay, 0,8 s; triaje, 6,2 s (espera al *long polling* de SQS) |
+| Cada usuario de Aurora hace lo suyo y nada más | ✅ 14 tests contra PostgreSQL |
+
+**Qué pasó:** los permisos de edge eran `INSERT ON outbox_events`, y el alta de un caso fallaba con
+`permission denied for table outbox_events`. SQLAlchemy añade `RETURNING outbox_events.id`, y eso es
+leer: hace falta `SELECT (id)`. El test de integración lo encontró antes de desplegar.
+
+**Falta medir en AWS:** de la web al caso cerrado, el arranque desde cero, la subida a 2 tareas, la
+bajada a cero y el coste. Antes, la PR #94 (parada con SIGTERM y `EDGE__CUSTOMER_CLAIM`) tiene que estar
+en `main`, porque las imágenes salen de ahí.
+
 ## 3. Comparativa Azure ↔ AWS ↔ GCP
 
 | Pieza | Azure (14 A / 14 B) | AWS (13) | GCP (15) |
@@ -1020,7 +1076,7 @@ los dos grupos de logs, que solo tenían trazas de esta sesión.
 - Barrido: ya borra de verdad (13.7), pero aún no ha tenido nada caducado que borrar. Falta ver un
   borrado real.
 - Cuota por cliente compartida entre las tareas de edge: Redis (`RATE_LIMIT__BACKEND=redis`).
-- 13.7, tercera parte: workers de SQS con escalado por cola y los casos asíncronos de edge.
+- 13.7, tercera parte: desplegar y medir los casos por colas SQS (código, Terraform y tests, hechos).
 - Primera ejecución real de `terraform-aws.yml`: el plan en la PR #40 prueba el rol de plan; el
   apply desde la CI llega cuando el workflow esté en `main` (*Run workflow* solo existe allí).
 - Lo que necesite nube y no quepa en el tope de la sesión, en

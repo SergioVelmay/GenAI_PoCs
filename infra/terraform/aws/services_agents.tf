@@ -38,16 +38,20 @@ locals {
       mcp-gateway   = merge(local.small_service, { image = var.mcp_image, port = 8100, listener_port = 8100, command = ["gateway"] })
     },
     { for server, port in local.mcp_servers : "mcp-${server}" => merge(local.small_service, { image = var.mcp_image, port = port, command = [server] }) },
-    { for agent, port in local.a2a_agents : "agent-${agent}" => merge(local.service_defaults, { image = var.agents_image, listener_port = port }) },
+    # Con los workers, los llama worker-cases por el DNS interno; sin ellos, quien prueba.
+    { for agent, port in local.a2a_agents : "agent-${agent}" => merge(local.service_defaults, { image = var.agents_image, listener_port = var.queue_workers_enabled ? 0 : port }) },
   ) : {}
   # Aparte de agent_services: la URL que anuncia el agente sale del balanceador, que depende de ellos.
   agent_commands = { for agent, port in local.a2a_agents :
-    "agent-${agent}" => [agent, "--public-url", "${local.services_base_url}:${port}"]
+    "agent-${agent}" => [agent, "--public-url", var.queue_workers_enabled ? "http://agent-${agent}.${local.internal_domain}:8000" : "${local.services_base_url}:${port}"]
   }
   agent_services_internal = { for name, service in local.services : name => service if service.listener_port == 0 }
 
   # Usuario de PostgreSQL de cada servicio que entra en Aurora.
-  postgres_users = { for name in keys(local.agent_services) : name => replace(name, "-", "_") if name == "ticketing-api" || startswith(name, "agent-") }
+  postgres_users = { for name in concat(
+    [for name in keys(local.agent_services) : name if name == "ticketing-api" || startswith(name, "agent-")],
+    local.queue_workers_on ? concat(["edge"], keys(local.worker_tasks)) : [],
+  ) : name => replace(name, "-", "_") }
 
   postgres_env = local.agents_on ? { for name, user in local.postgres_users : name => {
     POSTGRES__HOST       = try(aws_cloudformation_stack.vector_db_express[0].outputs["Host"], aws_rds_cluster.vector_db[0].endpoint, "")
@@ -71,19 +75,15 @@ locals {
     TICKETING_API__BASE_URL   = local.ticketing_url
   }
 
-  agent_env = {
-    LLM_PROVIDER                 = "aws"
-    BEDROCK__CHAT_MODEL_ID       = var.agents_chat_model_id
-    BEDROCK__CHEAP_CHAT_MODEL_ID = var.agents_cheap_model_id
-    BEDROCK__REGION              = var.region
-    A2A__IDENTITY                = "aws"
-    A2A__ISSUER                  = local.outbound_issuer
-    A2A__JWKS_URI                = "${local.outbound_issuer}/.well-known/jwks.json"
-    A2A__ALLOWED_CALLERS         = jsonencode(aws_iam_role.orchestrator[*].arn)
-    TICKETING_API__BASE_URL      = local.ticketing_url
+  agent_env = merge(local.model_env, {
+    A2A__IDENTITY           = "aws"
+    A2A__ISSUER             = local.outbound_issuer
+    A2A__JWKS_URI           = "${local.outbound_issuer}/.well-known/jwks.json"
+    A2A__ALLOWED_CALLERS    = jsonencode(aws_iam_role.orchestrator[*].arn)
+    TICKETING_API__BASE_URL = local.ticketing_url
     # El SDK de A2A abre ~50 spans vacíos por caso (medido en la 15.4).
     OTEL_INSTRUMENTATION_A2A_SDK_ENABLED = "false"
-  }
+  }, var.queue_workers_enabled ? local.patient_llm_env : {})
 
   agent_services_env = local.agents_on ? merge(
     { ticketing-api = local.postgres_env["ticketing-api"] },
@@ -112,33 +112,31 @@ locals {
   gateway_audiences      = [for server in keys(local.mcp_servers) : "api://genaipocs-mcp/${server}"]
   orchestrator_audiences = [for agent in keys(local.a2a_agents) : "api://genaipocs-agents/${agent}"]
 
+  aurora_statements = { for name, user in local.postgres_users : name => [{
+    Sid      = "Aurora"
+    Effect   = "Allow"
+    Action   = "rds-db:connect"
+    Resource = "arn:aws:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.vector_db_resource_id}/${user}"
+  }] }
+  model_statement = {
+    Sid    = "Models"
+    Effect = "Allow"
+    Action = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    # El perfil `eu.` reparte entre regiones de la UE: hace falta el perfil y el modelo.
+    Resource = flatten([for model in distinct([var.agents_chat_model_id, var.agents_cheap_model_id]) : [
+      "arn:aws:bedrock:${var.region}:${data.aws_caller_identity.current.account_id}:inference-profile/${model}",
+      "arn:aws:bedrock:*::foundation-model/${trimprefix(model, "eu.")}",
+    ]])
+  }
+  # Llaman al modelo los especialistas y el triaje.
+  uses_models = [for name in keys(local.postgres_users) : name if startswith(name, "agent-") || name == "worker-triage"]
+
   agent_policies = merge(
-    { for name, user in local.postgres_users : name => [
-      {
-        Sid      = "Aurora"
-        Effect   = "Allow"
-        Action   = "rds-db:connect"
-        Resource = "arn:aws:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.vector_db_resource_id}/${user}"
-      }
-    ] if name == "ticketing-api" },
-    { for name, user in local.postgres_users : name => [
-      {
-        Sid      = "Aurora"
-        Effect   = "Allow"
-        Action   = "rds-db:connect"
-        Resource = "arn:aws:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.vector_db_resource_id}/${user}"
-      },
-      {
-        Sid    = "Models"
-        Effect = "Allow"
-        Action = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
-        # El perfil `eu.` reparte entre regiones de la UE: hace falta el perfil y el modelo.
-        Resource = flatten([for model in distinct([var.agents_chat_model_id, var.agents_cheap_model_id]) : [
-          "arn:aws:bedrock:${var.region}:${data.aws_caller_identity.current.account_id}:inference-profile/${model}",
-          "arn:aws:bedrock:*::foundation-model/${trimprefix(model, "eu.")}",
-        ]])
-      }
-    ] if name != "ticketing-api" },
+    { for name, aurora in local.aurora_statements : name => concat(
+      aurora,
+      [for statement in [local.model_statement] : statement if contains(local.uses_models, name)],
+      lookup(local.worker_queue_statements, name, []),
+    ) },
     var.agents_enabled ? { mcp-gateway = [
       {
         Sid       = "TokenPerServer"
@@ -160,6 +158,14 @@ locals {
       }
     ] } : {},
   )
+
+  task_roles = { for name in keys(local.services_and_workers) : name => name == "worker-cases" ? {
+    name = one(aws_iam_role.orchestrator[*].name)
+    arn  = one(aws_iam_role.orchestrator[*].arn)
+    } : {
+    name = aws_iam_role.services_task[name].name
+    arn  = aws_iam_role.services_task[name].arn
+  } }
 
   # `Null = false`: ForAllValues también se cumple cuando la clave falta.
   sts_token_limits = {
@@ -189,8 +195,8 @@ resource "aws_iam_outbound_web_identity_federation" "this" {
   count = var.outbound_identity_enabled ? 1 : 0
 }
 
-# El orquestador: único que puede llamar a los especialistas. Será el rol del worker (tercera parte);
-# mientras, lo asume quien prueba desde su equipo.
+# El orquestador: único que puede llamar a los especialistas. Es el rol de worker-cases; sin los workers,
+# lo asume quien prueba desde su equipo.
 data "aws_iam_policy_document" "orchestrator_trust" {
   count = var.agents_enabled ? 1 : 0
   statement {
@@ -200,11 +206,14 @@ data "aws_iam_policy_document" "orchestrator_trust" {
       identifiers = ["ecs-tasks.amazonaws.com"]
     }
   }
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+  dynamic "statement" {
+    for_each = var.queue_workers_enabled ? [] : [1]
+    content {
+      actions = ["sts:AssumeRole"]
+      principals {
+        type        = "AWS"
+        identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+      }
     }
   }
 }
@@ -235,7 +244,7 @@ resource "aws_iam_role_policy" "orchestrator" {
 resource "aws_iam_role_policy" "agent_services" {
   for_each = { for name, statements in local.agent_policies : name => statements if local.agents_on }
   name     = "service"
-  role     = aws_iam_role.services_task[each.key].id
+  role     = local.task_roles[each.key].name
   policy   = jsonencode({ Version = "2012-10-17", Statement = each.value })
 }
 
